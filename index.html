@@ -443,7 +443,7 @@
               <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-ink">Existing Roads</div>
               <h3 class="text-base font-extrabold text-audit-ink">Select a Road Segment to Rate</h3>
               <p class="text-xs text-audit-muted mt-0.5">
-                Road details, timing slot, and route waypoints stay locked; select your rating levels below.
+                Road details and route waypoints stay locked; choose your timing slot and select your rating levels below.
               </p>
             </div>
             <button type="button" onclick="selectRoadSourceMode('new')"
@@ -461,7 +461,7 @@
             <div class="lg:col-span-8 bg-white rounded-2xl border border-audit-line shadow-xs p-5 space-y-5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div id="road-lock-status-badge" class="hidden px-3 py-1 rounded-full text-xs font-bold bg-audit-accentSoft text-audit-ink border border-audit-accent">
-                  Existing Road Locked · Metadata, Timing Slot &amp; Waypoints Frozen
+                  Existing Road Locked · Metadata &amp; Waypoints Frozen (Timing Slot Editable)
                 </div>
                 <div id="active-road-id-chip" class="text-xs font-mono font-bold text-audit-muted ml-auto"></div>
               </div>
@@ -2753,7 +2753,6 @@
     }
 
     function setTimingSlot(slotId) {
-      if (isExistingRoadLocked()) return;
       if (!TIMING_SLOTS.some(s => s.id === slotId)) return;
       currentSubmission.timingSlot = slotId;
       renderTimingSlotButtons();
@@ -2876,10 +2875,8 @@
       if (locInput) locInput.disabled = locked;
       if (stretchInput) stretchInput.disabled = locked;
       if (slotHint) {
-        slotHint.textContent = locked ? 'Frozen (Existing Road)' : 'Interactive';
-        slotHint.className = locked
-          ? 'text-[11px] font-bold text-audit-muted'
-          : 'text-[11px] font-semibold text-audit-ink';
+        slotHint.textContent = 'Interactive';
+        slotHint.className = 'text-[11px] font-semibold text-audit-ink';
       }
     }
 
@@ -2952,17 +2949,16 @@
     function renderTimingSlotButtons() {
       const container = document.getElementById('timing-slot-buttons');
       if (!container) return;
-      const locked = isExistingRoadLocked();
 
       container.innerHTML = TIMING_SLOTS.map(slot => {
         const isSelected = slot.id === currentSubmission.timingSlot;
         return `
-          <button type="button" ${locked ? 'disabled aria-disabled="true"' : `onclick="setTimingSlot('${slot.id}')"`}
-            class="px-3 py-2.5 rounded-xl border text-center transition ${
+          <button type="button" onclick="setTimingSlot('${slot.id}')"
+            class="px-3 py-2.5 rounded-xl border text-center transition cursor-pointer ${
               isSelected
                 ? 'bg-audit-accentSoft border-2 border-audit-accent text-audit-ink font-extrabold shadow-2xs'
-                : 'bg-white border-audit-line text-audit-slate font-semibold'
-            } ${locked ? 'opacity-70 cursor-not-allowed' : 'hover:bg-gray-50 cursor-pointer'}">
+                : 'bg-white border-audit-line text-audit-slate font-semibold hover:bg-gray-50'
+            }">
             <span class="text-xs sm:text-sm text-audit-ink">${slot.label}</span>
           </button>
         `;
