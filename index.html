@@ -53,7 +53,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* Fixed 68px two-line Futura-bold display title */
     .font-futura-bold {
       font-family: Futura, 'Century Gothic', 'Inter', system-ui, sans-serif;
       font-weight: 700;
@@ -100,7 +99,7 @@
       max-width: 300px;
     }
 
-    /* Translucent Gaussian-blurred right inspector drawer with crisp white section headings */
+    /* Translucent Gaussian-blurred right inspector drawer (identical in Street & Satellite) */
     #inspector-sidebar {
       background-color: rgba(255, 255, 255, 0.78);
       -webkit-backdrop-filter: blur(22px) saturate(150%);
@@ -114,40 +113,6 @@
       background-color: #14181F;
       border-radius: 10px;
       padding: 7px 11px;
-    }
-
-    body.satellite-active #inspector-sidebar {
-      background-color: rgba(20, 24, 31, 0.82);
-      -webkit-backdrop-filter: blur(22px) saturate(150%);
-      backdrop-filter: blur(22px) saturate(150%);
-      color: #F8FAFC;
-      border-left-color: rgba(255, 255, 255, 0.18);
-    }
-
-    body.satellite-active #inspector-content .bg-white,
-    body.satellite-active #inspector-content .bg-white\/95 {
-      background-color: rgba(30, 41, 59, 0.82);
-      border-color: rgba(255, 255, 255, 0.16);
-      color: #F8FAFC;
-    }
-
-    body.satellite-active #inspector-content .bg-gray-50,
-    body.satellite-active #inspector-content .bg-gray-50\/80 {
-      background-color: rgba(15, 23, 42, 0.72);
-      border-color: rgba(255, 255, 255, 0.14);
-      color: #F8FAFC;
-    }
-
-    body.satellite-active #inspector-content .text-audit-ink {
-      color: #FFFFFF;
-    }
-
-    body.satellite-active #inspector-content .text-audit-slate {
-      color: #E2E8F0;
-    }
-
-    body.satellite-active #inspector-content .text-audit-muted {
-      color: #94A3B8;
     }
 
     /* Field Audit route waypoint map container */
@@ -213,7 +178,7 @@
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
 
-  <!-- Fixed 68px Two-Line Header -->
+  <!-- Fixed 68px Header -->
   <header id="top-bar" class="h-[68px] min-h-[68px] bg-audit-ink text-white border-b border-white/10 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 z-40 relative">
     <div class="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
       <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0 shadow-xs" aria-hidden="true">
@@ -303,7 +268,7 @@
   </header>
 
   <!-- ===================================================================== -->
-  <!-- MODE 1: MAP DASHBOARD (DEFAULT ON LOAD)                               -->
+  <!-- MODE 1: MAP DASHBOARD                                               -->
   <!-- ===================================================================== -->
   <section id="mode-dashboard" aria-label="Road Audit Map Dashboard">
     <div id="dashboard-workspace">
@@ -367,8 +332,9 @@
             </div>
             <span class="shrink-0 text-audit-ink">Good</span>
           </div>
-          <div class="mt-1.5 pt-1 border-t border-gray-100 text-[10px] text-audit-muted">
+          <div class="mt-1.5 pt-1 border-t border-gray-100 text-[10px] text-audit-muted flex items-center justify-between gap-2">
             <span>Source: Walking Project Database</span>
+            <span id="dashboard-db-pill" class="font-mono font-semibold text-audit-slate truncate">Cloud · checking</span>
           </div>
         </div>
 
@@ -420,6 +386,28 @@
         </div>
       </div>
 
+      <!-- Supabase Connection Status Card -->
+      <div id="supabase-status-card" class="bg-white rounded-2xl border border-audit-line shadow-xs p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
+        <div class="flex items-start sm:items-center gap-2.5 min-w-0">
+          <span id="supabase-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0 mt-1 sm:mt-0"></span>
+          <div class="min-w-0">
+            <div class="font-extrabold text-audit-ink flex items-center gap-2 flex-wrap">
+              <span>Supabase Cloud Sync</span>
+              <span id="supabase-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-gray-100 text-audit-slate">Checking...</span>
+            </div>
+            <p id="supabase-status-detail" class="text-audit-muted mt-0.5 break-words">
+              Local browser storage is always active; cloud sync uses table <code class="font-mono">road_audits</code>.
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="refreshFromCloud(true)"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink border border-gray-200 transition whitespace-nowrap">
+            Test / Sync Cloud
+          </button>
+        </div>
+      </div>
+
       <!-- SUB-VIEW 1: AUDIT FORM -->
       <div id="view-audit" class="space-y-6">
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
@@ -441,9 +429,23 @@
               class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-gray-100 text-audit-slate border border-audit-line hover:bg-gray-200 transition">
               Reset Blank
             </button>
-            <button type="button" onclick="handleProceedToAnalytics()"
-              class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-audit-ink text-white hover:bg-gray-800 transition shadow-xs">
-              Current Road Median Score →
+          </div>
+        </div>
+
+        <!-- Read-Only Inspection Notice (Shown when inspecting a saved submission while signed out) -->
+        <div id="readonly-inspection-notice" class="hidden rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3.5 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs">
+          <div>
+            <strong class="font-extrabold">Read-Only Inspection Mode:</strong>
+            <span>You are signed out, so existing saved submissions cannot be edited. Sign in on the Saved tab to edit or start a new audit.</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="openSavedTabFromHeader()"
+              class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition">
+              Go to Sign In
+            </button>
+            <button type="button" onclick="startNewAuditFromReadOnly()"
+              class="px-3 py-1.5 rounded-lg bg-audit-accent text-audit-ink text-xs font-extrabold hover:bg-audit-accentHover transition">
+              New Audit
             </button>
           </div>
         </div>
@@ -562,13 +564,13 @@
                 </div>
               </div>
 
-              <!-- Timing Slot Selector (Always Editable) -->
+              <!-- Timing Slot Selector -->
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
                     Timing Slot
                   </span>
-                  <span class="text-[11px] font-semibold text-audit-slate">Editable</span>
+                  <span id="timing-slot-mode-badge" class="text-[11px] font-semibold text-audit-slate">Editable</span>
                 </div>
                 <div id="timing-slot-buttons" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
               </div>
@@ -624,7 +626,7 @@
                   <input id="reviewer-name-input" type="text" maxlength="40"
                     placeholder="Reviewer 1"
                     oninput="updateSessionReviewerName(this.value)"
-                    class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-bold text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent" />
+                    class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-bold text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
                 </div>
 
                 <div id="reviewer-roster-list" class="space-y-2"></div>
@@ -664,13 +666,9 @@
           <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div class="text-xs sm:text-sm font-semibold text-audit-slate">
               Road: <strong id="footer-road-label" class="text-audit-ink">this road</strong>
-              <span class="block sm:inline sm:ml-2 text-xs text-audit-muted">Scores for all 7 parameters marked with * are required; notes are optional.</span>
+              <span id="footer-form-helper" class="block sm:inline sm:ml-2 text-xs text-audit-muted">Scores for all 7 parameters marked with * are required; notes are optional.</span>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
-              <button type="button" onclick="handleProceedToAnalytics()"
-                class="px-4 py-2.5 rounded-xl text-sm font-bold bg-gray-100 text-audit-ink border border-gray-200 hover:bg-gray-200 transition">
-                Current Road Median Score →
-              </button>
               <button id="submit-audit-btn" type="button" onclick="submitCurrentRoadAudit()"
                 class="px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2">
                 <span id="submit-btn-spinner" class="hidden w-4 h-4 border-2 border-audit-ink/30 border-t-audit-ink rounded-full animate-spin"></span>
@@ -814,7 +812,7 @@
             Weighted Score = Σ (Parameter Score × Parameter Weight) ÷ 100
           </div>
           <p class="text-xs text-audit-slate">
-            New submissions receive a primary <span class="font-mono">REV-...</span> ID (while older <span class="font-mono">sub-...</span> or prior IDs stay preserved) and share a sequential numeric <strong>Road ID</strong> starting from 1.
+            New submissions receive a primary <span class="font-mono">REV-...</span> ID and share a sequential numeric <strong>Road ID</strong> starting from 1.
           </p>
         </div>
       </div>
@@ -845,22 +843,71 @@
     // =======================================================================
     // 1. SUPABASE CONFIGURATION & SESSION AUTH
     // =======================================================================
-    const SUPABASE_URL = 'https://cxvyjfvshxmcbwsthfrw.supabase.co';
-    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_jmNCVpmEZ45yG3iWS1Ug6w_dNto-eBk';
+    const SUPABASE_URL = 'https://mqnvywdmmgcgphtautur.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_t4pgl5-Yiom3KE3oB2v0Cw_A9ImXn8L';
+
+    let supabaseSyncState = {
+      status: 'checking',
+      message: 'Checking Supabase connection...'
+    };
+
+    function updateSupabaseStatusDisplay(status, message) {
+      supabaseSyncState = { status, message };
+      const dot = document.getElementById('supabase-status-dot');
+      const badge = document.getElementById('supabase-status-badge');
+      const detail = document.getElementById('supabase-status-detail');
+      const pill = document.getElementById('dashboard-db-pill');
+
+      if (dot) {
+        dot.className = 'w-2.5 h-2.5 rounded-full shrink-0 mt-1 sm:mt-0 ';
+        if (status === 'connected') dot.className += 'bg-emerald-500';
+        else if (status === 'error') dot.className += 'bg-rose-500';
+        else dot.className += 'bg-amber-400';
+      }
+
+      if (badge) {
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ';
+        if (status === 'connected') {
+          badge.className += 'bg-emerald-100 text-emerald-800';
+          badge.textContent = 'Connected';
+        } else if (status === 'error') {
+          badge.className += 'bg-rose-100 text-rose-800';
+          badge.textContent = 'Cloud Error · Local Active';
+        } else {
+          badge.className += 'bg-amber-100 text-amber-900';
+          badge.textContent = 'Local Fallback';
+        }
+      }
+
+      if (detail && message) {
+        detail.textContent = message;
+      }
+
+      if (pill) {
+        pill.textContent = status === 'connected' ? 'Cloud · synced' : 'Cloud · local';
+      }
+    }
 
     function hasValidSupabaseConfig() {
       const cleanUrl = String(SUPABASE_URL || '').trim();
       const cleanKey = String(SUPABASE_PUBLISHABLE_KEY || '').trim();
       if (!cleanUrl || !cleanKey) return false;
       if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cleanUrl)) return false;
-      if (/your-project|project-ref|example/i.test(cleanUrl)) return false;
       return true;
     }
 
-    const supabaseClient =
-      window.supabase && hasValidSupabaseConfig()
-        ? window.supabase.createClient(SUPABASE_URL.trim().replace(/\/+$/, ''), SUPABASE_PUBLISHABLE_KEY.trim())
-        : null;
+    let supabaseClient = null;
+    try {
+      if (window.supabase && typeof window.supabase.createClient === 'function' && hasValidSupabaseConfig()) {
+        supabaseClient = window.supabase.createClient(
+          SUPABASE_URL.trim().replace(/\/+$/, ''),
+          SUPABASE_PUBLISHABLE_KEY.trim()
+        );
+      }
+    } catch (initErr) {
+      console.warn('Supabase client init error:', initErr);
+      supabaseClient = null;
+    }
 
     function isSupabaseReady() {
       return Boolean(supabaseClient);
@@ -906,7 +953,7 @@
       if (statusEl) {
         statusEl.textContent = signedIn
           ? `Signed in as ${currentAuthSession.user.email || 'authorized user'}. `
-          : 'Sign in below to jump to Review IDs or delete entries. ';
+          : 'Sign in below to edit saved submissions, jump to Review IDs, or delete entries. ';
       }
       if (linkEl) {
         linkEl.textContent = signedIn ? 'Sign out' : 'Sign in';
@@ -920,6 +967,13 @@
       if (jumpBarEl) {
         jumpBarEl.classList.toggle('hidden', !signedIn);
         jumpBarEl.classList.toggle('flex', signedIn);
+      }
+
+      if (signedIn && currentSession && currentSession.isReadOnlyInspection) {
+        currentSession.isReadOnlyInspection = false;
+        if (appMode === 'audit' && currentView === 'audit') {
+          renderFieldAuditView();
+        }
       }
 
       if (currentView === 'saved') {
@@ -988,7 +1042,7 @@
         if (passInput) passInput.value = '';
         toggleSavedAuthForm(false);
         renderAuthUiState();
-        showBanner('Signed in. You can now jump to Review IDs and delete entries.', 'success', 4000);
+        showBanner('Signed in. Saved submissions can now be edited or deleted.', 'success', 4000);
       } catch (_) {
         showBanner('Unable to sign in right now.', 'warn');
       }
@@ -1406,6 +1460,7 @@
         roadId: Number.isFinite(Number(options.roadId)) ? Number(options.roadId) : null,
         isExistingRoad: Boolean(options.isExistingRoad),
         bypassExistingPicker: Boolean(options.bypassExistingPicker),
+        isReadOnlyInspection: Boolean(options.isReadOnlyInspection),
         auditDate: typeof options.auditDate === 'string' && options.auditDate.trim() ? options.auditDate.trim() : getTodayIsoDate(),
         roadName: typeof options.roadName === 'string' ? options.roadName : '',
         locality: typeof options.locality === 'string' ? options.locality : '',
@@ -1422,7 +1477,7 @@
     }
 
     let currentSession = createBlankSession();
-    let roadSourceMode = 'new'; // 'new' | 'existing'
+    let roadSourceMode = 'new';
     let showExistingPicker = false;
     let isSubmittingAudit = false;
 
@@ -1453,6 +1508,7 @@
         roadId: Number.isFinite(Number(raw.roadId)) ? Number(raw.roadId) : null,
         isExistingRoad: Boolean(raw.isExistingRoad),
         bypassExistingPicker: Boolean(raw.bypassExistingPicker),
+        isReadOnlyInspection: false,
         auditDate: typeof raw.auditDate === 'string' && raw.auditDate.trim() ? raw.auditDate.trim() : base.auditDate,
         roadName: typeof raw.roadName === 'string' ? raw.roadName : (typeof raw.road_name === 'string' ? raw.road_name : ''),
         locality: typeof raw.locality === 'string' ? raw.locality : '',
@@ -1649,11 +1705,27 @@
     }
 
     // =======================================================================
-    // 6. SUPABASE SYNC (MERGES LOCAL + CLOUD ON LOAD SO ENTRIES REMAIN VISIBLE)
+    // 6. SUPABASE SYNC
     // =======================================================================
 
+    function describeSupabaseError(err) {
+      const msg = String(err?.message || err || 'Unknown error');
+      if (/invalid api key|jwt|apikey/i.test(msg)) {
+        return 'Invalid or unconfigured API key for Supabase. Check SUPABASE_PUBLISHABLE_KEY in the code.';
+      }
+      if (/does not exist|relation .* road_audits|schema cache/i.test(msg)) {
+        return 'Table "road_audits" not found in Supabase yet.';
+      }
+      if (/permission denied|row-level security|rls/i.test(msg)) {
+        return 'Row-Level Security blocked access on "road_audits". Check RLS policies in Supabase.';
+      }
+      return msg;
+    }
+
     async function upsertSubmissionToSupabase(sub, medianRating) {
-      if (!isSupabaseReady()) return { ok: false, reason: 'not-configured' };
+      if (!isSupabaseReady()) {
+        return { ok: false, reason: 'not-configured', detail: 'Supabase client not initialized.' };
+      }
       try {
         const fullRow = {
           id: sub.submissionId,
@@ -1684,11 +1756,16 @@
         }
 
         if (error) {
-          return { ok: false, error };
+          const friendly = describeSupabaseError(error);
+          updateSupabaseStatusDisplay('error', friendly);
+          return { ok: false, error, detail: friendly };
         }
+        updateSupabaseStatusDisplay('connected', `Synced submission ${sub.submissionId} with Supabase.`);
         return { ok: true };
       } catch (err) {
-        return { ok: false, error: err };
+        const friendly = describeSupabaseError(err);
+        updateSupabaseStatusDisplay('error', friendly);
+        return { ok: false, error: err, detail: friendly };
       }
     }
 
@@ -1701,12 +1778,12 @@
           .eq('id', submissionId);
         if (error) {
           console.warn('Supabase delete warning:', error);
-          return { ok: false, error };
+          return { ok: false, error, detail: describeSupabaseError(error) };
         }
         return { ok: true };
       } catch (err) {
         console.warn('Supabase delete exception:', err);
-        return { ok: false, error: err };
+        return { ok: false, error: err, detail: describeSupabaseError(err) };
       }
     }
 
@@ -1714,12 +1791,14 @@
       const localExisting = loadSavedSubmissions();
 
       if (!isSupabaseReady()) {
+        updateSupabaseStatusDisplay('local-only', 'Supabase JS or config not ready. Using local storage.');
         allSegments = rebuildSegmentsFromSubmissions(localExisting);
         persistSegmentsToStorage(allSegments);
         if (allSegments.length > 0 && !selectedSegmentId) {
           selectedSegmentId = allSegments[0].id;
         }
         applyFiltersAndRender();
+        if (showFeedback) showToast('Using local storage (Supabase not configured).', 'info');
         return false;
       }
 
@@ -1738,7 +1817,6 @@
         if (error) throw error;
 
         const mergedById = new Map();
-        // Seed with local entries first so local/older entries remain visible even if cloud query is partial
         localExisting.forEach(entry => {
           const sub = normalizeSubmission(entry.submission || entry);
           mergedById.set(sub.submissionId, {
@@ -1748,7 +1826,6 @@
           });
         });
 
-        // Overlay/add cloud entries using primary id as review/submission ID
         (data || []).forEach(row => {
           const rawJson = row.audit_json && typeof row.audit_json === 'object' ? row.audit_json : {};
           const primaryId = String(rawJson.submissionId || row.id || '').trim();
@@ -1775,16 +1852,22 @@
         allSegments = rebuildSegmentsFromSubmissions(mergedList);
         persistSegmentsToStorage(allSegments);
 
+        updateSupabaseStatusDisplay(
+          'connected',
+          `Connected to Supabase. Loaded ${(data || []).length} cloud row(s), ${allSegments.length} road segment(s) total.`
+        );
+
         if (allSegments.length > 0) {
           if (!selectedSegmentId || !allSegments.some(s => s.id === selectedSegmentId)) {
             selectedSegmentId = allSegments[0].id;
           }
           applyFiltersAndRender();
           fitMapToAllSegments();
-          if (showFeedback) showToast(`Synced ${allSegments.length} road segment(s).`, 'success');
+          if (showFeedback) showToast(`Synced ${allSegments.length} road segment(s) from Supabase.`, 'success');
         } else {
           selectedSegmentId = null;
           applyFiltersAndRender();
+          if (showFeedback) showToast('Connected to Supabase (0 rows in road_audits yet).', 'info');
         }
 
         if (currentView === 'saved') renderSavedRoadsView();
@@ -1793,13 +1876,20 @@
         }
         return true;
       } catch (err) {
+        const friendly = describeSupabaseError(err);
         console.warn('Supabase sync note (preserving local entries):', err);
+        updateSupabaseStatusDisplay('error', friendly);
+
         allSegments = rebuildSegmentsFromSubmissions(localExisting);
         if (allSegments.length > 0 && !selectedSegmentId) {
           selectedSegmentId = allSegments[0].id;
         }
         applyFiltersAndRender();
         if (currentView === 'saved') renderSavedRoadsView();
+        if (showFeedback) {
+          showToast(friendly, 'warn');
+          showBanner(friendly, 'warn');
+        }
         return false;
       }
     }
@@ -1811,9 +1901,7 @@
     let appMode = 'dashboard';
     let currentView = 'audit';
 
-    function switchAppMode(targetMode) {
-      appMode = targetMode === 'audit' ? 'audit' : 'dashboard';
-
+    function syncModeAndViewVisibility() {
       const dashSection = document.getElementById('mode-dashboard');
       const auditSection = document.getElementById('mode-audit');
       const dashControls = document.getElementById('dashboard-header-controls');
@@ -1854,6 +1942,39 @@
           : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1';
       }
 
+      const validViews = ['audit', 'analytics', 'saved'];
+      const viewMap = {
+        audit: document.getElementById('view-audit'),
+        analytics: document.getElementById('view-analytics'),
+        saved: document.getElementById('view-saved')
+      };
+      const btnMap = {
+        audit: document.getElementById('tab-btn-audit'),
+        analytics: document.getElementById('tab-btn-analytics'),
+        saved: document.getElementById('tab-btn-saved')
+      };
+
+      validViews.forEach(v => {
+        if (viewMap[v]) viewMap[v].classList.toggle('hidden', v !== currentView);
+        if (btnMap[v]) {
+          const extraClasses = v === 'saved' ? ' flex items-center gap-1' : (v === 'analytics' ? ' hidden sm:inline-flex' : '');
+          btnMap[v].className = v === currentView
+            ? `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap${extraClasses}`
+            : `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap${extraClasses}`;
+        }
+      });
+    }
+
+    function switchAppMode(targetMode) {
+      appMode = targetMode === 'audit' ? 'audit' : 'dashboard';
+      const isDashboard = appMode === 'dashboard';
+
+      if (!isDashboard) {
+        currentView = 'audit';
+      }
+
+      syncModeAndViewVisibility();
+
       if (isDashboard) {
         setTimeout(() => {
           if (leafletMap) {
@@ -1865,15 +1986,19 @@
         renderFieldAuditView();
         setTimeout(() => {
           if (leafletMapInstance) leafletMapInstance.invalidateSize();
+          else syncAuditMapOverlays(false);
         }, 50);
       }
     }
 
     function openSavedTabFromHeader() {
+      currentView = 'saved';
       if (appMode !== 'audit') {
-        switchAppMode('audit');
+        appMode = 'audit';
       }
-      switchView('saved');
+      syncModeAndViewVisibility();
+      renderSavedRoadsView();
+      renderAuthUiState();
     }
 
     function addRatingForRoadFromInspector(segId) {
@@ -1886,6 +2011,7 @@
         roadId: seg.roadId,
         isExistingRoad: true,
         bypassExistingPicker: true,
+        isReadOnlyInspection: false,
         roadName: seg.roadName,
         locality: seg.locality,
         auditDate: seg.auditDate || getTodayIsoDate(),
@@ -1896,7 +2022,21 @@
       });
 
       hideSubmitFeedbackCard();
-      switchAppMode('audit');
+      appMode = 'audit';
+      currentView = 'audit';
+      syncModeAndViewVisibility();
+      renderFieldAuditView();
+      setTimeout(() => {
+        if (leafletMapInstance) leafletMapInstance.invalidateSize();
+      }, 50);
+    }
+
+    function startNewAuditFromReadOnly() {
+      roadSourceMode = 'new';
+      showExistingPicker = false;
+      currentSession = createBlankSession({ isReadOnlyInspection: false });
+      hideSubmitFeedbackCard();
+      hideBanner();
       switchView('audit');
     }
 
@@ -1946,7 +2086,6 @@
 
     function setBasemapLayer(satellite) {
       isSatelliteBasemap = Boolean(satellite);
-      document.body.classList.toggle('satellite-active', isSatelliteBasemap);
 
       if (baseTileLayer && leafletMap) {
         leafletMap.removeLayer(baseTileLayer);
@@ -1966,19 +2105,6 @@
 
       if (leafletMap) {
         setTimeout(() => leafletMap.invalidateSize(), 30);
-      }
-      syncInspectorBasemapAppearance();
-    }
-
-    function syncInspectorBasemapAppearance() {
-      const headerEl = document.getElementById('inspector-header');
-      const titleEl = document.getElementById('inspector-title');
-      if (headerEl) {
-        headerEl.classList.toggle('bg-slate-950', isSatelliteBasemap);
-        headerEl.classList.toggle('bg-audit-ink', !isSatelliteBasemap);
-      }
-      if (titleEl) {
-        titleEl.style.color = '#FFFFFF';
       }
     }
 
@@ -2222,13 +2348,20 @@
         titleEl.textContent = allSegments.length === 0 ? 'No Road Data Loaded' : 'No Matching Road Segments';
       }
       if (contentEl) {
+        const dbNotice = supabaseSyncState.status === 'error'
+          ? `<div class="rounded-xl bg-rose-50/90 border border-rose-200 px-3 py-2 text-[11px] text-rose-900 leading-snug">
+               <strong>Supabase note:</strong> ${escapeHtml(supabaseSyncState.message)}
+             </div>`
+          : '';
+
         contentEl.innerHTML = allSegments.length === 0
           ? `
-            <div class="rounded-2xl border border-audit-line bg-gray-50 p-5 space-y-3">
+            <div class="py-2 space-y-3">
               <div class="text-sm font-extrabold text-audit-ink">No road audits found yet</div>
               <p class="text-xs text-audit-slate leading-relaxed">
-                No records were returned from the database or local storage yet. You can switch to <strong>Submit Audit</strong> to record a new road route, sync with cloud, or load sample Mumbai segments to explore the map and inspector.
+                No records were returned from Supabase or local storage yet. Switch to <strong>Submit Audit</strong> to record a new road route, sync with cloud, or load sample Mumbai segments.
               </p>
+              ${dbNotice}
               <div class="space-y-2 pt-1">
                 <button type="button" onclick="switchAppMode('audit')"
                   class="cursor-pointer inline-flex items-center justify-center w-full py-2 px-3.5 rounded-xl bg-audit-accent hover:bg-audit-accentHover text-audit-ink text-xs font-extrabold transition">
@@ -2240,7 +2373,7 @@
                     Sync Database
                   </button>
                   <button type="button" onclick="loadSampleMumbaiRoads()"
-                    class="cursor-pointer inline-flex items-center justify-center py-2 px-3 rounded-xl bg-white hover:bg-gray-100 text-audit-ink border border-audit-line text-xs font-bold transition">
+                    class="cursor-pointer inline-flex items-center justify-center py-2 px-3 rounded-xl bg-white/80 hover:bg-white text-audit-ink border border-audit-line text-xs font-bold transition">
                     Load Sample Roads
                   </button>
                 </div>
@@ -2248,13 +2381,12 @@
             </div>
           `
           : `
-            <div class="rounded-2xl border border-audit-line bg-gray-50 p-5 text-center space-y-2">
+            <div class="py-6 text-center space-y-2">
               <div class="text-sm font-bold text-audit-ink">No road segments match the current filter</div>
               <p class="text-xs text-audit-muted">Try adjusting the timing slot or score filter above.</p>
             </div>
           `;
       }
-      syncInspectorBasemapAppearance();
     }
 
     function renderInspectorForSegment(segId, slotFilter) {
@@ -2274,7 +2406,7 @@
         const hasVal = sMed !== null && sMed !== undefined;
         const sColor = hasVal ? scoreToColorHex(sMed) : '#94A3B8';
         return `
-          <div class="rounded-xl border border-audit-line bg-gray-50 p-2.5">
+          <div class="rounded-xl border border-audit-line/80 bg-white/70 p-2.5">
             <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${slot.label}</div>
             <div class="text-sm font-mono font-extrabold tabular-nums mt-0.5" style="color:${sColor}">
               ${hasVal ? sMed.toFixed(1) : '—'}
@@ -2296,7 +2428,7 @@
         const notesHtml = notesList.length > 0
           ? `<div class="mt-2 space-y-1">
               ${notesList.map(n => `
-                <div class="text-[11px] bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-audit-slate">
+                <div class="text-[11px] bg-white/60 border border-gray-200/80 rounded-lg px-2.5 py-1.5 text-audit-slate">
                   <span class="font-bold text-audit-ink">${escapeHtml(n.reviewer)}</span>
                   <span class="text-[10px] uppercase text-audit-muted">(${escapeHtml(n.slot)})</span>:
                   ${escapeHtml(n.note)}
@@ -2306,7 +2438,7 @@
           : '';
 
         return `
-          <div class="rounded-xl border border-audit-line bg-white p-3">
+          <div class="rounded-xl border border-audit-line/80 bg-white/75 p-3">
             <div class="flex items-center justify-between gap-2">
               <div class="text-xs font-bold text-audit-ink">
                 ${escapeHtml(p.name)}
@@ -2316,7 +2448,7 @@
                 ${hasVal ? `${pMed.toFixed(1)} / 100` : '—'}
               </div>
             </div>
-            <div class="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden mt-1.5">
+            <div class="w-full h-1.5 bg-gray-200/80 rounded-full overflow-hidden mt-1.5">
               <div class="h-full rounded-full transition-all" style="width:${pct}%; background-color:${pColor}"></div>
             </div>
             ${notesHtml}
@@ -2333,7 +2465,7 @@
         const rScore = sub.score !== null && sub.score !== undefined ? Number(sub.score) : null;
         const rColor = scoreToColorHex(rScore);
         return `
-          <div class="flex items-center justify-between gap-2 rounded-xl border border-audit-line bg-gray-50/80 px-3 py-2 text-xs">
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-audit-line/80 bg-white/70 px-3 py-2 text-xs">
             <div>
               <div class="font-bold text-audit-ink">${escapeHtml(sub.reviewerName)}</div>
               <div class="text-[10px] uppercase font-semibold text-audit-muted">${escapeHtml(sub.slotId)}</div>
@@ -2345,16 +2477,14 @@
         `;
       }).join('');
 
+      // Clean translucent summary block at top of inspector without a solid white box behind the road name
       contentEl.innerHTML = `
-        <div class="rounded-2xl border border-audit-line bg-gray-50 p-4 space-y-2.5">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted truncate">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</div>
-              <h3 class="text-lg font-extrabold text-audit-ink leading-tight break-words">${escapeHtml(seg.roadName)}</h3>
-            </div>
+        <div class="pb-3 border-b border-audit-line/70 space-y-2.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">
+            ${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}
           </div>
 
-          <div class="flex items-baseline justify-between">
+          <div class="flex items-baseline justify-between gap-3">
             <span class="text-xs font-semibold text-audit-slate">
               ${slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} Median Score` : 'Current Road Median Score'}
             </span>
@@ -2363,7 +2493,7 @@
             </span>
           </div>
 
-          <div class="w-full h-2.5 rounded-full bg-gray-200 overflow-hidden">
+          <div class="w-full h-2.5 rounded-full bg-black/10 overflow-hidden">
             <div class="h-full rounded-full transition-all" style="width:${activeScore !== null ? Math.max(0, Math.min(100, activeScore)) : 0}%; background-color:${barColor}"></div>
           </div>
 
@@ -2375,7 +2505,7 @@
           </div>
 
           ${seg.stretchNotes ? `
-            <div class="pt-2 border-t border-gray-200 text-xs text-audit-slate">
+            <div class="pt-1.5 text-xs text-audit-slate">
               <span class="font-bold text-audit-ink">Stretch Notes:</span> ${escapeHtml(seg.stretchNotes)}
             </div>
           ` : ''}
@@ -2409,8 +2539,6 @@
           <div class="space-y-2">${paramRowsHtml}</div>
         </div>
       `;
-
-      syncInspectorBasemapAppearance();
     }
 
     async function deleteRoadGroupFromDashboard(segId) {
@@ -2436,7 +2564,7 @@
         if (item.submission?.submissionId) {
           const res = await deleteSubmissionFromSupabase(item.submission.submissionId);
           if (!res.ok && isSupabaseReady()) {
-            showToast('Could not delete from Supabase. Check account permissions.', 'warn');
+            showToast(res.detail || 'Could not delete from Supabase. Check account permissions.', 'warn');
             return;
           }
         }
@@ -2475,7 +2603,7 @@
     }
 
     // =======================================================================
-    // 9. AUDIT MODE: EXISTING/NEW FLOW, LOCKED FIELDS, WAYPOINTS & SUBMIT
+    // 9. AUDIT MODE: EXISTING/NEW FLOW, READ-ONLY INSPECTION, WAYPOINTS & SUBMIT
     // =======================================================================
 
     let bannerTimeoutId = null;
@@ -2524,11 +2652,26 @@
       if (card) card.classList.add('hidden');
     }
 
+    function isSessionReadOnly() {
+      return Boolean(currentSession && currentSession.isReadOnlyInspection && !isAuthorizedUser());
+    }
+
     function setSubmitButtonVisualState(state) {
       const btn = document.getElementById('submit-audit-btn');
       const spinner = document.getElementById('submit-btn-spinner');
       const label = document.getElementById('submit-btn-label');
       if (!btn || !spinner || !label) return;
+
+      if (isSessionReadOnly()) {
+        btn.disabled = true;
+        spinner.classList.add('hidden');
+        label.textContent = 'Read-Only (Sign In to Edit)';
+        btn.classList.remove('bg-emerald-600', 'text-white');
+        btn.classList.add('bg-gray-200', 'text-gray-600');
+        return;
+      }
+
+      btn.classList.remove('bg-gray-200', 'text-gray-600');
 
       if (state === 'submitting') {
         btn.disabled = true;
@@ -2541,7 +2684,7 @@
         btn.classList.remove('bg-audit-accent', 'text-audit-ink');
         btn.classList.add('bg-emerald-600', 'text-white');
         setTimeout(() => {
-          if (!isSubmittingAudit) {
+          if (!isSubmittingAudit && !isSessionReadOnly()) {
             label.textContent = 'Submit Audit';
             btn.classList.remove('bg-emerald-600', 'text-white');
             btn.classList.add('bg-audit-accent', 'text-audit-ink');
@@ -2565,20 +2708,38 @@
     function selectRoadSourceMode(mode) {
       roadSourceMode = mode === 'existing' ? 'existing' : 'new';
       hideSubmitFeedbackCard();
+      hideBanner();
+
+      appMode = 'audit';
+      currentView = 'audit';
+      syncModeAndViewVisibility();
+
+      const pickerPanel = document.getElementById('existing-road-picker-panel');
+      const formContainer = document.getElementById('audit-rating-form-container');
+      const lockedNotice = document.getElementById('existing-road-locked-notice');
 
       if (roadSourceMode === 'new') {
         showExistingPicker = false;
         currentSession = createBlankSession({
           isExistingRoad: false,
-          bypassExistingPicker: false
+          bypassExistingPicker: false,
+          isReadOnlyInspection: false
         });
+        if (pickerPanel) pickerPanel.classList.add('hidden');
+        if (lockedNotice) lockedNotice.classList.add('hidden');
+        if (formContainer) formContainer.classList.remove('hidden');
       } else {
         showExistingPicker = true;
         currentSession = createBlankSession({
           isExistingRoad: true,
-          bypassExistingPicker: false
+          bypassExistingPicker: false,
+          isReadOnlyInspection: false
         });
+        if (lockedNotice) lockedNotice.classList.add('hidden');
+        if (pickerPanel) pickerPanel.classList.remove('hidden');
+        if (formContainer) formContainer.classList.add('hidden');
       }
+
       renderFieldAuditView();
     }
 
@@ -2592,6 +2753,7 @@
         roadId: seg.roadId,
         isExistingRoad: true,
         bypassExistingPicker: false,
+        isReadOnlyInspection: false,
         roadName: seg.roadName,
         locality: seg.locality,
         auditDate: seg.auditDate || getTodayIsoDate(),
@@ -2609,20 +2771,23 @@
       showExistingPicker = true;
       currentSession = createBlankSession({
         isExistingRoad: true,
-        bypassExistingPicker: false
+        bypassExistingPicker: false,
+        isReadOnlyInspection: false
       });
       renderFieldAuditView();
     }
 
     function resetFreshBlankSession() {
       hideSubmitFeedbackCard();
-      if (roadSourceMode === 'existing' && currentSession.isExistingRoad && currentSession.roadId) {
+      hideBanner();
+      if (!isSessionReadOnly() && roadSourceMode === 'existing' && currentSession.isExistingRoad && currentSession.roadId) {
         const seg = allSegments.find(s => Number(s.roadId) === Number(currentSession.roadId));
         if (seg) {
           currentSession = createBlankSession({
             roadId: seg.roadId,
             isExistingRoad: true,
             bypassExistingPicker: currentSession.bypassExistingPicker,
+            isReadOnlyInspection: false,
             roadName: seg.roadName,
             locality: seg.locality,
             auditDate: seg.auditDate || getTodayIsoDate(),
@@ -2638,7 +2803,7 @@
       }
       roadSourceMode = 'new';
       showExistingPicker = false;
-      currentSession = createBlankSession();
+      currentSession = createBlankSession({ isReadOnlyInspection: false });
       renderFieldAuditView();
       showBanner('Started a fresh blank audit submission.', 'info', 2500);
     }
@@ -2704,7 +2869,7 @@
     }
 
     function appendAuditWaypoint(rawPt) {
-      if (currentSession.isExistingRoad) return;
+      if (currentSession.isExistingRoad || isSessionReadOnly()) return;
       const clicked = sanitizeCoordPoint(rawPt);
       if (!clicked) return;
       const pts = getCurrentPathPoints();
@@ -2722,7 +2887,7 @@
     }
 
     function undoLastAuditPoint() {
-      if (currentSession.isExistingRoad) return;
+      if (currentSession.isExistingRoad || isSessionReadOnly()) return;
       const pts = getCurrentPathPoints();
       if (pts.length === 0) return;
       pts.pop();
@@ -2733,7 +2898,7 @@
     }
 
     function clearAuditLine() {
-      if (currentSession.isExistingRoad) return;
+      if (currentSession.isExistingRoad || isSessionReadOnly()) return;
       currentSession.pathCoords = [];
       currentSession.startCoord = null;
       currentSession.stopCoord = null;
@@ -2792,7 +2957,7 @@
       const pts = getCurrentPathPoints();
       const lastPt = pts.length > 1 ? pts[pts.length - 1] : null;
       const distMeters = computePathLengthMeters(pts);
-      const locked = Boolean(currentSession.isExistingRoad);
+      const locked = Boolean(currentSession.isExistingRoad || isSessionReadOnly());
 
       if (mapEl) mapEl.classList.toggle('path-locked', locked);
       if (undoBtn) undoBtn.disabled = locked;
@@ -2809,7 +2974,9 @@
           : (distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km (${distMeters} m)` : `${distMeters} m`);
       }
       if (instrEl) {
-        if (locked) {
+        if (isSessionReadOnly()) {
+          instrEl.textContent = `Read-only route preview (${pts.length}/${MAX_WAYPOINTS} waypoints). Sign in to edit.`;
+        } else if (currentSession.isExistingRoad) {
           instrEl.textContent = `Route waypoints (${pts.length}/${MAX_WAYPOINTS}) are locked for this existing road.`;
         } else if (pts.length === 0) {
           instrEl.textContent = `Click the map to place Start, add bend points (max ${MAX_WAYPOINTS} waypoints), and click the final Stop point.`;
@@ -2892,7 +3059,7 @@
         container.appendChild(canvas);
         auditMapCanvas = canvas;
         canvas.addEventListener('click', ev => {
-          if (currentSession.isExistingRoad) return;
+          if (currentSession.isExistingRoad || isSessionReadOnly()) return;
           const rect = canvas.getBoundingClientRect();
           if (!rect.width || !rect.height) return;
           const x = ev.clientX - rect.left;
@@ -2923,7 +3090,7 @@
     }
 
     function updateRoadMeta(field, value) {
-      if (currentSession.isExistingRoad) return;
+      if (currentSession.isExistingRoad || isSessionReadOnly()) return;
       if (!['roadName', 'locality', 'stretchNotes', 'auditDate'].includes(field)) return;
       currentSession[field] = value;
       const footerLabel = document.getElementById('footer-road-label');
@@ -2931,14 +3098,15 @@
     }
 
     function updateSessionReviewerName(val) {
+      if (isSessionReadOnly()) return;
       currentSession.reviewerName = String(val || '').trim() || 'Reviewer 1';
       renderReviewerCard();
       renderLiveScoreSummary();
       renderActiveContextHeading();
     }
 
-    // Timing slot remains interactive and editable even on existing roads
     function setTimingSlot(slotId) {
+      if (isSessionReadOnly()) return;
       if (!TIMING_SLOTS.some(s => s.id === slotId)) return;
       currentSession.timingSlot = slotId;
       renderTimingSlotButtons();
@@ -2946,6 +3114,7 @@
     }
 
     function updateParameterScore(paramId, scoreVal) {
+      if (isSessionReadOnly()) return;
       const paramDef = PARAMETERS.find(p => p.id === paramId);
       if (!paramDef) return;
       if (scoreVal === '' || scoreVal === null || scoreVal === undefined) {
@@ -2961,6 +3130,7 @@
     }
 
     function updateParameterNote(paramId, noteText) {
+      if (isSessionReadOnly()) return;
       if (!PARAMETERS.some(p => p.id === paramId)) return;
       currentSession.notes[paramId] = String(noteText ?? '');
       updateParameterCardHeaderOnly(paramId);
@@ -2982,42 +3152,77 @@
     }
 
     function renderFieldAuditView() {
+      const readOnly = isSessionReadOnly();
       const btnNew = document.getElementById('source-btn-new');
       const btnExisting = document.getElementById('source-btn-existing');
       const pickerPanel = document.getElementById('existing-road-picker-panel');
       const formContainer = document.getElementById('audit-rating-form-container');
       const lockedNotice = document.getElementById('existing-road-locked-notice');
       const lockedIdLabel = document.getElementById('locked-road-id-label');
+      const readOnlyNotice = document.getElementById('readonly-inspection-notice');
+      const slotBadge = document.getElementById('timing-slot-mode-badge');
+      const footerHelper = document.getElementById('footer-form-helper');
+
+      if (readOnlyNotice) {
+        readOnlyNotice.classList.toggle('hidden', !readOnly);
+      }
+      if (slotBadge) {
+        slotBadge.textContent = readOnly ? 'Read-Only' : 'Editable';
+      }
+      if (footerHelper) {
+        footerHelper.textContent = readOnly
+          ? 'Inspecting saved submission in read-only mode. Sign in to edit.'
+          : 'Scores for all 7 parameters marked with * are required; notes are optional.';
+      }
+
+      if (!readOnly) {
+        if (roadSourceMode === 'new') {
+          showExistingPicker = false;
+          if (currentSession.isExistingRoad) {
+            currentSession.isExistingRoad = false;
+            currentSession.roadId = null;
+          }
+        } else if (!currentSession.roadName && !currentSession.bypassExistingPicker) {
+          showExistingPicker = true;
+        }
+      } else {
+        showExistingPicker = false;
+      }
 
       if (btnNew) {
+        btnNew.disabled = readOnly;
         btnNew.className = roadSourceMode === 'new'
-          ? 'px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition'
-          : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition';
+          ? 'px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition disabled:opacity-50'
+          : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition disabled:opacity-50';
       }
       if (btnExisting) {
+        btnExisting.disabled = readOnly;
         btnExisting.className = roadSourceMode === 'existing'
-          ? 'px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition'
-          : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition';
+          ? 'px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition disabled:opacity-50'
+          : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition disabled:opacity-50';
       }
 
+      const shouldShowPicker = !readOnly && roadSourceMode === 'existing' && showExistingPicker;
       if (pickerPanel) {
-        pickerPanel.classList.toggle('hidden', !(roadSourceMode === 'existing' && showExistingPicker));
+        pickerPanel.classList.toggle('hidden', !shouldShowPicker);
       }
 
-      if (roadSourceMode === 'existing' && showExistingPicker) {
+      if (shouldShowPicker) {
         renderExistingRoadPickerList();
         if (formContainer) formContainer.classList.add('hidden');
+        if (lockedNotice) lockedNotice.classList.add('hidden');
         return;
       }
 
       if (formContainer) formContainer.classList.remove('hidden');
 
-      const isLockedExisting = Boolean(currentSession.isExistingRoad);
+      const isLockedExisting = !readOnly && roadSourceMode === 'existing' && Boolean(currentSession.isExistingRoad && currentSession.roadName);
       if (lockedNotice) lockedNotice.classList.toggle('hidden', !isLockedExisting);
       if (lockedIdLabel && isLockedExisting && currentSession.roadId) {
         lockedIdLabel.textContent = `(Road #${currentSession.roadId})`;
       }
 
+      const lockMeta = Boolean(readOnly || isLockedExisting);
       const roadInput = document.getElementById('input-road-name');
       const dateInput = document.getElementById('input-audit-date');
       const locInput = document.getElementById('input-locality');
@@ -3027,27 +3232,29 @@
 
       if (roadInput) {
         roadInput.value = currentSession.roadName;
-        roadInput.disabled = isLockedExisting;
+        roadInput.disabled = lockMeta;
       }
       if (dateInput) {
         dateInput.value = currentSession.auditDate || getTodayIsoDate();
-        dateInput.disabled = isLockedExisting;
+        dateInput.disabled = lockMeta;
       }
       if (locInput) {
         locInput.value = currentSession.locality;
-        locInput.disabled = isLockedExisting;
+        locInput.disabled = lockMeta;
       }
       if (stretchInput) {
         stretchInput.value = currentSession.stretchNotes;
-        stretchInput.disabled = isLockedExisting;
+        stretchInput.disabled = lockMeta;
       }
       if (revInput) {
         revInput.value = currentSession.reviewerName || 'Reviewer 1';
+        revInput.disabled = readOnly;
       }
       if (footerLabel) {
         footerLabel.textContent = currentSession.roadName.trim() || 'this road';
       }
 
+      setSubmitButtonVisualState(isSubmittingAudit ? 'submitting' : 'idle');
       renderTimingSlotButtons();
       renderReviewerCard();
       renderLiveScoreSummary();
@@ -3059,15 +3266,16 @@
     function renderTimingSlotButtons() {
       const container = document.getElementById('timing-slot-buttons');
       if (!container) return;
+      const readOnly = isSessionReadOnly();
       container.innerHTML = TIMING_SLOTS.map(slot => {
         const isSelected = slot.id === currentSession.timingSlot;
         return `
-          <button type="button" onclick="setTimingSlot('${slot.id}')"
+          <button type="button" ${readOnly ? 'disabled' : `onclick="setTimingSlot('${slot.id}')"`}
             class="px-3 py-2 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
               isSelected
                 ? 'bg-audit-accentSoft border-2 border-audit-accent text-audit-ink font-extrabold'
                 : 'bg-white border-audit-line text-audit-slate font-semibold hover:bg-gray-50'
-            }">
+            } ${readOnly ? 'opacity-75 cursor-not-allowed' : ''}">
             <span class="text-xs sm:text-sm text-audit-ink">${slot.label}</span>
           </button>
         `;
@@ -3144,6 +3352,7 @@
     function renderParameterCards() {
       const container = document.getElementById('parameters-list');
       if (!container) return;
+      const readOnly = isSessionReadOnly();
 
       container.innerHTML = PARAMETERS.map((paramDef, idx) => {
         const rawScore = currentSession.scores[paramDef.id];
@@ -3162,13 +3371,13 @@
         `;
 
         return `
-          <article class="bg-white rounded-2xl border ${!hasScore ? 'border-rose-200' : 'border-audit-line'} shadow-xs overflow-hidden">
+          <article class="bg-white rounded-2xl border ${!hasScore && !readOnly ? 'border-rose-200' : 'border-audit-line'} shadow-xs overflow-hidden">
             <div class="p-4 sm:p-5 bg-gray-50/80 border-b border-audit-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div class="flex items-start gap-3">
                 <span class="w-8 h-8 rounded-xl bg-audit-accent text-audit-ink text-xs font-mono font-extrabold flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
                 <div>
                   <div class="flex items-center gap-2 flex-wrap">
-                    <h3 class="text-base font-bold text-audit-ink">${escapeHtml(paramDef.name)}<span class="text-rose-600">*</span></h3>
+                    <h3 class="text-base font-bold text-audit-ink">${escapeHtml(paramDef.name)}${!readOnly ? '<span class="text-rose-600">*</span>' : ''}</h3>
                     <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-audit-ink text-audit-accent tabular-nums">Weight ${paramDef.weight}%</span>
                   </div>
                   <p class="text-xs text-audit-muted mt-1">
@@ -3190,9 +3399,9 @@
                 <label for="rubric-select-${paramDef.id}" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                   Observable Rubric Level (0–100)
                 </label>
-                <select id="rubric-select-${paramDef.id}" required
+                <select id="rubric-select-${paramDef.id}" ${readOnly ? 'disabled' : 'required'}
                   onchange="updateParameterScore('${paramDef.id}', this.value); renderParameterCards();"
-                  class="w-full rounded-xl border ${!hasScore ? 'border-rose-300' : 'border-gray-300'} bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent">
+                  class="w-full rounded-xl border ${!hasScore && !readOnly ? 'border-rose-300' : 'border-gray-300'} bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
                   ${levelOptionsHtml}
                 </select>
                 <p class="text-[11px] text-audit-muted mt-1.5">
@@ -3204,10 +3413,10 @@
                 <label for="prompt-note-${paramDef.id}" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                   ${escapeHtml(paramDef.textFieldLabel)}
                 </label>
-                <textarea id="prompt-note-${paramDef.id}" rows="3" maxlength="400"
+                <textarea id="prompt-note-${paramDef.id}" rows="3" maxlength="400" ${readOnly ? 'disabled' : ''}
                   placeholder="${escapeHtml(paramDef.textFieldPlaceholder)}"
                   oninput="updateParameterNote('${paramDef.id}', this.value)"
-                  class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent">${escapeHtml(noteVal)}</textarea>
+                  class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">${escapeHtml(noteVal)}</textarea>
               </div>
             </div>
           </article>
@@ -3242,44 +3451,11 @@
 
     function switchView(viewName) {
       const validViews = ['audit', 'analytics', 'saved'];
-      currentView = validViews.includes(viewName) ? viewName : 'audit';
-      if (currentView === 'analytics' && !validateParametersComplete(true)) return;
+      const nextView = validViews.includes(viewName) ? viewName : 'audit';
+      if (nextView === 'analytics' && !validateParametersComplete(true)) return;
+      currentView = nextView;
 
-      const viewMap = {
-        audit: document.getElementById('view-audit'),
-        analytics: document.getElementById('view-analytics'),
-        saved: document.getElementById('view-saved')
-      };
-      const btnMap = {
-        audit: document.getElementById('tab-btn-audit'),
-        analytics: document.getElementById('tab-btn-analytics'),
-        saved: document.getElementById('tab-btn-saved')
-      };
-
-      validViews.forEach(v => {
-        if (viewMap[v]) viewMap[v].classList.toggle('hidden', v !== currentView);
-        if (btnMap[v]) {
-          const extraClasses = v === 'saved' ? ' flex items-center gap-1' : (v === 'analytics' ? ' hidden sm:inline-flex' : '');
-          btnMap[v].className = v === currentView
-            ? `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap${extraClasses}`
-            : `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap${extraClasses}`;
-        }
-      });
-
-      const auditNavBtn = document.getElementById('mode-btn-audit');
-      const savedHeaderBtn = document.getElementById('mode-btn-saved');
-      if (appMode === 'audit') {
-        if (auditNavBtn) {
-          auditNavBtn.className = currentView !== 'saved'
-            ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
-            : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
-        }
-        if (savedHeaderBtn) {
-          savedHeaderBtn.className = currentView === 'saved'
-            ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap inline-flex items-center gap-1'
-            : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1';
-        }
-      }
+      syncModeAndViewVisibility();
 
       if (currentView === 'audit') renderFieldAuditView();
       else if (currentView === 'analytics') renderAnalyticsView();
@@ -3362,7 +3538,7 @@
     }
 
     async function submitCurrentRoadAudit() {
-      if (isSubmittingAudit) return;
+      if (isSubmittingAudit || isSessionReadOnly()) return;
       isSubmittingAudit = true;
       setSubmitButtonVisualState('submitting');
 
@@ -3437,11 +3613,13 @@
         const cloudResult = await upsertSubmissionToSupabase(finalizedSub, medianVal);
 
         const medFormatted = hasRecordedScore(medianVal) ? `${Number(medianVal).toFixed(1)} / 100` : '—';
-        const syncNote = cloudResult.ok ? 'Saved to database.' : 'Saved locally.';
+        const syncNote = cloudResult.ok
+          ? 'Saved to Supabase.'
+          : `Saved locally (${cloudResult.detail || 'cloud offline'}).`;
         const feedbackMsg = `Submitted "${trimmedName}" (Review ID: ${primaryReviewId} · Road #${assignedRoadId}) — Current Road Median Score: ${medFormatted}. ${syncNote}`;
 
         setSubmitButtonVisualState('submitted');
-        showBanner(feedbackMsg, 'success', 5500);
+        showBanner(feedbackMsg, cloudResult.ok ? 'success' : 'info', 6000);
         showSubmitFeedbackCard(feedbackMsg, 'success');
 
         if (currentView === 'saved') renderSavedRoadsView();
@@ -3451,6 +3629,7 @@
           roadId: finalizedSub.isExistingRoad ? finalizedSub.roadId : null,
           isExistingRoad: finalizedSub.isExistingRoad,
           bypassExistingPicker: finalizedSub.bypassExistingPicker,
+          isReadOnlyInspection: false,
           roadName: finalizedSub.isExistingRoad ? finalizedSub.roadName : '',
           locality: finalizedSub.isExistingRoad ? finalizedSub.locality : '',
           auditDate: finalizedSub.isExistingRoad ? finalizedSub.auditDate : getTodayIsoDate(),
@@ -3475,12 +3654,30 @@
       const found = list.find(item => item.savedId === savedId || item.submission?.submissionId === savedId);
       if (!found) return;
       const sub = normalizeSubmission(found.submission);
+      const readOnly = !isAuthorizedUser();
+
       roadSourceMode = sub.isExistingRoad ? 'existing' : 'new';
       showExistingPicker = false;
-      currentSession = { ...sub };
+      currentSession = {
+        ...sub,
+        isReadOnlyInspection: readOnly
+      };
       hideSubmitFeedbackCard();
       switchView('audit');
-      showBanner(`Loaded Review ID ${sub.submissionId} for "${sub.roadName || 'Road'}" (Road #${sub.roadId || '—'}).`, 'info', 3500);
+
+      if (readOnly) {
+        showBanner(
+          `Viewing Review ID ${sub.submissionId} in read-only mode. Sign in on the Saved tab to edit saved submissions.`,
+          'info',
+          4500
+        );
+      } else {
+        showBanner(
+          `Loaded Review ID ${sub.submissionId} for "${sub.roadName || 'Road'}" (Road #${sub.roadId || '—'}).`,
+          'info',
+          3500
+        );
+      }
     }
 
     async function deleteSavedSubmissionById(savedId) {
@@ -3505,7 +3702,7 @@
       if (reviewId) {
         const cloudDel = await deleteSubmissionFromSupabase(reviewId);
         if (!cloudDel.ok && isSupabaseReady()) {
-          showBanner('Could not delete from Supabase. Check your account permissions.', 'warn');
+          showBanner(cloudDel.detail || 'Could not delete from Supabase. Check your account permissions.', 'warn');
           return;
         }
       }
@@ -3830,33 +4027,37 @@
     }
 
     // =======================================================================
-    // 10. BOOTSTRAP (MERGED INITIAL LOAD + SUPABASE AUTH & AUTO-SYNC)
+    // 10. BOOTSTRAP
     // =======================================================================
 
     window.addEventListener('DOMContentLoaded', async () => {
-      const initialLocal = loadSavedSubmissions();
-      allSegments = rebuildSegmentsFromSubmissions(initialLocal);
-      filteredSegments = [...allSegments];
-      selectedSegmentId = allSegments.length > 0 ? allSegments[0].id : null;
+      try {
+        const initialLocal = loadSavedSubmissions();
+        allSegments = rebuildSegmentsFromSubmissions(initialLocal);
+        filteredSegments = [...allSegments];
+        selectedSegmentId = allSegments.length > 0 ? allSegments[0].id : null;
 
-      if (isSupabaseReady() && supabaseClient.auth?.onAuthStateChange) {
-        supabaseClient.auth.onAuthStateChange((_event, session) => {
-          currentAuthSession = session || null;
-          renderAuthUiState();
-        });
+        if (isSupabaseReady() && supabaseClient.auth?.onAuthStateChange) {
+          supabaseClient.auth.onAuthStateChange((_event, session) => {
+            currentAuthSession = session || null;
+            renderAuthUiState();
+          });
+        }
+
+        await verifyActiveAuthSession();
+        updateSavedCountBadge();
+        initDashboardMap();
+        switchAppMode('dashboard');
+        applyFiltersAndRender();
+        if (allSegments.length > 0) {
+          fitMapToAllSegments();
+        }
+
+        await refreshFromCloud(false);
+      } catch (bootErr) {
+        console.error('App initialization note:', bootErr);
+        applyFiltersAndRender();
       }
-
-      await verifyActiveAuthSession();
-      updateSavedCountBadge();
-      initDashboardMap();
-      switchAppMode('dashboard');
-      applyFiltersAndRender();
-      if (allSegments.length > 0) {
-        fitMapToAllSegments();
-      }
-
-      // Automatically merge and sync road audits from Supabase on load
-      await refreshFromCloud(false);
     });
   </script>
 </body>
