@@ -346,20 +346,26 @@
 
       <!-- Bottom-Left 0-100 Walkability Rating Pill + Height-Matched Street/Satellite Pill -->
       <div class="absolute bottom-3 left-2.5 sm:bottom-4 sm:left-3 z-20 flex items-stretch gap-2 max-w-[calc(100vw-20px)]">
-        <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2.5 shadow-lg w-60 sm:w-72 flex flex-col justify-between">
+        <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2.5 shadow-lg w-72 sm:w-84 flex flex-col justify-between">
           <div class="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-audit-ink mb-1.5">
             <span>Walkability Rating</span>
             <span class="font-mono text-[10px] text-audit-muted">0–100</span>
           </div>
-          <div class="h-2.5 w-full rounded-full border border-black/10"
-            style="background: linear-gradient(90deg, #4A0404 0%, #991B1B 25%, #D97706 50%, #4D7C0F 75%, #16A34A 100%);">
-          </div>
-          <div class="flex justify-between text-[10px] font-mono font-bold text-audit-slate mt-1 tabular-nums">
-            <span>0 · Bad</span>
-            <span>25</span>
-            <span>50</span>
-            <span>75</span>
-            <span>100 · Good</span>
+          <div class="flex items-center gap-1.5 text-[10px] font-mono font-bold text-audit-slate tabular-nums">
+            <span class="shrink-0 text-audit-ink">Bad</span>
+            <div class="flex-1 min-w-0">
+              <div class="h-2.5 w-full rounded-full border border-black/10"
+                style="background: linear-gradient(90deg, #4A0404 0%, #991B1B 25%, #D97706 50%, #4D7C0F 75%, #16A34A 100%);">
+              </div>
+              <div class="flex justify-between mt-1">
+                <span>0</span>
+                <span>25</span>
+                <span>50</span>
+                <span>75</span>
+                <span>100</span>
+              </div>
+            </div>
+            <span class="shrink-0 text-audit-ink">Good</span>
           </div>
           <div class="mt-1.5 pt-1 border-t border-gray-100 text-[10px] text-audit-muted">
             <span>Source: Walking Project Database</span>
@@ -2330,7 +2336,7 @@
           <div class="flex items-center justify-between gap-2 rounded-xl border border-audit-line bg-gray-50/80 px-3 py-2 text-xs">
             <div>
               <div class="font-bold text-audit-ink">${escapeHtml(sub.reviewerName)}</div>
-              <div class="text-[10px] uppercase font-semibold text-audit-muted">${escapeHtml(sub.slotId)} · ${escapeHtml(sub.submissionId)}</div>
+              <div class="text-[10px] uppercase font-semibold text-audit-muted">${escapeHtml(sub.slotId)}</div>
             </div>
             <div class="font-mono font-extrabold text-sm tabular-nums" style="color:${rColor}">
               ${rScore !== null ? `${rScore.toFixed(1)}` : '—'}
@@ -3735,7 +3741,6 @@
       const str = String(val ?? '');
       return /[",\n\r]/.test(str) ? '"' + str.replaceAll('"', '""') + '"' : str;
     }
-
 
     function loadSampleMumbaiRoads() {
       const sampleSubs = [
