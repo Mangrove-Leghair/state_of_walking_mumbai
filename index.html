@@ -299,7 +299,7 @@
             <span id="segment-list-count-label" class="text-[10px] font-mono font-bold text-audit-ink tabular-nums">0</span>
           </div>
           <div id="dashboard-segment-list" class="space-y-1 text-xs">
-            <div class="text-[11px] text-audit-muted px-1.5 py-1">No road segments synced yet.</div>
+            <div class="text-[11px] text-audit-muted px-1.5 py-1">No cloud road segments loaded yet.</div>
           </div>
         </div>
 
@@ -396,7 +396,7 @@
               <span id="supabase-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-gray-100 text-audit-slate">Checking...</span>
             </div>
             <p id="supabase-status-detail" class="text-audit-muted mt-0.5 break-words">
-              Local browser storage is always active; cloud sync uses table <code class="font-mono">road_audits</code>.
+              Cloud sync uses table <code class="font-mono">road_audits</code> as the shared source of truth across devices after refresh.
             </p>
           </div>
         </div>
@@ -575,15 +575,15 @@
                 <div id="timing-slot-buttons" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
               </div>
 
-              <!-- Audited Street Route (Up to 50 Waypoints) -->
+              <!-- Audited Street Route (Up to 50 Waypoints within MMR) -->
               <div class="space-y-2.5 pt-2 border-t border-audit-line">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
-                      Audited Street Route (Up to 50 Waypoints Along Bends &amp; Corners)
+                      Audited Street Route (Up to 50 Waypoints · MMR Only)
                     </span>
                     <span id="map-click-instruction" class="text-[11px] text-audit-muted">
-                      Click the map to place Start, add bend points (max 50 waypoints), and click the final Stop point.
+                      Click inside MMR to place Start, add bend points (max 50 waypoints), and click the final Stop point.
                     </span>
                   </div>
                   <div id="path-edit-controls" class="flex items-center gap-1.5 flex-wrap">
@@ -795,7 +795,7 @@
         <div class="rounded-xl bg-white border border-audit-line p-3.5 space-y-1.5">
           <div class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">1. New vs. Existing Road Auditing</div>
           <p class="text-xs text-audit-slate">
-            Select <strong>New Road</strong> to trace up to 50 waypoints and enter metadata, or choose <strong>Existing Road</strong> to pick a road. On existing roads, road details and route waypoints stay locked while timing slot and fresh parameter scores remain interactive.
+            Select <strong>New Road</strong> to trace up to 50 waypoints within the Mumbai Metropolitan Region (MMR) and enter metadata, or choose <strong>Existing Road</strong> to pick a road. On existing roads, road details and route waypoints stay locked while timing slot and fresh parameter scores remain interactive.
           </p>
         </div>
 
@@ -1081,10 +1081,69 @@
     }
 
     // =======================================================================
-    // 2. CONSTANTS & 7 WEIGHTED PARAMETERS (SUM = 100)
+    // 2. CONSTANTS, MMR BOUNDARY & 7 WEIGHTED PARAMETERS (SUM = 100)
     // =======================================================================
 
     const MAX_WAYPOINTS = 50;
+
+    // Mumbai Metropolitan Region (MMR) geographic boundary polygon & bounding box
+    const MMR_BOUNDS = { minLat: 18.88, maxLat: 19.32, minLng: 72.77, maxLng: 73.06 };
+    const MMR_POLYGON = [
+      [18.892, 72.802],
+      [18.925, 72.795],
+      [19.045, 72.815],
+      [19.145, 72.782],
+      [19.245, 72.785],
+      [19.305, 72.845],
+      [19.295, 72.975],
+      [19.235, 73.045],
+      [19.125, 73.048],
+      [18.985, 73.025],
+      [18.915, 72.955],
+      [18.892, 72.865]
+    ];
+
+    function isPointWithinMMR(pt) {
+      const clean = sanitizeCoordPoint(pt);
+      if (!clean) return false;
+      const { lat, lng } = clean;
+      if (
+        lat < MMR_BOUNDS.minLat ||
+        lat > MMR_BOUNDS.maxLat ||
+        lng < MMR_BOUNDS.minLng ||
+        lng > MMR_BOUNDS.maxLng
+      ) {
+        return false;
+      }
+
+      let inside = false;
+      for (let i = 0, j = MMR_POLYGON.length - 1; i < MMR_POLYGON.length; j = i++) {
+        const xi = MMR_POLYGON[i][1];
+        const yi = MMR_POLYGON[i][0];
+        const xj = MMR_POLYGON[j][1];
+        const yj = MMR_POLYGON[j][0];
+
+        const intersect =
+          yi > lat !== yj > lat &&
+          lng < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi;
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function validateRouteWithinMMR(pts) {
+      if (!Array.isArray(pts) || pts.length === 0) return { ok: true };
+      const outIdx = pts.findIndex(pt => !isPointWithinMMR(pt));
+      if (outIdx !== -1) {
+        return {
+          ok: false,
+          index: outIdx,
+          point: pts[outIdx],
+          message: `Waypoint #${outIdx + 1} is outside the Mumbai Metropolitan Region (MMR). All route points must stay inside MMR.`
+        };
+      }
+      return { ok: true };
+    }
 
     const TIMING_SLOTS = [
       { id: 'morning', label: 'Morning' },
@@ -1204,7 +1263,6 @@
 
     const TOTAL_WEIGHT = PARAMETERS.reduce((sum, p) => sum + p.weight, 0);
     const STORAGE_SAVED_KEY = 'mumbai_road_audit_saved_v3';
-    const LEGACY_SAVED_KEYS = ['mumbai_road_audit_submissions_v3', 'mumbai_road_audit_saved_v2', 'mumbai_road_audit_saved_v1'];
     const STORAGE_SEGMENTS_KEY = 'mumbai_road_audit_dashboard_segments_v2';
 
     // =======================================================================
@@ -1436,7 +1494,7 @@
     }
 
     // =======================================================================
-    // 4. SUBMISSION MODEL (PRIMARY ID = REVIEW ID) & MERGED STORAGE
+    // 4. SUBMISSION MODEL (PRIMARY ID = REVIEW ID) & CLOUD-FIRST STORAGE
     // =======================================================================
 
     function createEmptyScoresAndNotes() {
@@ -1528,37 +1586,16 @@
       };
     }
 
-    function readLegacySubmissionsFromStorage() {
-      const collected = [];
-      LEGACY_SAVED_KEYS.forEach(key => {
-        const raw = safeGetStorage(key);
-        if (!raw) return;
-        try {
-          const parsed = JSON.parse(raw);
-          if (!Array.isArray(parsed)) return;
-          parsed.forEach(item => {
-            const sub = normalizeSubmission(item.submission || item);
-            collected.push({
-              savedId: `saved-${sub.submissionId}`,
-              savedAt: item.savedAt || sub.createdAt,
-              submission: sub
-            });
-          });
-        } catch (_) {}
-      });
-      return collected;
-    }
-
     function loadSavedSubmissions() {
       const raw = safeGetStorage(STORAGE_SAVED_KEY);
-      const primaryList = [];
+      const list = [];
       if (raw) {
         try {
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
             parsed.forEach(item => {
               const sub = normalizeSubmission(item.submission || item);
-              primaryList.push({
+              list.push({
                 savedId: `saved-${sub.submissionId}`,
                 savedAt: typeof item.savedAt === 'string' && item.savedAt ? item.savedAt : sub.createdAt,
                 submission: sub
@@ -1567,16 +1604,7 @@
           }
         } catch (_) {}
       }
-
-      const legacyList = readLegacySubmissionsFromStorage();
-      const mergedMap = new Map();
-      [...primaryList, ...legacyList].forEach(entry => {
-        const id = entry.submission.submissionId;
-        if (!mergedMap.has(id)) {
-          mergedMap.set(id, entry);
-        }
-      });
-      return Array.from(mergedMap.values());
+      return list;
     }
 
     function writeSavedSubmissions(list) {
@@ -1705,7 +1733,7 @@
     }
 
     // =======================================================================
-    // 6. SUPABASE SYNC
+    // 6. CLOUD-AUTHORITATIVE SUPABASE SYNC (NO UNSAVED/MOCK LEFTOVERS ON REFRESH)
     // =======================================================================
 
     function describeSupabaseError(err) {
@@ -1788,11 +1816,10 @@
     }
 
     async function refreshFromCloud(showFeedback = false) {
-      const localExisting = loadSavedSubmissions();
-
       if (!isSupabaseReady()) {
         updateSupabaseStatusDisplay('local-only', 'Supabase JS or config not ready. Using local storage.');
-        allSegments = rebuildSegmentsFromSubmissions(localExisting);
+        const localOnly = loadSavedSubmissions();
+        allSegments = rebuildSegmentsFromSubmissions(localOnly);
         persistSegmentsToStorage(allSegments);
         if (allSegments.length > 0 && !selectedSegmentId) {
           selectedSegmentId = allSegments[0].id;
@@ -1816,16 +1843,9 @@
         }
         if (error) throw error;
 
-        const mergedById = new Map();
-        localExisting.forEach(entry => {
-          const sub = normalizeSubmission(entry.submission || entry);
-          mergedById.set(sub.submissionId, {
-            savedId: `saved-${sub.submissionId}`,
-            savedAt: entry.savedAt || sub.createdAt,
-            submission: sub
-          });
-        });
-
+        // Cloud is authoritative on refresh: replace local cache with exact cloud rows
+        // so unsaved/mock local entries from another profile/device do not linger.
+        const cloudById = new Map();
         (data || []).forEach(row => {
           const rawJson = row.audit_json && typeof row.audit_json === 'object' ? row.audit_json : {};
           const primaryId = String(rawJson.submissionId || row.id || '').trim();
@@ -1840,21 +1860,21 @@
             auditDate: rawJson.auditDate || row.audit_date || getTodayIsoDate(),
             timingSlot: rawJson.timingSlot || row.timing_slot || 'evening'
           });
-          mergedById.set(primaryId, {
+          cloudById.set(primaryId, {
             savedId: `saved-${primaryId}`,
             savedAt: row.updated_at || sub.createdAt,
             submission: sub
           });
         });
 
-        const mergedList = Array.from(mergedById.values());
-        writeSavedSubmissions(mergedList);
-        allSegments = rebuildSegmentsFromSubmissions(mergedList);
+        const cloudList = Array.from(cloudById.values());
+        writeSavedSubmissions(cloudList);
+        allSegments = rebuildSegmentsFromSubmissions(cloudList);
         persistSegmentsToStorage(allSegments);
 
         updateSupabaseStatusDisplay(
           'connected',
-          `Connected to Supabase. Loaded ${(data || []).length} cloud row(s), ${allSegments.length} road segment(s) total.`
+          `Connected to Supabase. Loaded ${cloudList.length} cloud submission(s), ${allSegments.length} road segment(s).`
         );
 
         if (allSegments.length > 0) {
@@ -1867,7 +1887,7 @@
         } else {
           selectedSegmentId = null;
           applyFiltersAndRender();
-          if (showFeedback) showToast('Connected to Supabase (0 rows in road_audits yet).', 'info');
+          if (showFeedback) showToast('Connected to Supabase (0 submitted rows in cloud).', 'info');
         }
 
         if (currentView === 'saved') renderSavedRoadsView();
@@ -1877,10 +1897,11 @@
         return true;
       } catch (err) {
         const friendly = describeSupabaseError(err);
-        console.warn('Supabase sync note (preserving local entries):', err);
+        console.warn('Supabase sync note (falling back to local storage on error):', err);
         updateSupabaseStatusDisplay('error', friendly);
 
-        allSegments = rebuildSegmentsFromSubmissions(localExisting);
+        const localFallback = loadSavedSubmissions();
+        allSegments = rebuildSegmentsFromSubmissions(localFallback);
         if (allSegments.length > 0 && !selectedSegmentId) {
           selectedSegmentId = allSegments[0].id;
         }
@@ -2164,7 +2185,7 @@
       if (!listEl) return;
 
       if (filteredSegments.length === 0) {
-        listEl.innerHTML = `<div class="text-[11px] text-audit-muted px-1.5 py-1">No road segments to display.</div>`;
+        listEl.innerHTML = `<div class="text-[11px] text-audit-muted px-1.5 py-1">No cloud road segments to display.</div>`;
         return;
       }
 
@@ -2345,7 +2366,7 @@
       const titleEl = document.getElementById('inspector-title');
       const contentEl = document.getElementById('inspector-content');
       if (titleEl) {
-        titleEl.textContent = allSegments.length === 0 ? 'No Road Data Loaded' : 'No Matching Road Segments';
+        titleEl.textContent = allSegments.length === 0 ? 'No Cloud Road Data' : 'No Matching Road Segments';
       }
       if (contentEl) {
         const dbNotice = supabaseSyncState.status === 'error'
@@ -2357,9 +2378,9 @@
         contentEl.innerHTML = allSegments.length === 0
           ? `
             <div class="py-2 space-y-3">
-              <div class="text-sm font-extrabold text-audit-ink">No road audits found yet</div>
+              <div class="text-sm font-extrabold text-audit-ink">No cloud road audits found yet</div>
               <p class="text-xs text-audit-slate leading-relaxed">
-                No records were returned from Supabase or local storage yet. Switch to <strong>Submit Audit</strong> to record a new road route, sync with cloud, or load sample Mumbai segments.
+                Only cloud-synced road submissions are shown after refresh. Switch to <strong>Submit Audit</strong> to record a new road route in MMR or sync with the cloud database.
               </p>
               ${dbNotice}
               <div class="space-y-2 pt-1">
@@ -2367,16 +2388,10 @@
                   class="cursor-pointer inline-flex items-center justify-center w-full py-2 px-3.5 rounded-xl bg-audit-accent hover:bg-audit-accentHover text-audit-ink text-xs font-extrabold transition">
                   Switch to Submit Audit
                 </button>
-                <div class="grid grid-cols-2 gap-2">
-                  <button type="button" onclick="refreshFromCloud(true)"
-                    class="cursor-pointer inline-flex items-center justify-center py-2 px-3 rounded-xl bg-audit-ink hover:bg-gray-800 text-white text-xs font-bold transition">
-                    Sync Database
-                  </button>
-                  <button type="button" onclick="loadSampleMumbaiRoads()"
-                    class="cursor-pointer inline-flex items-center justify-center py-2 px-3 rounded-xl bg-white/80 hover:bg-white text-audit-ink border border-audit-line text-xs font-bold transition">
-                    Load Sample Roads
-                  </button>
-                </div>
+                <button type="button" onclick="refreshFromCloud(true)"
+                  class="cursor-pointer inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-audit-ink hover:bg-gray-800 text-white text-xs font-bold transition">
+                  Sync Cloud Database
+                </button>
               </div>
             </div>
           `
@@ -2477,7 +2492,6 @@
         `;
       }).join('');
 
-      // Clean translucent summary block at top of inspector without a solid white box behind the road name
       contentEl.innerHTML = `
         <div class="pb-3 border-b border-audit-line/70 space-y-2.5">
           <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">
@@ -2603,7 +2617,7 @@
     }
 
     // =======================================================================
-    // 9. AUDIT MODE: EXISTING/NEW FLOW, READ-ONLY INSPECTION, WAYPOINTS & SUBMIT
+    // 9. AUDIT MODE: MMR BOUNDARY, EXISTING/NEW FLOW, READ-ONLY & SUBMIT
     // =======================================================================
 
     let bannerTimeoutId = null;
@@ -2821,7 +2835,7 @@
       if (matches.length === 0) {
         listEl.innerHTML = `
           <div class="col-span-full rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 text-center text-xs text-audit-muted">
-            No existing roads available yet. Switch to <strong>New Road</strong> to add one.
+            No existing cloud roads available yet. Switch to <strong>New Road</strong> to add one.
           </div>
         `;
         return;
@@ -2851,6 +2865,7 @@
     let leafletMapInstance = null;
     let leafletTileLayer = null;
     let leafletLineLayer = null;
+    let leafletMmrBoundaryLayer = null;
     let leafletPointMarkers = [];
     let esriTileErrorCount = 0;
     let useLeafletEsri = true;
@@ -2862,8 +2877,6 @@
       osmFallback: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
     };
 
-    const MMR_BOUNDS = { minLat: 18.88, maxLat: 19.32, minLng: 72.77, maxLng: 73.06 };
-
     function getCurrentPathPoints() {
       return normalizePathCoords(currentSession.pathCoords, currentSession.startCoord, currentSession.stopCoord);
     }
@@ -2872,6 +2885,12 @@
       if (currentSession.isExistingRoad || isSessionReadOnly()) return;
       const clicked = sanitizeCoordPoint(rawPt);
       if (!clicked) return;
+
+      if (!isPointWithinMMR(clicked)) {
+        showBanner('Selected location is outside the Mumbai Metropolitan Region (MMR). Please click inside MMR.', 'warn', 3500);
+        return;
+      }
+
       const pts = getCurrentPathPoints();
       const prev = pts.length > 0 ? pts[pts.length - 1] : null;
       if (prev && prev.lat === clicked.lat && prev.lng === clicked.lng) return;
@@ -2964,7 +2983,7 @@
       if (clearBtn) clearBtn.disabled = locked;
 
       if (stopEl) {
-        if (pts.length === 0) stopEl.textContent = `0 / ${MAX_WAYPOINTS} pts`;
+        if (pts.length === 0) stopEl.textContent = `0 / ${MAX_WAYPOINTS} pts (MMR)`;
         else if (pts.length === 1) stopEl.textContent = `1 / ${MAX_WAYPOINTS} pts (add bend/stop)`;
         else stopEl.textContent = `${formatCoordPoint(lastPt)} (${pts.length}/${MAX_WAYPOINTS})`;
       }
@@ -2975,17 +2994,17 @@
       }
       if (instrEl) {
         if (isSessionReadOnly()) {
-          instrEl.textContent = `Read-only route preview (${pts.length}/${MAX_WAYPOINTS} waypoints). Sign in to edit.`;
+          instrEl.textContent = `Read-only route preview (${pts.length}/${MAX_WAYPOINTS} waypoints · MMR). Sign in to edit.`;
         } else if (currentSession.isExistingRoad) {
           instrEl.textContent = `Route waypoints (${pts.length}/${MAX_WAYPOINTS}) are locked for this existing road.`;
         } else if (pts.length === 0) {
-          instrEl.textContent = `Click the map to place Start, add bend points (max ${MAX_WAYPOINTS} waypoints), and click the final Stop point.`;
+          instrEl.textContent = `Click inside MMR to place Start, add bend points (max ${MAX_WAYPOINTS} waypoints), and click Stop.`;
         } else if (pts.length >= MAX_WAYPOINTS) {
-          instrEl.textContent = `Reached maximum ${MAX_WAYPOINTS} waypoints.`;
+          instrEl.textContent = `Reached maximum ${MAX_WAYPOINTS} waypoints within MMR.`;
         } else if (pts.length === 1) {
-          instrEl.textContent = `Start placed (1/${MAX_WAYPOINTS} waypoints). Click along street bends to curve the route.`;
+          instrEl.textContent = `Start placed inside MMR (1/${MAX_WAYPOINTS}). Click along street bends to curve the route.`;
         } else {
-          instrEl.textContent = `Audited route active (${pts.length}/${MAX_WAYPOINTS} waypoints). Click to extend along bends.`;
+          instrEl.textContent = `Audited MMR route active (${pts.length}/${MAX_WAYPOINTS} waypoints). Click to extend along bends.`;
         }
       }
     }
@@ -2997,7 +3016,7 @@
         container.innerHTML = '';
         auditMapCanvas = null;
         esriTileErrorCount = 0;
-        const map = window.L.map(container, { center: [19.076, 72.8777], zoom: 12, zoomControl: true });
+        const map = window.L.map(container, { center: [19.076, 72.8777], zoom: 11, zoomControl: true });
         applyTileLayerToLeafletMap(map);
         map.on('click', e => appendAuditWaypoint({ lat: e.latlng.lat, lng: e.latlng.lng }));
         leafletMapInstance = map;
@@ -3009,6 +3028,8 @@
     function clearLeafletPathOverlays(map) {
       if (leafletLineLayer && map) { try { map.removeLayer(leafletLineLayer); } catch (_) {} }
       leafletLineLayer = null;
+      if (leafletMmrBoundaryLayer && map) { try { map.removeLayer(leafletMmrBoundaryLayer); } catch (_) {} }
+      leafletMmrBoundaryLayer = null;
       leafletPointMarkers.forEach(m => { if (map) { try { map.removeLayer(m); } catch (_) {} } });
       leafletPointMarkers = [];
     }
@@ -3017,6 +3038,16 @@
       const map = ensureLeafletEsriMap();
       if (!map) return false;
       clearLeafletPathOverlays(map);
+
+      leafletMmrBoundaryLayer = window.L.polygon(MMR_POLYGON, {
+        color: '#D97706',
+        weight: 2,
+        dashArray: '6 6',
+        fillColor: '#FDC700',
+        fillOpacity: 0.04,
+        interactive: false
+      }).addTo(map);
+
       const pts = getCurrentPathPoints();
       const boundsPts = pts.map(p => [p.lat, p.lng]);
 
@@ -3444,11 +3475,6 @@
       return false;
     }
 
-    function handleProceedToAnalytics() {
-      if (!validateParametersComplete(true)) return;
-      switchView('analytics');
-    }
-
     function switchView(viewName) {
       const validViews = ['audit', 'analytics', 'saved'];
       const nextView = validViews.includes(viewName) ? viewName : 'audit';
@@ -3570,8 +3596,16 @@
 
         const pts = getCurrentPathPoints();
         if (pts.length < 2) {
-          showBanner('Please trace at least 2 waypoints (Start and Stop) on the map before submitting.', 'warn');
-          showSubmitFeedbackCard('Please place at least 2 waypoints on the map before submitting.', 'warn');
+          showBanner('Please trace at least 2 waypoints (Start and Stop) inside MMR before submitting.', 'warn');
+          showSubmitFeedbackCard('Please place at least 2 waypoints inside MMR before submitting.', 'warn');
+          switchView('audit');
+          return;
+        }
+
+        const mmrCheck = validateRouteWithinMMR(pts);
+        if (!mmrCheck.ok) {
+          showBanner(mmrCheck.message, 'warn');
+          showSubmitFeedbackCard(mmrCheck.message, 'warn');
           switchView('audit');
           return;
         }
@@ -3939,95 +3973,8 @@
       return /[",\n\r]/.test(str) ? '"' + str.replaceAll('"', '""') + '"' : str;
     }
 
-    function loadSampleMumbaiRoads() {
-      const sampleSubs = [
-        {
-          submissionId: 'REV-SAMPLE-001',
-          roadId: 1,
-          roadName: 'Linking Road',
-          locality: 'Bandra West',
-          auditDate: getTodayIsoDate(),
-          stretchNotes: 'National College to Bandra Talao',
-          pathCoords: [
-            { lat: 19.0648, lng: 72.8364 },
-            { lat: 19.0595, lng: 72.8342 },
-            { lat: 19.0542, lng: 72.8318 }
-          ],
-          timingSlot: 'evening',
-          reviewerName: 'Field Auditor A',
-          scores: {
-            footpath: 80,
-            continuity: 60,
-            surface: 80,
-            shade: 60,
-            intersection: 60,
-            cleanliness: 80,
-            noise: 40
-          },
-          notes: {
-            footpath: 'Wide stretch near Bandra Talao with occasional vendor spillover.',
-            continuity: 'Parked two-wheelers near junctions require brief side-steps.'
-          },
-          createdAt: new Date().toISOString()
-        },
-        {
-          submissionId: 'REV-SAMPLE-002',
-          roadId: 2,
-          roadName: 'Marine Drive Promenade',
-          locality: 'Marine Lines',
-          auditDate: getTodayIsoDate(),
-          stretchNotes: 'NSCI Dome to Air India Building',
-          pathCoords: [
-            { lat: 18.9265, lng: 72.8214 },
-            { lat: 18.9368, lng: 72.8232 },
-            { lat: 18.9472, lng: 72.8245 }
-          ],
-          timingSlot: 'morning',
-          reviewerName: 'Field Auditor B',
-          scores: {
-            footpath: 100,
-            continuity: 80,
-            surface: 80,
-            shade: 40,
-            intersection: 80,
-            cleanliness: 80,
-            noise: 60
-          },
-          notes: {
-            footpath: 'Broad continuous promenade popular with morning walkers.',
-            shade: 'Open to sea breeze and morning sun along the seawall.'
-          },
-          createdAt: new Date().toISOString()
-        }
-      ];
-
-      const existing = loadSavedSubmissions();
-      const mapById = new Map();
-      existing.forEach(item => {
-        const sub = normalizeSubmission(item.submission || item);
-        mapById.set(sub.submissionId, { savedId: `saved-${sub.submissionId}`, savedAt: item.savedAt || sub.createdAt, submission: sub });
-      });
-      sampleSubs.forEach(raw => {
-        const sub = normalizeSubmission(raw);
-        if (!mapById.has(sub.submissionId)) {
-          mapById.set(sub.submissionId, { savedId: `saved-${sub.submissionId}`, savedAt: sub.createdAt, submission: sub });
-        }
-      });
-
-      const merged = Array.from(mapById.values());
-      writeSavedSubmissions(merged);
-      allSegments = rebuildSegmentsFromSubmissions(merged);
-      persistSegmentsToStorage(allSegments);
-      if (allSegments.length > 0) {
-        selectedSegmentId = allSegments[0].id;
-      }
-      applyFiltersAndRender();
-      fitMapToAllSegments();
-      showToast('Loaded sample Mumbai road segments.', 'success');
-    }
-
     // =======================================================================
-    // 10. BOOTSTRAP
+    // 10. BOOTSTRAP (CLOUD-AUTHORITATIVE ON REFRESH, ZERO AUTO-SEEDED MOCKS)
     // =======================================================================
 
     window.addEventListener('DOMContentLoaded', async () => {
