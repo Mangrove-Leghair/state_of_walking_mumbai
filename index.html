@@ -828,35 +828,6 @@
           </div>
         </div>
 
-        <!-- Inline Submission Inspector Drawer inside Submissions -->
-        <div id="submissions-inline-audit-drawer" class="hidden bg-white rounded-2xl border-2 border-audit-accent shadow-md overflow-hidden">
-          <div class="bg-audit-ink text-white px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-            <div class="min-w-0">
-              <div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-accent">
-                Submissions · Submission Inspector
-              </div>
-              <h3 id="inline-inspector-drawer-title" class="text-sm sm:text-base font-extrabold text-white truncate">
-                Submission Inspector
-              </h3>
-            </div>
-            <div class="flex items-center gap-2 shrink-0">
-              <button id="inline-inspector-prev-btn" type="button" onclick="stepInlineSubmissionInspector(-1)"
-                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-40 disabled:cursor-not-allowed">
-                ← Prev
-              </button>
-              <button id="inline-inspector-next-btn" type="button" onclick="stepInlineSubmissionInspector(1)"
-                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-40 disabled:cursor-not-allowed">
-                Next →
-              </button>
-              <button type="button" onclick="closeSubmissionsInlineInspector()"
-                class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
-                Close ✕
-              </button>
-            </div>
-          </div>
-          <div id="submissions-inline-inspector-body" class="p-4 sm:p-5 bg-audit-canvas/60 space-y-4"></div>
-        </div>
-
         <!-- Search, Sort & Signed-In Embedded "Jump to Review" Bar -->
         <div id="saved-search-filter-bar" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
           <div class="flex-1 max-w-lg">
@@ -1274,9 +1245,6 @@
 
         if (currentView === 'saved') {
           renderSavedRoadsView();
-          if (inlineInspectorOpen && inlineInspectorSubmissionId) {
-            renderInlineSubmissionInspector();
-          }
         }
         if (appMode === 'dashboard' && selectedSegmentId) {
           const slotFilter = byId('timing-filter-select')?.value || 'all';
@@ -1407,8 +1375,8 @@
       {
         code: 'lt_0_9',
         label: '< 0.9 m',
-        fullLabel: '< 0.9 m (Below 0.9 m minimum)',
-        criteria: 'Below 0.9 m width threshold; scores 0 across all density levels.',
+        fullLabel: '< 0.9 m (Cramped — too narrow even for 1 person comfortably)',
+        criteria: 'Very cramped; narrower than a single comfortable walker and forces squeezing or stepping off.',
         scores: {
           'Low Density': 0,
           'Medium Density': 0,
@@ -1418,8 +1386,8 @@
       {
         code: '0_9_to_1_2',
         label: '0.9 – 1.2 m',
-        fullLabel: '0.9 – 1.2 m (Narrow single-file path)',
-        criteria: 'Above 0.9 m threshold; fits single walkers with tight passing space.',
+        fullLabel: '0.9 – 1.2 m (Tight squeeze for 1 person — no passing room)',
+        criteria: 'Cramped single-file passage; tight shoulder clearance and zero room to pass oncoming walkers.',
         scores: {
           'Low Density': 35,
           'Medium Density': 20,
@@ -1429,8 +1397,8 @@
       {
         code: '1_2_to_2_0',
         label: '1.2 – 2.0 m',
-        fullLabel: '1.2 – 2.0 m (Two walkers side-by-side)',
-        criteria: 'Room for two walkers abreast on light paths; tighter when crowded.',
+        fullLabel: '1.2 – 2.0 m (Tight fit for 2 people — feels cramped if passing)',
+        criteria: 'Fits up to 2 people side by side in tight quarters, but feels cramped when passing or when bags/strollers meet.',
         scores: {
           'Low Density': 65,
           'Medium Density': 50,
@@ -1440,8 +1408,8 @@
       {
         code: '2_0_to_3_0',
         label: '2.0 – 3.0 m',
-        fullLabel: '2.0 – 3.0 m (Everyday path with passing room)',
-        criteria: 'Comfortable everyday width; easy passing in low/medium density.',
+        fullLabel: '2.0 – 3.0 m (2–3 people comfortably side by side)',
+        criteria: 'Comfortable for 2 people walking side by side with room for a 3rd person to pass.',
         scores: {
           'Low Density': 80,
           'Medium Density': 70,
@@ -1451,8 +1419,8 @@
       {
         code: '3_0_to_5_0',
         label: '3.0 – 5.0 m',
-        fullLabel: '3.0 – 5.0 m (Wide walk for strollers & pauses)',
-        criteria: 'Generous footpath with room for strollers and two-way flow.',
+        fullLabel: '3.0 – 5.0 m (up to 3–4 walkers abreast)',
+        criteria: 'Spacious for 3 to 4 people walking side by side with easy passing.',
         scores: {
           'Low Density': 95,
           'Medium Density': 85,
@@ -2366,10 +2334,8 @@
     let isSubmittingAudit = false;
     let waypointPlacementPaused = false;
 
-    let inlineInspectorOpen = false;
-    let inlineInspectorSubmissionId = null;
-    let inlineInspectorDraft = null;
-    let inlineInspectorSaving = false;
+    // Tracks which submission tiles in the Submissions list are expanded inline in read-only mode
+    let expandedSubmissionIds = new Set();
 
     let exportPanelExpanded = false;
 
@@ -2391,245 +2357,6 @@
       }
       if (chevronEl) {
         chevronEl.textContent = exportPanelExpanded ? '▾' : '▸';
-      }
-    }
-
-    function cloneSubmissionDraft(sub) {
-      const norm = normalizeSubmission(sub);
-      const scores = {};
-      const notes = {};
-      PARAMETERS.forEach(p => {
-        scores[p.id] = hasRecordedScore(norm.scores?.[p.id]) ? Number(norm.scores[p.id]) : null;
-        notes[p.id] = typeof norm.notes?.[p.id] === 'string' ? norm.notes[p.id] : '';
-      });
-      return {
-        ...norm,
-        zoning: normalizeZoningValue(norm.zoning),
-        density: normalizeDensityValue(norm.density),
-        widthBandCode: norm.widthBandCode || (hasRecordedScore(scores.footpath) ? inferWidthBandCodeFromScore(scores.footpath, norm.density) : null),
-        reviewerName: typeof norm.reviewerName === 'string' ? norm.reviewerName : '',
-        scores,
-        notes
-      };
-    }
-
-    function syncInlineInspectorDraftForSubmission(sub) {
-      if (!sub || !sub.submissionId) {
-        inlineInspectorDraft = null;
-        return;
-      }
-      if (!inlineInspectorDraft || inlineInspectorDraft.submissionId !== sub.submissionId) {
-        inlineInspectorDraft = cloneSubmissionDraft(sub);
-      }
-    }
-
-    function updateInlineInspectorReviewerName(val) {
-      if (!isAuthorizedUser() || !inlineInspectorDraft) return;
-      inlineInspectorDraft.reviewerName = String(val ?? '');
-      updateInlineInspectorScorePreview();
-    }
-
-    function updateInlineInspectorContext(field, val) {
-      if (!isAuthorizedUser() || !inlineInspectorDraft) return;
-      if (field === 'zoning') {
-        inlineInspectorDraft.zoning = normalizeZoningValue(val);
-      } else if (field === 'density') {
-        inlineInspectorDraft.density = normalizeDensityValue(val);
-        if (inlineInspectorDraft.widthBandCode) {
-          inlineInspectorDraft.scores.footpath = computeMatrixWidthScore(
-            inlineInspectorDraft.widthBandCode,
-            inlineInspectorDraft.density
-          );
-        }
-      }
-      renderInlineSubmissionInspector();
-    }
-
-    function updateInlineInspectorParamScore(paramId, rawVal) {
-      if (!isAuthorizedUser() || !inlineInspectorDraft) return;
-      const paramDef = PARAMETERS.find(p => p.id === paramId);
-      if (!paramDef) return;
-
-      const levels = getParameterLevels(paramDef, inlineInspectorDraft.density);
-      if (rawVal === '' || rawVal === null || rawVal === undefined) {
-        inlineInspectorDraft.scores[paramId] = null;
-        if (paramId === 'footpath') inlineInspectorDraft.widthBandCode = null;
-      } else if (paramId === 'footpath') {
-        const matchedBand = WIDTH_DENSITY_MATRIX.find(b => b.code === String(rawVal)) || null;
-        if (!matchedBand) return;
-        inlineInspectorDraft.widthBandCode = matchedBand.code;
-        inlineInspectorDraft.scores.footpath = computeMatrixWidthScore(
-          matchedBand.code,
-          inlineInspectorDraft.density
-        );
-      } else {
-        const num = Number(rawVal);
-        const valid = levels.map(l => l.score);
-        if (!valid.includes(num)) return;
-        inlineInspectorDraft.scores[paramId] = num;
-      }
-
-      const badgeEl = byId(`inline-param-score-${paramId}`);
-      const critEl = byId(`inline-param-criteria-${paramId}`);
-      const sc = inlineInspectorDraft.scores[paramId];
-      if (badgeEl) {
-        if (hasRecordedScore(sc)) {
-          const pts = (Number(sc) * paramDef.weight) / 100;
-          badgeEl.textContent = `${Number(sc)} / 100 (${pts.toFixed(1)} pts)`;
-          badgeEl.style.color = scoreToColorHex(sc);
-        } else {
-          badgeEl.textContent = 'Unrecorded';
-          badgeEl.style.color = '#64748B';
-        }
-      }
-      if (critEl) {
-        if (paramId === 'footpath' && inlineInspectorDraft.widthBandCode) {
-          critEl.textContent = describeMatrixWidthScore(
-            inlineInspectorDraft.widthBandCode,
-            inlineInspectorDraft.density
-          );
-        } else {
-          const lvl = hasRecordedScore(sc) ? levels.find(l => l.score === Number(sc)) : null;
-          critEl.textContent = lvl ? `${lvl.title} — ${lvl.criteria}` : 'Select a clear option for this parameter.';
-        }
-      }
-      updateInlineInspectorScorePreview();
-    }
-
-    function updateInlineInspectorParamNote(paramId, noteVal) {
-      if (!isAuthorizedUser() || !inlineInspectorDraft) return;
-      if (!PARAMETERS.some(p => p.id === paramId)) return;
-      inlineInspectorDraft.notes[paramId] = String(noteVal ?? '');
-    }
-
-    function resetInlineInspectorDraft(submissionId) {
-      const list = getOrderedSubmissionsForInspector();
-      const found = list.find(item => item.submission?.submissionId === submissionId);
-      if (!found) return;
-      inlineInspectorDraft = cloneSubmissionDraft(found.submission);
-      renderInlineSubmissionInspector();
-      showBanner('Reverted unsaved changes for this submission.', 'info', 2500);
-    }
-
-    function updateInlineInspectorScorePreview() {
-      const previewEl = byId('inline-inspector-live-score');
-      if (!previewEl || !inlineInspectorDraft) return;
-      const previewScore = computeSubmissionWeightedScore(inlineInspectorDraft);
-      const count = PARAMETERS.filter(p => hasRecordedScore(inlineInspectorDraft.scores?.[p.id])).length;
-      previewEl.style.color = scoreToColorHex(previewScore);
-      previewEl.innerHTML = `${formatScoreDisplay(previewScore)} <span class="text-xs font-sans text-audit-muted">${hasRecordedScore(previewScore) ? `/ 100 (${count}/${PARAMETERS.length})` : `(${count}/${PARAMETERS.length})`}</span>`;
-    }
-
-    async function saveInlineSubmissionChanges(submissionId) {
-      if (inlineInspectorSaving) return;
-      const session = await verifyActiveAuthSession();
-      if (!session || !session.user) {
-        showBanner('Sign in first to modify and save submission entries.', 'warn');
-        toggleSavedAuthForm(true);
-        return;
-      }
-
-      if (!inlineInspectorDraft || inlineInspectorDraft.submissionId !== submissionId) return;
-
-      const missingParams = PARAMETERS.filter(p => !hasRecordedScore(inlineInspectorDraft.scores?.[p.id]));
-      if (missingParams.length > 0) {
-        showBanner(`All ${PARAMETERS.length} parameters must have a valid score level selected before saving.`, 'warn');
-        const firstSel = byId(`inline-rubric-select-${missingParams[0].id}`);
-        if (firstSel && typeof firstSel.scrollIntoView === 'function') {
-          firstSel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          if (typeof firstSel.focus === 'function') firstSel.focus();
-        }
-        return;
-      }
-
-      const savedList = loadSavedSubmissions();
-      const targetIdx = savedList.findIndex(item => item.submission?.submissionId === submissionId);
-      if (targetIdx < 0) {
-        showBanner('Submission not found.', 'warn');
-        return;
-      }
-
-      inlineInspectorSaving = true;
-      const saveBtn = byId('inline-save-changes-btn');
-      if (saveBtn) {
-        saveBtn.disabled = true;
-        saveBtn.textContent = 'Saving...';
-      }
-
-      try {
-        const existingItem = savedList[targetIdx];
-        const existingSub = normalizeSubmission(existingItem.submission);
-        const resolvedReviewer = getEffectiveReviewerName(inlineInspectorDraft.reviewerName);
-        const resolvedZoning = normalizeZoningValue(inlineInspectorDraft.zoning, existingSub.zoning);
-        const resolvedDensity = normalizeDensityValue(inlineInspectorDraft.density, existingSub.density);
-        const resolvedBand = inlineInspectorDraft.widthBandCode || inferWidthBandCodeFromScore(inlineInspectorDraft.scores.footpath, resolvedDensity);
-
-        const updatedScores = {};
-        const updatedNotes = {};
-        PARAMETERS.forEach(p => {
-          if (p.id === 'footpath') {
-            updatedScores[p.id] = computeMatrixWidthScore(resolvedBand, resolvedDensity);
-          } else {
-            updatedScores[p.id] = Number(inlineInspectorDraft.scores[p.id]);
-          }
-          updatedNotes[p.id] = String(inlineInspectorDraft.notes?.[p.id] || '').trim();
-        });
-
-        const updatedSub = normalizeSubmission({
-          ...existingSub,
-          id: existingSub.submissionId,
-          submissionId: existingSub.submissionId,
-          zoning: resolvedZoning,
-          density: resolvedDensity,
-          widthBandCode: resolvedBand,
-          reviewerName: resolvedReviewer,
-          scores: updatedScores,
-          notes: updatedNotes
-        });
-
-        const updatedSavedAt = new Date().toISOString();
-        savedList[targetIdx] = {
-          savedId: `saved-${updatedSub.submissionId}`,
-          savedAt: updatedSavedAt,
-          submission: updatedSub
-        };
-
-        writeSavedSubmissions(savedList);
-        allSegments = rebuildSegmentsFromSubmissions(savedList);
-        persistSegmentsToStorage(allSegments);
-
-        const updatedSeg = allSegments.find(s => Number(s.roadId) === Number(updatedSub.roadId)) || null;
-        if (updatedSeg) {
-          selectedSegmentId = updatedSeg.id;
-        }
-        applyFiltersAndRender();
-
-        const medianVal = updatedSeg?.overallMedian ?? computeSubmissionWeightedScore(updatedSub);
-        const cloudResult = await upsertSubmissionToSupabase(updatedSub, medianVal);
-
-        inlineInspectorDraft = cloneSubmissionDraft(updatedSub);
-        renderSavedRoadsView();
-        renderInlineSubmissionInspector();
-        if (currentView === 'analytics') renderAnalyticsView();
-
-        const medFormatted = hasRecordedScore(medianVal) ? `${Number(medianVal).toFixed(1)} / 100` : '—';
-        const syncText = cloudResult.ok
-          ? 'Synced to Supabase.'
-          : 'Saved locally.';
-        showBanner(
-          `Updated ${updatedSub.submissionId} (${resolvedReviewer}) · Road Median: ${medFormatted}. ${syncText}`,
-          cloudResult.ok ? 'success' : 'info',
-          5000
-        );
-      } catch (err) {
-        surfaceRuntimeError('Save Submission Changes', err);
-      } finally {
-        inlineInspectorSaving = false;
-        const btnAfter = byId('inline-save-changes-btn');
-        if (btnAfter) {
-          btnAfter.disabled = false;
-          btnAfter.textContent = 'Save Changes';
-        }
       }
     }
 
@@ -3099,10 +2826,6 @@
         const isDashboard = appMode === 'dashboard';
         const isSubmissionsCluster = !isDashboard && (currentView === 'saved' || currentView === 'analytics');
 
-        if (currentView !== 'saved') {
-          inlineInspectorOpen = false;
-        }
-
         if (dashSection) dashSection.classList.toggle('hidden', !isDashboard);
         if (auditSection) auditSection.classList.toggle('hidden', isDashboard);
         if (dashControls) {
@@ -3156,10 +2879,7 @@
             : `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap${extraClasses}`;
         });
 
-        const drawer = byId('submissions-inline-audit-drawer');
-        if (drawer) {
-          drawer.classList.toggle('hidden', !(currentView === 'saved' && inlineInspectorOpen));
-        }
+        syncOverlayBackdropLock();
       } catch (err) {
         surfaceRuntimeError('Mode & View Sync', err);
       }
@@ -3172,7 +2892,6 @@
 
         if (!isDashboard) {
           currentView = 'audit';
-          inlineInspectorOpen = false;
         }
 
         syncModeAndViewVisibility();
@@ -3232,7 +2951,6 @@
         waypointPlacementPaused = false;
         roadSourceMode = 'existing';
         showExistingPicker = false;
-        inlineInspectorOpen = false;
         currentSession = createBlankSession({
           roadId: seg.roadId,
           isExistingRoad: true,
@@ -3268,7 +2986,6 @@
       waypointPlacementPaused = false;
       roadSourceMode = 'new';
       showExistingPicker = false;
-      inlineInspectorOpen = false;
       currentSession = createBlankSession({ isReadOnlyInspection: false });
       hideSubmitFeedbackCard();
       hideBanner();
@@ -4090,7 +3807,6 @@
 
       appMode = 'audit';
       currentView = 'audit';
-      inlineInspectorOpen = false;
       syncModeAndViewVisibility();
 
       const pickerPanel = byId('existing-road-picker-panel');
@@ -5056,9 +4772,6 @@
         const nextView = validViews.includes(viewName) ? viewName : 'audit';
         appMode = 'audit';
         currentView = nextView;
-        if (currentView !== 'saved') {
-          inlineInspectorOpen = false;
-        }
 
         syncModeAndViewVisibility();
 
@@ -5369,10 +5082,10 @@
             <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
               <div class="flex items-center justify-between gap-2">
                 <div>
-                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Parameter Performance</span>
-                  <h3 class="text-sm sm:text-base font-bold text-audit-ink">Median Score by Audit Parameter (0–100)</h3>
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Parameter Breakdown</span>
+                  <h3 class="text-sm sm:text-base font-bold text-audit-ink">Median &amp; Mean Scores Across All 8 Parameters</h3>
                 </div>
-                <span class="text-xs font-mono text-audit-muted">${totalSubmissions} sample(s)</span>
+                <span class="text-xs font-mono font-bold text-audit-muted">0–100</span>
               </div>
               <div class="space-y-3.5">${paramRowsHtml}</div>
             </div>
@@ -5380,19 +5093,25 @@
             <div class="lg:col-span-5 space-y-5">
               <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
                 <div>
-                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Time-of-Day Breakdown</span>
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Time of Day</span>
                   <h3 class="text-sm sm:text-base font-bold text-audit-ink">Median Score by Timing Slot</h3>
                 </div>
                 <div class="grid grid-cols-2 gap-2.5">${slotCardsHtml}</div>
               </div>
 
-              <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
+              <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
                 <div>
-                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Urban Context Breakdown</span>
+                  <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Context Comparison</span>
                   <h3 class="text-sm sm:text-base font-bold text-audit-ink">Zoning &amp; Density Medians</h3>
                 </div>
-                <div>${zoningRowsHtml}</div>
-                <div class="pt-2 border-t border-audit-line">${densityRowsHtml}</div>
+                <div>
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted mb-1">By Zoning</div>
+                  <div class="rounded-xl border border-audit-line/80 px-3">${zoningRowsHtml}</div>
+                </div>
+                <div>
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted mb-1">By Density Level</div>
+                  <div class="rounded-xl border border-audit-line/80 px-3">${densityRowsHtml}</div>
+                </div>
               </div>
             </div>
           </div>
@@ -5400,12 +5119,12 @@
           <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
-                <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Corridor Comparison</span>
-                <h3 class="text-sm sm:text-base font-bold text-audit-ink">Audited Road Rankings</h3>
+                <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Road Leaderboard</span>
+                <h3 class="text-sm sm:text-base font-bold text-audit-ink">Audited Roads Comparison</h3>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <div class="flex flex-wrap items-center gap-1.5">${tierButtonsHtml}</div>
-                <select aria-label="Sort ranked roads" onchange="setAnalysisSort(this.value)"
+                <select aria-label="Sort audited roads" onchange="setAnalysisSort(this.value)"
                   class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
                   <option value="score-desc" ${analysisSortKey === 'score-desc' ? 'selected' : ''}>Highest Score</option>
                   <option value="score-asc" ${analysisSortKey === 'score-asc' ? 'selected' : ''}>Lowest Score</option>
@@ -5414,6 +5133,7 @@
                 </select>
               </div>
             </div>
+
             ${rankedRoadsHtml}
           </div>
         `;
@@ -5422,680 +5142,462 @@
       }
     }
 
-    // =======================================================================
-    // 12. SUBMIT CURRENT ROAD AUDIT (CREATES NEW OR APPENDS TO EXISTING)
-    // =======================================================================
-
     async function submitCurrentRoadAudit() {
-      if (isSubmittingAudit) return;
-      if (isSessionReadOnly()) {
-        showBanner('Read-only mode is active. Sign in on the Submissions tab to edit or start a new audit.', 'warn');
+      if (isSubmittingAudit || isSessionReadOnly()) {
+        if (isSessionReadOnly()) showBanner('You are inspecting in read-only mode. Sign in on the Submissions tab to submit or edit.', 'warn');
+        return;
+      }
+      if (!currentSession) return;
+
+      const trimmedName = (currentSession.roadName || '').trim();
+      if (!trimmedName) {
+        showBanner('Please enter a Street / Road Name before submitting.', 'warn');
+        showSubmitFeedbackCard('Please enter a Street / Road Name before submitting.', 'warn');
+        switchView('audit');
+        const inputEl = byId('input-road-name');
+        if (inputEl && typeof inputEl.focus === 'function') inputEl.focus();
         return;
       }
 
+      const pts = getCurrentPathPoints();
+      if (pts.length < 2) {
+        showBanner(`Please plot at least 2 waypoints (Start and Stop, up to ${MAX_WAYPOINTS}) inside MMR on the route map before submitting.`, 'warn');
+        showSubmitFeedbackCard(`Please plot at least 2 waypoints (up to ${MAX_WAYPOINTS}) inside MMR before submitting.`, 'warn');
+        switchView('audit');
+        return;
+      }
+
+      const mmrCheck = validateRouteWithinMMR(pts);
+      if (!mmrCheck.ok) {
+        showBanner(mmrCheck.message, 'warn');
+        showSubmitFeedbackCard(mmrCheck.message, 'warn');
+        switchView('audit');
+        return;
+      }
+
+      if (!validateParametersComplete(true)) return;
+
+      isSubmittingAudit = true;
+      setSubmitButtonVisualState('submitting');
+
       try {
-        if (!currentSession) currentSession = createBlankSession();
-
-        const trimmedRoadName = (currentSession.roadName || '').trim();
-        if (!trimmedRoadName) {
-          showBanner('Please enter a Street / Road Name before submitting.', 'warn');
-          showSubmitFeedbackCard('Please enter a Street / Road Name before submitting.', 'warn');
-          switchView('audit');
-          const inp = byId('input-road-name');
-          if (inp && typeof inp.focus === 'function') inp.focus();
-          return;
+        currentSession.auditDate = (currentSession.auditDate || '').trim() || getTodayIsoDate();
+        currentSession.roadName = trimmedName;
+        currentSession.zoning = normalizeZoningValue(currentSession.zoning);
+        currentSession.density = normalizeDensityValue(currentSession.density);
+        if (currentSession.widthBandCode) {
+          currentSession.scores.footpath = computeMatrixWidthScore(
+            currentSession.widthBandCode,
+            currentSession.density
+          );
         }
+        currentSession.pathCoords = pts;
+        currentSession.startCoord = pts[0];
+        currentSession.stopCoord = pts[pts.length - 1];
+        currentSession.reviewerName = getEffectiveReviewerName(currentSession.reviewerName);
 
-        const pts = getCurrentPathPoints();
-        if (pts.length > MAX_WAYPOINTS) {
-          showBanner(`Please keep the route within ${MAX_WAYPOINTS} waypoints.`, 'warn');
-          showSubmitFeedbackCard(`Please keep the route within ${MAX_WAYPOINTS} waypoints.`, 'warn');
-          switchView('audit');
-          return;
-        }
+        const resolvedRoadId = await resolveRoadIdForSubmission(trimmedName, currentSession.locality);
+        currentSession.roadId = resolvedRoadId;
 
-        const mmrCheck = validateRouteWithinMMR(pts);
-        if (!mmrCheck.ok) {
-          showBanner(mmrCheck.message, 'warn');
-          showSubmitFeedbackCard(mmrCheck.message, 'warn');
-          switchView('audit');
-          return;
-        }
-
-        if (!currentSession.isExistingRoad && pts.length < 2) {
-          showBanner('Please place at least Start and Stop waypoints inside MMR on the map before submitting a new road.', 'warn');
-          showSubmitFeedbackCard('Please place at least Start and Stop waypoints inside MMR on the map before submitting a new road.', 'warn');
-          switchView('audit');
-          return;
-        }
-
-        if (!validateParametersComplete(true)) return;
-
-        isSubmittingAudit = true;
-        setSubmitButtonVisualState('submitting');
-
-        const resolvedReviewerName = getEffectiveReviewerName(currentSession.reviewerName);
-        const resolvedZoning = normalizeZoningValue(currentSession.zoning);
-        const resolvedDensity = normalizeDensityValue(currentSession.density);
-        const resolvedBandCode = currentSession.widthBandCode || inferWidthBandCodeFromScore(currentSession.scores?.footpath, resolvedDensity);
-        const resolvedWidthScore = computeMatrixWidthScore(resolvedBandCode, resolvedDensity);
-
-        const resolvedRoadId = await resolveRoadIdForSubmission(trimmedRoadName, currentSession.locality);
-        const primarySubmissionId = generatePrimaryReviewId();
-        const nowIso = new Date().toISOString();
-
-        const finalizedScores = {};
-        const finalizedNotes = {};
-        PARAMETERS.forEach(p => {
-          finalizedScores[p.id] = p.id === 'footpath' ? resolvedWidthScore : Number(currentSession.scores[p.id]);
-          finalizedNotes[p.id] = String(currentSession.notes?.[p.id] || '').trim();
-        });
-
-        const submissionToSave = normalizeSubmission({
+        const submissionCopy = normalizeSubmission({
           ...currentSession,
-          id: primarySubmissionId,
-          submissionId: primarySubmissionId,
           roadId: resolvedRoadId,
-          roadName: trimmedRoadName,
-          locality: (currentSession.locality || '').trim(),
-          zoning: resolvedZoning,
-          density: resolvedDensity,
-          widthBandCode: resolvedBandCode,
-          reviewerName: resolvedReviewerName,
-          pathCoords: pts,
-          startCoord: pts[0] || null,
-          stopCoord: pts.length > 1 ? pts[pts.length - 1] : null,
-          scores: finalizedScores,
-          notes: finalizedNotes,
-          createdAt: nowIso
+          roadName: trimmedName,
+          reviewerName: currentSession.reviewerName,
+          createdAt: currentSession.createdAt || new Date().toISOString()
         });
 
         const existingSaved = loadSavedSubmissions();
+        const filteredExisting = existingSaved.filter(
+          item => item.submission?.submissionId !== submissionCopy.submissionId
+        );
         const updatedSaved = [
           {
-            savedId: `saved-${primarySubmissionId}`,
-            savedAt: nowIso,
-            submission: submissionToSave
+            savedId: `saved-${submissionCopy.submissionId}`,
+            savedAt: new Date().toISOString(),
+            submission: submissionCopy
           },
-          ...existingSaved.filter(item => item.submission?.submissionId !== primarySubmissionId)
+          ...filteredExisting
         ];
+
         writeSavedSubmissions(updatedSaved);
 
         allSegments = rebuildSegmentsFromSubmissions(updatedSaved);
         persistSegmentsToStorage(allSegments);
 
-        const targetSeg = allSegments.find(s => Number(s.roadId) === Number(resolvedRoadId)) || null;
-        if (targetSeg) {
-          selectedSegmentId = targetSeg.id;
+        const createdSeg = allSegments.find(s => Number(s.roadId) === Number(resolvedRoadId));
+        if (createdSeg) {
+          selectedSegmentId = createdSeg.id;
         }
-
         applyFiltersAndRender();
 
-        const updatedMedian = targetSeg?.overallMedian ?? computeSubmissionWeightedScore(submissionToSave);
-        const cloudResult = await upsertSubmissionToSupabase(submissionToSave, updatedMedian);
+        const medianRating = createdSeg ? createdSeg.overallMedian : computeSubmissionWeightedScore(submissionCopy);
+        const cloudResult = await upsertSubmissionToSupabase(submissionCopy, medianRating);
 
-        waypointPlacementPaused = false;
-        roadSourceMode = 'new';
-        showExistingPicker = false;
-        currentSession = createBlankSession({ isReadOnlyInspection: false });
-
-        if (currentView === 'saved') renderSavedRoadsView();
-        if (currentView === 'analytics') renderAnalyticsView();
-
-        const medText = hasRecordedScore(updatedMedian) ? `${Number(updatedMedian).toFixed(1)} / 100` : '—';
-        const subCountText = targetSeg ? `${targetSeg.submissionCount} submission(s)` : '1 submission';
-        const syncNote = cloudResult.ok
-          ? 'Synced to Supabase.'
-          : 'Saved locally.';
-
-        const successMsg = `Submitted ${primarySubmissionId} for "${trimmedRoadName}" (Road #${resolvedRoadId}) · Median: ${medText} (${subCountText}). ${syncNote}`;
-        showBanner(successMsg, 'success', 7000);
-        showSubmitFeedbackCard(successMsg, 'success');
-
-        renderFieldAuditView();
         setSubmitButtonVisualState('submitted');
+
+        if (cloudResult.ok) {
+          showBanner(`Audit saved for "${trimmedName}" (Road #${resolvedRoadId}) · Review ID ${submissionCopy.submissionId}.`, 'success', 5000);
+          showSubmitFeedbackCard(`Audit saved for "${trimmedName}" (Road #${resolvedRoadId}) · Review ID ${submissionCopy.submissionId}.`, 'success');
+        } else {
+          showBanner(`Audit saved locally for "${trimmedName}" (Road #${resolvedRoadId}). ${cloudResult.detail || ''}`, 'info', 6000);
+          showSubmitFeedbackCard(`Audit saved locally for "${trimmedName}" (Road #${resolvedRoadId}). ${cloudResult.detail || ''}`, 'info');
+        }
       } catch (err) {
         surfaceRuntimeError('Submit Audit', err);
         setSubmitButtonVisualState('idle');
       } finally {
         isSubmittingAudit = false;
-        if (!isSessionReadOnly()) {
-          const btn = byId('submit-audit-btn');
-          if (btn) btn.disabled = false;
-        }
       }
     }
 
     // =======================================================================
-    // 13. SUBMISSIONS TAB, JUMP TO REVIEW, INLINE INSPECTOR & EXPORTS
+    // 12. SUBMISSIONS LIST: INLINE EXPANDABLE UNEDITABLE SUBMISSION FORM TILES
     // =======================================================================
 
-    function getOrderedSubmissionsForInspector() {
-      const saved = loadSavedSubmissions();
-      const searchQ = (byId('saved-search-input')?.value || '').trim().toLowerCase();
-      const sortBy = byId('saved-sort-select')?.value || 'newest';
-
-      const filtered = saved.filter(item => {
-        if (!searchQ) return true;
-        const sub = item.submission || {};
-        const rev = getEffectiveReviewerName(sub.reviewerName);
-        const hay = `${sub.submissionId || ''} ${sub.roadId ?? ''} ${sub.roadName || ''} ${sub.locality || ''} ${sub.zoning || ''} ${sub.density || ''} ${sub.stretchNotes || ''} ${rev} ${sub.timingSlot || ''}`.toLowerCase();
-        return hay.includes(searchQ);
-      });
-
-      return filtered.sort((a, b) => {
-        const subA = a.submission || {};
-        const subB = b.submission || {};
-        if (sortBy === 'oldest') return new Date(a.savedAt || 0) - new Date(b.savedAt || 0);
-        if (sortBy === 'score-high') {
-          const sa = computeSubmissionWeightedScore(subA);
-          const sb = computeSubmissionWeightedScore(subB);
-          return (hasRecordedScore(sb) ? Number(sb) : -1) - (hasRecordedScore(sa) ? Number(sa) : -1);
+    function toggleSubmissionInlineInspect(submissionId) {
+      try {
+        const idStr = String(submissionId || '').trim();
+        if (!idStr) return;
+        if (expandedSubmissionIds.has(idStr)) {
+          expandedSubmissionIds.delete(idStr);
+        } else {
+          expandedSubmissionIds.add(idStr);
         }
-        if (sortBy === 'score-low') {
-          const sa = computeSubmissionWeightedScore(subA);
-          const sb = computeSubmissionWeightedScore(subB);
-          return (hasRecordedScore(sa) ? Number(sa) : 999) - (hasRecordedScore(sb) ? Number(sb) : 999);
-        }
-        if (sortBy === 'name-asc') return String(subA.roadName || '').localeCompare(String(subB.roadName || ''));
-        return new Date(b.savedAt || 0) - new Date(a.savedAt || 0);
-      });
-    }
-
-    function openSubmissionInInlineInspector(submissionId, shouldScroll = true) {
-      const targetId = String(submissionId || '').trim();
-      if (!targetId) return;
-
-      const list = getOrderedSubmissionsForInspector();
-      const found = list.find(item => item.submission?.submissionId === targetId);
-      if (!found) {
-        const allList = loadSavedSubmissions();
-        const fallback = allList.find(item => item.submission?.submissionId === targetId);
-        if (!fallback) {
-          showBanner(`Submission "${targetId}" was not found.`, 'warn', 3500);
-          return;
-        }
-        inlineInspectorOpen = true;
-        inlineInspectorSubmissionId = fallback.submission.submissionId;
-        inlineInspectorDraft = cloneSubmissionDraft(fallback.submission);
-      } else {
-        inlineInspectorOpen = true;
-        inlineInspectorSubmissionId = found.submission.submissionId;
-        inlineInspectorDraft = cloneSubmissionDraft(found.submission);
-      }
-
-      appMode = 'audit';
-      currentView = 'saved';
-      syncModeAndViewVisibility();
-      renderSavedRoadsView();
-      renderInlineSubmissionInspector();
-
-      if (shouldScroll) {
-        setTimeout(() => {
-          const drawer = byId('submissions-inline-audit-drawer');
-          if (drawer && typeof drawer.scrollIntoView === 'function') {
-            drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }
-        }, 40);
-      }
-    }
-
-    function closeSubmissionsInlineInspector() {
-      inlineInspectorOpen = false;
-      inlineInspectorSubmissionId = null;
-      inlineInspectorDraft = null;
-      const drawer = byId('submissions-inline-audit-drawer');
-      if (drawer) drawer.classList.add('hidden');
-      renderSavedRoadsView();
-    }
-
-    function stepInlineSubmissionInspector(delta) {
-      const list = getOrderedSubmissionsForInspector();
-      if (list.length === 0) return;
-      const curIdx = list.findIndex(item => item.submission?.submissionId === inlineInspectorSubmissionId);
-      const safeIdx = curIdx >= 0 ? curIdx : 0;
-      const nextIdx = Math.max(0, Math.min(list.length - 1, safeIdx + delta));
-      const nextSub = list[nextIdx]?.submission;
-      if (nextSub && nextSub.submissionId) {
-        inlineInspectorOpen = true;
-        inlineInspectorSubmissionId = nextSub.submissionId;
-        inlineInspectorDraft = cloneSubmissionDraft(nextSub);
         renderSavedRoadsView();
-        renderInlineSubmissionInspector();
+      } catch (err) {
+        surfaceRuntimeError('Toggle Inline Submission Inspect', err);
       }
     }
 
-    function renderInlineSubmissionInspector() {
-      const drawer = byId('submissions-inline-audit-drawer');
-      const titleEl = byId('inline-inspector-drawer-title');
-      const bodyEl = byId('submissions-inline-inspector-body');
-      const prevBtn = byId('inline-inspector-prev-btn');
-      const nextBtn = byId('inline-inspector-next-btn');
+    function buildReadOnlyExpandedSubmissionFormHtml(sub) {
+      const s = normalizeSubmission(sub);
+      const weightedScore = computeSubmissionWeightedScore(s);
+      const slotLabel = TIMING_SLOTS.find(t => t.id === s.timingSlot)?.label || s.timingSlot || 'Evening';
+      const pts = normalizePathCoords(s.pathCoords, s.startCoord, s.stopCoord);
+      const distMeters = computePathLengthMeters(pts);
+      const routeLenText = distMeters === null
+        ? '—'
+        : (distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km (${distMeters} m)` : `${distMeters} m`);
+      const widthBandObj = s.widthBandCode ? getWidthBandByCode(s.widthBandCode) : null;
 
-      if (!drawer || !bodyEl) return;
-      if (!inlineInspectorOpen || !inlineInspectorSubmissionId) {
-        drawer.classList.add('hidden');
-        return;
-      }
+      const paramRowsHtml = PARAMETERS.map((p, idx) => {
+        const rawSc = s.scores?.[p.id];
+        const hasSc = hasRecordedScore(rawSc);
+        const scNum = hasSc ? Number(rawSc) : null;
+        const wPts = hasSc ? (scNum * p.weight) / 100 : null;
+        const noteText = (s.notes?.[p.id] || '').trim();
 
-      drawer.classList.remove('hidden');
-
-      const list = getOrderedSubmissionsForInspector();
-      const idx = list.findIndex(item => item.submission?.submissionId === inlineInspectorSubmissionId);
-      const entry = idx >= 0
-        ? list[idx]
-        : loadSavedSubmissions().find(item => item.submission?.submissionId === inlineInspectorSubmissionId);
-
-      if (prevBtn) prevBtn.disabled = idx <= 0;
-      if (nextBtn) nextBtn.disabled = idx < 0 || idx >= list.length - 1;
-
-      if (!entry || !entry.submission) {
-        if (titleEl) titleEl.textContent = 'Submission Not Found';
-        bodyEl.innerHTML = `
-          <div class="rounded-xl bg-white border border-audit-line p-4 text-xs text-audit-slate">
-            This submission could not be found in the current list.
-          </div>
-        `;
-        return;
-      }
-
-      const persistedSub = normalizeSubmission(entry.submission);
-      syncInlineInspectorDraftForSubmission(persistedSub);
-      const draftSub = inlineInspectorDraft || cloneSubmissionDraft(persistedSub);
-      const canEdit = isAuthorizedUser();
-
-      const liveScore = computeSubmissionWeightedScore(draftSub);
-      const roadSeg = persistedSub.roadId
-        ? (allSegments || []).find(s => Number(s.roadId) === Number(persistedSub.roadId))
-        : null;
-      const roadMedian = roadSeg?.overallMedian ?? liveScore;
-      const pts = normalizePathCoords(draftSub.pathCoords, draftSub.startCoord, draftSub.stopCoord);
-      const lengthM = computePathLengthMeters(pts);
-      const activeDensity = normalizeDensityValue(draftSub.density);
-      const activeZoning = normalizeZoningValue(draftSub.zoning);
-      const activeBandCode = draftSub.widthBandCode || (hasRecordedScore(draftSub.scores?.footpath) ? inferWidthBandCodeFromScore(draftSub.scores.footpath, activeDensity) : '');
-      const recordedCount = PARAMETERS.filter(p => hasRecordedScore(draftSub.scores?.[p.id])).length;
-
-      if (titleEl) {
-        const posLabel = idx >= 0 ? ` (${idx + 1} of ${list.length})` : '';
-        titleEl.textContent = `${persistedSub.submissionId} · ${persistedSub.roadName || 'Unnamed Road'}${posLabel}`;
-      }
-
-      const paramCardsHtml = PARAMETERS.map((p, pIdx) => {
-        const isWidthParam = p.id === 'footpath';
-        const levels = getParameterLevels(p, activeDensity);
-        const sc = draftSub.scores?.[p.id];
-        const hasSc = hasRecordedScore(sc);
-        const noteTxt = draftSub.notes?.[p.id] || '';
-        const wPts = hasSc ? (Number(sc) * p.weight) / 100 : null;
-        const selectedLvl = !isWidthParam && hasSc ? levels.find(l => l.score === Number(sc)) : null;
-
-        const critText = isWidthParam
-          ? (activeBandCode
-            ? describeMatrixWidthScore(activeBandCode, activeDensity)
-            : `Select footpath width band for ${activeDensity}.`)
-          : (selectedLvl
-            ? `${selectedLvl.title} — ${selectedLvl.criteria}`
-            : 'Select a rubric level for this parameter.');
-
-        const selectOptionsHtml = isWidthParam
-          ? `
-            <option value="" ${!activeBandCode ? 'selected' : ''} disabled>— Choose footpath width —</option>
-            ${WIDTH_DENSITY_MATRIX.map(band => {
-              const mScore = computeMatrixWidthScore(band.code, activeDensity);
-              return `
-                <option value="${escapeAttr(band.code)}" ${activeBandCode === band.code ? 'selected' : ''}>
-                  ${escapeHtml(band.fullLabel)} → ${mScore}/100
-                </option>
-              `;
-            }).join('')}
-          `
-          : `
-            <option value="" ${!hasSc ? 'selected' : ''} disabled>— Select score level —</option>
-            ${levels.map(lvl => `
-              <option value="${lvl.score}" ${hasSc && Number(sc) === lvl.score ? 'selected' : ''}>
-                ${escapeHtml(lvl.title)}
-              </option>
-            `).join('')}
-          `;
+        let levelLabel = 'Not recorded';
+        if (p.id === 'footpath') {
+          if (widthBandObj) {
+            levelLabel = `${widthBandObj.fullLabel} (${scNum}/100 at ${s.density})`;
+          } else if (hasSc) {
+            levelLabel = `${scNum}/100`;
+          }
+        } else if (hasSc) {
+          const matchedLevel = (p.levels || []).find(l => Number(l.score) === scNum);
+          levelLabel = matchedLevel ? matchedLevel.title : `${scNum}/100`;
+        }
 
         return `
-          <div class="rounded-xl border border-audit-line bg-white p-3.5 space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="w-5 h-5 rounded-md bg-audit-accent text-audit-ink text-[11px] font-mono font-extrabold inline-flex items-center justify-center shrink-0">${pIdx + 1}</span>
-                  <span class="text-xs sm:text-sm font-extrabold text-audit-ink">${escapeHtml(p.name)}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-audit-ink text-audit-accent">${p.weight}%</span>
-                </div>
-                <p id="inline-param-criteria-${p.id}" class="text-[11px] text-audit-muted mt-1 leading-relaxed">
-                  ${escapeHtml(critText)}
-                </p>
+          <div class="rounded-xl border border-gray-200 bg-white p-3.5 space-y-2">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="w-6 h-6 rounded-lg bg-gray-100 text-audit-ink text-[11px] font-mono font-extrabold flex items-center justify-center tabular-nums">${idx + 1}</span>
+                <span class="text-xs sm:text-sm font-bold text-audit-ink">${escapeHtml(p.name)}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-gray-100 text-audit-slate">Weight ${p.weight}%</span>
               </div>
-              <div id="inline-param-score-${p.id}" class="text-xs sm:text-sm font-mono font-extrabold tabular-nums shrink-0" style="color:${hasSc ? scoreToColorHex(sc) : '#64748B'}">
-                ${hasSc ? `${Number(sc)} / 100 (${Number(wPts).toFixed(1)} pts)` : 'Unrecorded'}
+              <div class="text-xs font-mono font-extrabold tabular-nums" style="color:${hasSc ? scoreToColorHex(scNum) : '#6B7280'}">
+                ${hasSc ? `${scNum} / 100 (${Number(wPts).toFixed(1)} pts)` : 'Unrecorded'}
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
-              <div class="md:col-span-5">
-                <label for="inline-rubric-select-${p.id}" class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted mb-1">
-                  ${isWidthParam ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Rubric Level (0–100)'}
-                </label>
-                <select id="inline-rubric-select-${p.id}" ${canEdit ? '' : 'disabled'}
-                  onchange="updateInlineInspectorParamScore('${p.id}', this.value)"
-                  class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
-                  ${selectOptionsHtml}
-                </select>
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs">
+              <div class="md:col-span-6 rounded-lg bg-gray-50 border border-gray-200/80 px-3 py-2">
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted mb-0.5">Selected Rubric / Width</span>
+                <span class="font-semibold text-audit-ink">${escapeHtml(levelLabel)}</span>
               </div>
-              <div class="md:col-span-7">
-                <label for="inline-note-input-${p.id}" class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted mb-1">
-                  ${escapeHtml(p.textFieldLabel)}
-                </label>
-                <input id="inline-note-input-${p.id}" type="text" maxlength="400" ${canEdit ? '' : 'disabled'}
-                  value="${escapeAttr(noteTxt)}"
-                  placeholder="${escapeAttr(p.textFieldPlaceholder)}"
-                  oninput="updateInlineInspectorParamNote('${p.id}', this.value)"
-                  class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+              <div class="md:col-span-6 rounded-lg bg-gray-50 border border-gray-200/80 px-3 py-2">
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted mb-0.5">Field Notes</span>
+                <span class="text-audit-slate ${noteText ? '' : 'italic text-audit-muted'}">${noteText ? escapeHtml(noteText) : 'No notes recorded'}</span>
               </div>
             </div>
           </div>
         `;
       }).join('');
 
-      bodyEl.innerHTML = `
-        <div class="rounded-xl bg-white border border-audit-line p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div class="space-y-1.5 min-w-0">
-            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent font-mono font-extrabold">${escapeHtml(persistedSub.submissionId)}</span>
-              ${persistedSub.roadId ? `<span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-ink font-mono font-bold">Road #${escapeHtml(persistedSub.roadId)}</span>` : ''}
-              <span class="px-2 py-0.5 rounded-md bg-audit-accentSoft border border-audit-accent text-audit-ink font-bold uppercase">${escapeHtml(persistedSub.timingSlot)}</span>
-              <span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-slate font-mono">${escapeHtml(persistedSub.auditDate || '—')}</span>
+      const waypointsHtml = pts.length > 0
+        ? pts.map((pt, idx) => {
+          const tag = idx === 0 ? 'Start' : (idx === pts.length - 1 && pts.length > 1 ? 'Stop' : `Pt ${idx + 1}`);
+          return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-gray-200 font-mono text-[11px] text-audit-ink tabular-nums"><strong>${tag}:</strong> ${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</span>`;
+        }).join(' ')
+        : `<span class="text-xs text-audit-muted italic">No waypoints recorded</span>`;
+
+      return `
+        <div class="mt-3 pt-3 border-t border-gray-200 bg-gray-50/90 rounded-xl p-3.5 sm:p-4 space-y-4 select-text" data-readonly-submission-form="true">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[10px] font-extrabold uppercase tracking-wider">Read-Only Submission Form</span>
+              <span class="text-xs font-mono font-bold text-audit-slate">${escapeHtml(s.submissionId)}</span>
             </div>
-            <div class="text-base sm:text-lg font-extrabold text-audit-ink">${escapeHtml(persistedSub.roadName || 'Unnamed Road')}</div>
-            <div class="text-xs text-audit-muted">
-              Ward: <strong class="text-audit-ink">${escapeHtml(persistedSub.locality || '—')}</strong>
-              ${persistedSub.stretchNotes ? ` · Stretch: <strong class="text-audit-ink">${escapeHtml(persistedSub.stretchNotes)}</strong>` : ''}
-            </div>
-            <div class="text-[11px] text-audit-slate font-mono">
-              Waypoints: ${pts.length}/${MAX_WAYPOINTS} · Length: ${lengthM !== null ? `${lengthM} m` : '—'}
+            <div class="text-xs font-mono font-extrabold text-audit-ink tabular-nums">
+              Weighted Score: ${formatScoreDisplay(weightedScore)} / 100
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-3 shrink-0">
-            <div class="rounded-xl bg-gray-50 border border-audit-line px-3.5 py-2 text-right">
-              <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Submission Score</div>
-              <div id="inline-inspector-live-score" class="text-xl font-mono font-extrabold tabular-nums" style="color:${scoreToColorHex(liveScore)}">
-                ${formatScoreDisplay(liveScore)} <span class="text-xs font-sans text-audit-muted">${hasRecordedScore(liveScore) ? `/ 100 (${recordedCount}/${PARAMETERS.length})` : `(${recordedCount}/${PARAMETERS.length})`}</span>
-              </div>
-              <div class="text-[10px] font-mono text-audit-muted tabular-nums">
-                Road Median: ${hasRecordedScore(roadMedian) ? `${Number(roadMedian).toFixed(1)} / 100` : '—'}
-              </div>
+          <!-- Read-Only Metadata Grid (Strictly Non-Editable) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+            <div class="rounded-xl bg-white border border-gray-200 p-2.5">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Street / Road Name</span>
+              <span class="font-bold text-audit-ink block mt-0.5 break-words">${escapeHtml(s.roadName || '—')}</span>
             </div>
-
-            ${canEdit ? `
-              <div class="flex flex-wrap items-center gap-2">
-                <button type="button" onclick="resetInlineInspectorDraft('${escapeAttr(persistedSub.submissionId)}')"
-                  class="px-3 py-2 rounded-xl text-xs font-bold bg-gray-100 text-audit-slate border border-gray-200 hover:bg-gray-200 transition">
-                  Revert
-                </button>
-                <button id="inline-save-changes-btn" type="button" onclick="saveInlineSubmissionChanges('${escapeAttr(persistedSub.submissionId)}')"
-                  class="px-4 py-2 rounded-xl text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs">
-                  Save Changes
-                </button>
-              </div>
-            ` : `
-              <div class="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-semibold text-amber-950">
-                Read-only (sign in below to edit)
-              </div>
-            `}
-          </div>
-        </div>
-
-        <div class="rounded-xl bg-white border border-audit-line p-3.5 sm:p-4 grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          <div>
-            <label for="inline-reviewer-name-input" class="block text-[11px] font-bold uppercase tracking-wider text-audit-slate mb-1">
-              Reviewer Name
-            </label>
-            <input id="inline-reviewer-name-input" type="text" maxlength="40" ${canEdit ? '' : 'disabled'}
-              value="${escapeAttr(draftSub.reviewerName || '')}"
-              placeholder="${escapeAttr(sessionAnonymousReviewerName)}"
-              oninput="updateInlineInspectorReviewerName(this.value)"
-              class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+            <div class="rounded-xl bg-white border border-gray-200 p-2.5">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audit Date &amp; Slot</span>
+              <span class="font-mono font-semibold text-audit-ink block mt-0.5">${escapeHtml(s.auditDate || '—')} · ${escapeHtml(slotLabel)}</span>
+            </div>
+            <div class="rounded-xl bg-white border border-gray-200 p-2.5">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Ward / Area</span>
+              <span class="font-semibold text-audit-ink block mt-0.5 break-words">${escapeHtml(s.locality || '—')}</span>
+            </div>
+            <div class="rounded-xl bg-white border border-gray-200 p-2.5">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Reviewer</span>
+              <span class="font-bold text-audit-ink block mt-0.5 break-words">${escapeHtml(getEffectiveReviewerName(s.reviewerName))}</span>
+            </div>
           </div>
 
-          <div>
-            <label for="inline-zoning-select" class="block text-[11px] font-bold uppercase tracking-wider text-audit-slate mb-1">
-              Zoning
-            </label>
-            <select id="inline-zoning-select" ${canEdit ? '' : 'disabled'}
-              onchange="updateInlineInspectorContext('zoning', this.value)"
-              class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
-              ${ZONING_OPTIONS.map(z => `<option value="${escapeAttr(z)}" ${activeZoning === z ? 'selected' : ''}>${escapeHtml(z)}</option>`).join('')}
-            </select>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div class="rounded-xl bg-white border border-gray-200 p-2.5">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Zoning &amp; Density</span>
+              <span class="font-bold text-audit-ink block mt-0.5">${escapeHtml(s.zoning)} · ${escapeHtml(s.density)}</span>
+            </div>
+            <div class="rounded-xl bg-white border border-gray-200 p-2.5">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Route Length &amp; Waypoints</span>
+              <span class="font-mono font-semibold text-audit-ink block mt-0.5 tabular-nums">${escapeHtml(routeLenText)} (${pts.length}/${MAX_WAYPOINTS} pts)</span>
+            </div>
+            <div class="rounded-xl bg-white border border-gray-200 p-2.5">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audited Stretch Notes</span>
+              <span class="text-audit-slate block mt-0.5 break-words ${s.stretchNotes ? '' : 'italic text-audit-muted'}">${s.stretchNotes ? escapeHtml(s.stretchNotes) : 'None'}</span>
+            </div>
           </div>
 
-          <div>
-            <label for="inline-density-select" class="block text-[11px] font-bold uppercase tracking-wider text-audit-slate mb-1">
-              Density Level
-            </label>
-            <select id="inline-density-select" ${canEdit ? '' : 'disabled'}
-              onchange="updateInlineInspectorContext('density', this.value)"
-              class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
-              ${DENSITY_OPTIONS.map(d => `<option value="${escapeAttr(d)}" ${activeDensity === d ? 'selected' : ''}>${escapeHtml(d)}</option>`).join('')}
-            </select>
+          <div class="rounded-xl bg-white border border-gray-200 p-2.5 space-y-1.5">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Recorded Route Coordinates</span>
+            <div class="flex flex-wrap gap-1.5">${waypointsHtml}</div>
           </div>
-        </div>
 
-        <div class="space-y-3">
-          ${paramCardsHtml}
+          <!-- All 8 Parameters Read-Only Breakdown -->
+          <div class="space-y-2">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Parameter Scores &amp; Notes</div>
+            <div class="space-y-2">${paramRowsHtml}</div>
+          </div>
         </div>
       `;
     }
 
-    function jumpToReviewFromFilter(event) {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
-      if (!isAuthorizedUser()) {
-        showBanner('Sign in below first to jump to a review submission.', 'warn');
-        toggleSavedAuthForm(true);
-        return;
-      }
-
-      const rawQuery = String(byId('saved-search-input')?.value || '').trim();
-      const queryLower = rawQuery.toLowerCase();
-      const allSaved = loadSavedSubmissions();
-
-      if (allSaved.length === 0) {
-        showBanner('No saved submissions exist yet.', 'info', 3000);
-        return;
-      }
-
-      let matched = null;
-      if (queryLower) {
-        matched =
-          allSaved.find(item => String(item.submission?.submissionId || '').toLowerCase() === queryLower) ||
-          allSaved.find(item => String(item.submission?.submissionId || '').toLowerCase().includes(queryLower)) ||
-          allSaved.find(item => String(item.submission?.roadName || '').toLowerCase().includes(queryLower)) ||
-          allSaved.find(item => String(item.submission?.roadId ?? '').toLowerCase() === queryLower) ||
-          allSaved.find(item => getEffectiveReviewerName(item.submission?.reviewerName).toLowerCase().includes(queryLower));
-      } else {
-        matched = getOrderedSubmissionsForInspector()[0] || allSaved[0];
-      }
-
-      if (!matched || !matched.submission?.submissionId) {
-        showBanner(`No submission matched "${rawQuery}".`, 'warn', 3500);
-        return;
-      }
-
-      openSubmissionInInlineInspector(matched.submission.submissionId, true);
-    }
-
     function renderSavedRoadsView() {
-      const container = byId('saved-roads-list');
-      if (!container) return;
+      const listEl = byId('saved-roads-list');
+      if (!listEl) return;
 
-      const signedIn = isAuthorizedUser();
-      renderSignedInJumpToReviewSlot();
+      try {
+        updateSavedCountBadge();
+        syncExportDataPanelState();
+        renderSignedInJumpToReviewSlot();
 
-      const ordered = getOrderedSubmissionsForInspector();
-      const allSaved = loadSavedSubmissions();
+        const rawSaved = loadSavedSubmissions();
+        const searchQ = (byId('saved-search-input')?.value || '').trim().toLowerCase();
+        const sortBy = byId('saved-sort-select')?.value || 'newest';
+        const signedIn = isAuthorizedUser();
 
-      if (allSaved.length === 0) {
-        container.innerHTML = `
-          <div class="bg-white rounded-2xl border border-dashed border-gray-300 p-8 sm:p-10 text-center space-y-2">
-            <div class="text-base font-bold text-audit-ink">No saved submissions yet</div>
-            <p class="text-xs sm:text-sm text-audit-muted max-w-md mx-auto">
-              Switch to <strong>Submit Audit</strong> to score a street and save your submission.
-            </p>
-          </div>
-        `;
-        return;
-      }
+        const filtered = rawSaved.filter(item => {
+          const sub = normalizeSubmission(item.submission);
+          if (!searchQ) return true;
+          const hay = `${sub.submissionId || ''} ${sub.roadId ?? ''} ${sub.roadName || ''} ${sub.locality || ''} ${sub.zoning || ''} ${sub.density || ''} ${sub.reviewerName || ''} ${sub.timingSlot || ''}`.toLowerCase();
+          return hay.includes(searchQ);
+        });
 
-      if (ordered.length === 0) {
-        container.innerHTML = `
-          <div class="bg-white rounded-2xl border border-dashed border-gray-300 p-8 text-center space-y-2">
-            <div class="text-sm font-bold text-audit-ink">No matching submissions found</div>
-            <p class="text-xs text-audit-muted">Try clearing or adjusting your search filter.</p>
-          </div>
-        `;
-        return;
-      }
+        filtered.sort((a, b) => {
+          const subA = normalizeSubmission(a.submission);
+          const subB = normalizeSubmission(b.submission);
+          if (sortBy === 'oldest') return new Date(a.savedAt || subA.createdAt) - new Date(b.savedAt || subB.createdAt);
+          if (sortBy === 'score-high') return (computeSubmissionWeightedScore(subB) ?? -1) - (computeSubmissionWeightedScore(subA) ?? -1);
+          if (sortBy === 'score-low') return (computeSubmissionWeightedScore(subA) ?? 999) - (computeSubmissionWeightedScore(subB) ?? 999);
+          if (sortBy === 'name-asc') return (subA.roadName || '').localeCompare(subB.roadName || '');
+          return new Date(b.savedAt || subB.createdAt) - new Date(a.savedAt || subA.createdAt);
+        });
 
-      container.innerHTML = ordered.map(entry => {
-        const sub = entry.submission || {};
-        const subScore = computeSubmissionWeightedScore(sub);
-        const pts = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
-        const lengthM = computePathLengthMeters(pts);
-        const effectiveReviewer = getEffectiveReviewerName(sub.reviewerName);
-        const isInspected = inlineInspectorOpen && inlineInspectorSubmissionId === sub.submissionId;
-
-        const paramSummaryHtml = PARAMETERS.map(p => {
-          const sc = sub.scores?.[p.id];
-          const hasSc = hasRecordedScore(sc);
-          const noteText = (sub.notes?.[p.id] || '').trim();
-          return `
-            <div class="rounded-xl bg-gray-50 border border-audit-line p-2.5 space-y-1">
-              <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="font-bold text-audit-ink truncate">${escapeHtml(p.name)} <span class="text-audit-muted font-mono">(${p.weight}%)</span></span>
-                <span class="font-mono font-extrabold text-audit-ink tabular-nums shrink-0">${hasSc ? `${Number(sc)}/100` : '—'}</span>
-              </div>
-              ${noteText ? `<p class="text-[11px] text-audit-slate break-words">${escapeHtml(noteText)}</p>` : ''}
+        if (filtered.length === 0) {
+          listEl.innerHTML = `
+            <div class="bg-white rounded-2xl border border-dashed border-gray-300 p-8 text-center space-y-2">
+              <div class="text-sm font-bold text-audit-ink">No matching submissions found</div>
+              <p class="text-xs text-audit-muted">Adjust your search filter or submit a new walkability audit.</p>
             </div>
           `;
-        }).join('');
+          return;
+        }
 
-        return `
-          <article class="bg-white rounded-2xl border ${isInspected ? 'border-2 border-audit-accent' : 'border-audit-line'} shadow-xs p-4 sm:p-5 space-y-4">
-            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3 border-b border-audit-line">
-              <div class="space-y-1 min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-extrabold bg-audit-ink text-audit-accent">${escapeHtml(sub.submissionId)}</span>
-                  ${sub.roadId ? `<span class="px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-gray-100 text-audit-ink">Road #${escapeHtml(sub.roadId)}</span>` : ''}
-                  <span class="px-2 py-0.5 rounded-md text-xs font-bold bg-audit-accentSoft text-audit-ink uppercase">${escapeHtml(sub.timingSlot || 'evening')}</span>
-                  <span class="text-xs font-mono text-audit-muted">${escapeHtml(sub.auditDate || '')}</span>
-                </div>
-                <h3 class="text-base sm:text-lg font-extrabold text-audit-ink truncate">${escapeHtml(sub.roadName || 'Unnamed Road')}</h3>
-                <div class="text-xs text-audit-muted flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span>Ward: <strong class="text-audit-ink">${escapeHtml(sub.locality || '—')}</strong></span>
-                  <span>Context: <strong class="text-audit-ink">${escapeHtml(normalizeZoningValue(sub.zoning))} · ${escapeHtml(normalizeDensityValue(sub.density))}</strong></span>
-                  <span>Reviewer: <strong class="text-audit-ink">${escapeHtml(effectiveReviewer)}</strong></span>
-                  <span>Waypoints: <strong class="font-mono text-audit-ink">${pts.length}/${MAX_WAYPOINTS}</strong></span>
-                  <span>Length: <strong class="font-mono text-audit-ink">${lengthM !== null ? `${lengthM} m` : '—'}</strong></span>
-                </div>
-                ${sub.stretchNotes ? `<p class="text-xs text-audit-slate">Stretch: ${escapeHtml(sub.stretchNotes)}</p>` : ''}
-              </div>
+        listEl.innerHTML = filtered.map(item => {
+          const sub = normalizeSubmission(item.submission);
+          const score = computeSubmissionWeightedScore(sub);
+          const color = scoreToColorHex(score);
+          const slotLabel = TIMING_SLOTS.find(t => t.id === sub.timingSlot)?.label || sub.timingSlot || 'Evening';
+          const isExpanded = expandedSubmissionIds.has(sub.submissionId);
 
-              <div class="flex items-center justify-between lg:justify-end gap-3 shrink-0">
-                <div class="text-left lg:text-right">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Submission Score</div>
-                  <div class="text-xl font-mono font-extrabold text-audit-ink tabular-nums">
-                    ${formatScoreDisplay(subScore)} <span class="text-xs font-sans text-audit-muted">${hasRecordedScore(subScore) ? '/ 100' : ''}</span>
+          return `
+            <article class="bg-white rounded-2xl border border-audit-line shadow-xs p-3.5 sm:p-4 transition">
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="min-w-0 space-y-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-ink font-mono text-[11px] font-bold">${escapeHtml(sub.submissionId)}</span>
+                    ${sub.roadId ? `<span class="px-2 py-0.5 rounded-md bg-audit-accentSoft text-audit-ink font-mono text-[11px] font-bold">Road #${escapeHtml(sub.roadId)}</span>` : ''}
+                    <span class="text-xs font-semibold text-audit-muted">${escapeHtml(slotLabel)} · ${escapeHtml(sub.auditDate || '')}</span>
+                  </div>
+                  <h3 class="text-sm sm:text-base font-extrabold text-audit-ink truncate">${escapeHtml(sub.roadName || 'Unnamed Road')}</h3>
+                  <div class="text-xs text-audit-slate truncate">
+                    ${escapeHtml(sub.locality || 'Mumbai')} · ${escapeHtml(sub.zoning)} · ${escapeHtml(sub.density)} · Reviewer: <strong class="font-semibold text-audit-ink">${escapeHtml(getEffectiveReviewerName(sub.reviewerName))}</strong>
                   </div>
                 </div>
 
-                <div class="flex items-center gap-2">
-                  ${signedIn ? `
-                    <button type="button" onclick="openSubmissionInInlineInspector('${escapeAttr(sub.submissionId)}', true)"
-                      class="px-3 py-2 rounded-xl text-xs font-extrabold ${isInspected ? 'bg-audit-ink text-audit-accent' : 'bg-audit-accent text-audit-ink hover:bg-audit-accentHover'} transition">
-                      ${isInspected ? 'Inspecting' : 'Inspect'}
+                <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                  <div class="text-left sm:text-right">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Score</div>
+                    <div class="text-base sm:text-lg font-mono font-extrabold tabular-nums" style="color:${color}">
+                      ${formatScoreDisplay(score)} <span class="text-xs font-sans font-semibold text-audit-muted">${hasRecordedScore(score) ? '/ 100' : ''}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="toggleSubmissionInlineInspect('${escapeAttr(sub.submissionId)}')"
+                      aria-expanded="${isExpanded ? 'true' : 'false'}"
+                      class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                        isExpanded
+                          ? 'bg-audit-ink text-audit-accent hover:bg-gray-800'
+                          : 'bg-audit-accent text-audit-ink hover:bg-audit-accentHover'
+                      }">
+                      ${isExpanded ? 'Hide Form' : 'Inspect'}
                     </button>
-                    <button type="button" onclick="deleteSavedSubmission('${escapeAttr(entry.savedId)}')"
-                      class="px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
-                      Delete
-                    </button>
-                  ` : ''}
+
+                    ${signedIn ? `
+                      <button type="button" onclick="loadSavedSubmissionForReview('${escapeAttr(sub.submissionId)}')"
+                        class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-gray-100 text-audit-ink border border-gray-200 hover:bg-gray-200 transition">
+                        Edit
+                      </button>
+                      <button type="button" onclick="deleteSavedSubmission('${escapeAttr(sub.submissionId)}')"
+                        class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
+                        Delete
+                      </button>
+                    ` : ''}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-              ${paramSummaryHtml}
-            </div>
-          </article>
-        `;
-      }).join('');
+              ${isExpanded ? buildReadOnlyExpandedSubmissionFormHtml(sub) : ''}
+            </article>
+          `;
+        }).join('');
+      } catch (err) {
+        surfaceRuntimeError('Render Submissions List', err);
+      }
     }
 
-    async function deleteSavedSubmission(savedId) {
+    async function loadSavedSubmissionForReview(submissionId) {
       const session = await verifyActiveAuthSession();
       if (!session || !session.user) {
-        showBanner('Sign in below first to delete saved submissions.', 'warn');
-        toggleSavedAuthForm(true);
+        showBanner('Sign in below to load and edit saved submissions.', 'warn');
         return;
       }
 
       const savedList = loadSavedSubmissions();
-      const targetEntry = savedList.find(item => item.savedId === savedId);
-      const targetSubId = targetEntry?.submission?.submissionId || '';
+      const found = savedList.find(item => item.submission?.submissionId === submissionId);
+      if (!found) {
+        showBanner('Submission not found.', 'warn');
+        return;
+      }
+
+      const norm = normalizeSubmission(found.submission);
+      waypointPlacementPaused = false;
+      roadSourceMode = norm.isExistingRoad ? 'existing' : 'new';
+      showExistingPicker = false;
+      currentSession = {
+        ...norm,
+        isReadOnlyInspection: false
+      };
+      hideSubmitFeedbackCard();
+      hideBanner();
+      switchView('audit');
+    }
+
+    async function jumpToReviewFromFilter(event) {
+      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+      const session = await verifyActiveAuthSession();
+      if (!session || !session.user) {
+        showBanner('Sign in at the bottom of the Submissions tab to use Jump to Review.', 'warn');
+        return;
+      }
+      const q = (byId('saved-search-input')?.value || '').trim().toLowerCase();
+      const savedList = loadSavedSubmissions();
+      const match = savedList.find(item => {
+        const sub = item.submission || {};
+        if (!q) return true;
+        return `${sub.submissionId || ''} ${sub.roadName || ''} ${sub.locality || ''}`.toLowerCase().includes(q);
+      });
+      if (!match) {
+        showBanner('No submission matched that Review ID or road name.', 'warn');
+        return;
+      }
+      await loadSavedSubmissionForReview(match.submission.submissionId);
+    }
+
+    async function deleteSavedSubmission(submissionId) {
+      const session = await verifyActiveAuthSession();
+      if (!session || !session.user) {
+        showBanner('Sign in below to delete saved submissions.', 'warn');
+        return;
+      }
+
+      const savedList = loadSavedSubmissions();
+      const target = savedList.find(item => item.submission?.submissionId === submissionId);
+      const roadLabel = target?.submission?.roadName || submissionId;
 
       const confirmed = await requestUserConfirmation(
         'Delete Submission',
-        `Delete submission ${targetSubId || savedId} and recalculate the road median score?`
+        `Are you sure you want to delete submission "${roadLabel}" (${submissionId})?`
       );
       if (!confirmed) return;
 
-      if (targetSubId) {
-        const cloudDel = await deleteSubmissionFromSupabase(targetSubId);
-        if (!cloudDel.ok && isSupabaseReady()) {
-          showBanner(cloudDel.detail || 'Could not delete from Supabase. Check account permissions.', 'warn');
+      if (isSupabaseReady()) {
+        const res = await deleteSubmissionFromSupabase(submissionId);
+        if (!res.ok) {
+          showBanner(res.detail || 'Could not delete from Supabase.', 'warn');
           return;
         }
       }
 
-      if (inlineInspectorOpen && inlineInspectorSubmissionId === targetSubId) {
-        closeSubmissionsInlineInspector();
-      }
-
-      const remaining = savedList.filter(item => item.savedId !== savedId);
+      expandedSubmissionIds.delete(String(submissionId));
+      const remaining = savedList.filter(item => item.submission?.submissionId !== submissionId);
       writeSavedSubmissions(remaining);
-
       allSegments = rebuildSegmentsFromSubmissions(remaining);
-      if (selectedSegmentId && !allSegments.some(s => s.id === selectedSegmentId)) {
-        selectedSegmentId = allSegments.length > 0 ? allSegments[0].id : null;
-      }
       persistSegmentsToStorage(allSegments);
       applyFiltersAndRender();
       renderSavedRoadsView();
       if (currentView === 'analytics') renderAnalyticsView();
-      showBanner('Submission deleted and road medians updated.', 'info', 3500);
+      showBanner(`Deleted submission ${submissionId}.`, 'success', 3500);
     }
 
     async function clearSavedRoads() {
       const session = await verifyActiveAuthSession();
       if (!session || !session.user) {
-        showBanner('Sign in below first to clear saved submissions.', 'warn');
-        toggleSavedAuthForm(true);
+        showBanner('Sign in below to clear all saved submissions.', 'warn');
         return;
       }
 
       const confirmed = await requestUserConfirmation(
         'Clear All Submissions',
-        'Delete all saved submissions from this workspace?'
+        'Delete all saved walkability submissions from local storage?'
       );
       if (!confirmed) return;
 
-      closeSubmissionsInlineInspector();
+      expandedSubmissionIds.clear();
       writeSavedSubmissions([]);
       allSegments = [];
       selectedSegmentId = null;
@@ -6103,214 +5605,215 @@
       applyFiltersAndRender();
       renderSavedRoadsView();
       if (currentView === 'analytics') renderAnalyticsView();
-      showBanner('All saved submissions cleared.', 'info', 3500);
+      showBanner('Cleared all local submissions.', 'info', 3500);
     }
 
     function exportSavedJson() {
-      const saved = loadSavedSubmissions();
-      if (saved.length === 0) { showBanner('No saved submissions to export.', 'info', 3000); return; }
-      const payload = {
-        exportedAt: new Date().toISOString(),
-        schemaVersion: '3.0-mumbai-state-of-walking',
-        weights: PARAMETERS.map(p => ({ id: p.id, name: p.name, weight: p.weight })),
-        submissions: saved.map(item => {
+      try {
+        const data = loadSavedSubmissions().map(item => {
           const sub = normalizeSubmission(item.submission);
           return {
             ...sub,
-            reviewerName: getEffectiveReviewerName(sub.reviewerName),
             weightedScore: computeSubmissionWeightedScore(sub)
           };
-        })
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `mumbai-walking-submissions-${getTodayIsoDate()}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showBanner(`Exported ${saved.length} submission(s) as JSON.`, 'success', 3500);
-    }
-
-    function escapeCsvCell(val) {
-      const str = String(val ?? '');
-      if (/[",\n\r]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
-      return str;
-    }
-
-    function exportSavedCsv() {
-      const saved = loadSavedSubmissions();
-      if (saved.length === 0) { showBanner('No saved submissions to export.', 'info', 3000); return; }
-      const headers = [
-        'Review ID', 'Road ID', 'Audit Date', 'Street / Road Name', 'Ward / Area', 'Audited Stretch',
-        'Zoning', 'Density Level', 'Timing Slot', 'Reviewer Name',
-        'Waypoint Count', 'Route Length (m)', 'Waypoints (lat,lng)', 'Submission Score (0-100)',
-        ...PARAMETERS.flatMap(p => [`${p.name} Score (${p.weight}%)`, `${p.name} Notes`])
-      ];
-      const rows = saved.map(item => {
-        const sub = normalizeSubmission(item.submission);
-        const pts = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
-        const lenM = computePathLengthMeters(pts);
-        const ptsStr = pts.map(p => `${p.lat},${p.lng}`).join(' | ');
-        const scoreVal = computeSubmissionWeightedScore(sub);
-        return [
-          sub.submissionId, sub.roadId ?? '', sub.auditDate, sub.roadName, sub.locality, sub.stretchNotes,
-          normalizeZoningValue(sub.zoning), normalizeDensityValue(sub.density),
-          sub.timingSlot, getEffectiveReviewerName(sub.reviewerName),
-          pts.length, lenM ?? '', ptsStr, hasRecordedScore(scoreVal) ? Number(scoreVal).toFixed(1) : '',
-          ...PARAMETERS.flatMap(p => [hasRecordedScore(sub.scores?.[p.id]) ? Number(sub.scores[p.id]) : '', sub.notes?.[p.id] || ''])
-        ];
-      });
-      const csvContent = [headers, ...rows].map(r => r.map(escapeCsvCell).join(',')).join('\r\n');
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `mumbai-walking-submissions-${getTodayIsoDate()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showBanner(`Exported ${saved.length} submission(s) as CSV.`, 'success', 3500);
-    }
-
-    // =======================================================================
-    // 14. MOBILE PULL-TO-RELOAD GESTURE & APPLICATION BOOTSTRAP
-    // =======================================================================
-
-    function initMobilePullToReload() {
-      try {
-        const indicator = byId('mobile-ptr-indicator');
-        const spinner = byId('mobile-ptr-spinner');
-        const label = byId('mobile-ptr-label');
-        if (!indicator || !spinner || !label) return;
-
-        let startY = 0;
-        let tracking = false;
-        let armed = false;
-        let reloading = false;
-        const threshold = 78;
-
-        const isAtTop = () => {
-          if (appMode === 'dashboard') {
-            const winScroll = window.scrollY || document.documentElement.scrollTop || 0;
-            const insp = byId('inspector-content');
-            const inspScroll = insp ? insp.scrollTop : 0;
-            return winScroll <= 2 && inspScroll <= 2;
-          }
-          const winScroll = window.scrollY || document.documentElement.scrollTop || 0;
-          return winScroll <= 2;
-        };
-
-        const resetIndicator = () => {
-          tracking = false;
-          armed = false;
-          indicator.style.transform = 'translate(-50%, -4rem)';
-          spinner.classList.remove('ptr-spinning');
-          label.textContent = 'Pull down to reload';
-        };
-
-        document.addEventListener('touchstart', e => {
-          if (reloading || !e.touches || e.touches.length !== 1) return;
-          if ((typeof window.innerWidth === 'number' ? window.innerWidth : 1024) >= 640) return;
-          if (!isAtTop()) return;
-          startY = e.touches[0].clientY;
-          tracking = true;
-          armed = false;
-        }, { passive: true });
-
-        document.addEventListener('touchmove', e => {
-          if (!tracking || reloading || !e.touches || e.touches.length !== 1) return;
-          const dy = e.touches[0].clientY - startY;
-          if (dy <= 6) {
-            indicator.style.transform = 'translate(-50%, -4rem)';
-            return;
-          }
-          if (!isAtTop()) {
-            resetIndicator();
-            return;
-          }
-          const pull = Math.min(96, dy * 0.55);
-          indicator.style.transform = `translate(-50%, ${Math.round(pull - 36)}px)`;
-          armed = dy >= threshold;
-          label.textContent = armed ? 'Release to reload' : 'Pull down to reload';
-        }, { passive: true });
-
-        document.addEventListener('touchend', async () => {
-          if (!tracking || reloading) return;
-          if (!armed) {
-            resetIndicator();
-            return;
-          }
-          reloading = true;
-          spinner.classList.add('ptr-spinning');
-          label.textContent = 'Reloading...';
-          indicator.style.transform = 'translate(-50%, 10px)';
-
-          try {
-            await refreshFromCloud(true);
-            if (currentView === 'saved') renderSavedRoadsView();
-            if (currentView === 'analytics') renderAnalyticsView();
-            if (appMode === 'audit' && currentView === 'audit') renderFieldAuditView();
-          } catch (_) {}
-
-          setTimeout(() => {
-            reloading = false;
-            resetIndicator();
-          }, 350);
-        }, { passive: true });
+        });
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `mumbai-walking-audits-${getTodayIsoDate()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch (err) {
-        console.warn('initMobilePullToReload guard:', err);
+        surfaceRuntimeError('Export JSON', err);
       }
     }
 
-    (async function bootApplication() {
+    function exportSavedCsv() {
       try {
-        syncBodyScrollMode();
+        const items = loadSavedSubmissions();
+        const headers = [
+          'submissionId', 'roadId', 'auditDate', 'roadName', 'locality',
+          'zoning', 'density', 'timingSlot', 'reviewerName', 'weightedScore',
+          ...PARAMETERS.map(p => `${p.id}_score`),
+          ...PARAMETERS.map(p => `${p.id}_note`)
+        ];
+        const escapeCsv = val => {
+          const str = String(val ?? '');
+          if (/[",\n\r]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
+          return str;
+        };
+        const rows = items.map(item => {
+          const sub = normalizeSubmission(item.submission);
+          const sc = computeSubmissionWeightedScore(sub);
+          return [
+            sub.submissionId,
+            sub.roadId ?? '',
+            sub.auditDate,
+            sub.roadName,
+            sub.locality,
+            sub.zoning,
+            sub.density,
+            sub.timingSlot,
+            getEffectiveReviewerName(sub.reviewerName),
+            sc ?? '',
+            ...PARAMETERS.map(p => sub.scores?.[p.id] ?? ''),
+            ...PARAMETERS.map(p => sub.notes?.[p.id] ?? '')
+          ].map(escapeCsv).join(',');
+        });
+        const csvContent = [headers.map(escapeCsv).join(','), ...rows].join('\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `mumbai-walking-audits-${getTodayIsoDate()}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        surfaceRuntimeError('Export CSV', err);
+      }
+    }
+
+    // =======================================================================
+    // 13. MOBILE PULL-TO-RELOAD GESTURE & INITIALIZATION
+    // =======================================================================
+
+    function initMobilePullToReload() {
+      let ptrStartY = 0;
+      let ptrTracking = false;
+      let ptrTriggered = false;
+      const PTR_THRESHOLD = 78;
+
+      const indicator = byId('mobile-ptr-indicator');
+      const label = byId('mobile-ptr-label');
+      const spinner = byId('mobile-ptr-spinner');
+
+      const getScrollTop = () => {
+        if (appMode === 'dashboard') {
+          const inspector = byId('inspector-sidebar');
+          return Math.max(
+            window.scrollY || 0,
+            document.documentElement.scrollTop || 0,
+            inspector ? inspector.scrollTop || 0 : 0
+          );
+        }
+        return Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0);
+      };
+
+      const resetIndicator = () => {
+        if (!indicator) return;
+        indicator.style.transform = 'translate(-50%, -4rem)';
+        if (spinner) spinner.classList.remove('ptr-spinning');
+        if (label) label.textContent = 'Pull down to reload';
+      };
+
+      document.addEventListener('touchstart', e => {
+        if (ptrTriggered || !e.touches || e.touches.length !== 1) return;
+        if ((typeof window.innerWidth === 'number' ? window.innerWidth : 1024) >= 640) return;
+        if (getScrollTop() <= 2) {
+          ptrStartY = e.touches[0].clientY;
+          ptrTracking = true;
+        } else {
+          ptrTracking = false;
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchmove', e => {
+        if (!ptrTracking || ptrTriggered || !e.touches || e.touches.length !== 1) return;
+        const deltaY = e.touches[0].clientY - ptrStartY;
+        if (deltaY <= 0 || getScrollTop() > 2) {
+          ptrTracking = false;
+          resetIndicator();
+          return;
+        }
+        if (indicator) {
+          const pull = Math.min(deltaY * 0.55, 56);
+          indicator.style.transform = `translate(-50%, ${pull - 8}px)`;
+          if (label) {
+            label.textContent = deltaY >= PTR_THRESHOLD ? 'Release to reload' : 'Pull down to reload';
+          }
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchend', async e => {
+        if (!ptrTracking || ptrTriggered) return;
+        ptrTracking = false;
+        const endY = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientY : ptrStartY;
+        const deltaY = endY - ptrStartY;
+
+        if (deltaY >= PTR_THRESHOLD && getScrollTop() <= 2) {
+          ptrTriggered = true;
+          if (indicator) indicator.style.transform = 'translate(-50%, 14px)';
+          if (spinner) spinner.classList.add('ptr-spinning');
+          if (label) label.textContent = 'Reloading...';
+
+          try {
+            await refreshFromCloud(true);
+            await verifyActiveAuthSession();
+          } catch (_) {}
+
+          setTimeout(() => {
+            resetIndicator();
+            ptrTriggered = false;
+          }, 350);
+        } else {
+          resetIndicator();
+        }
+      }, { passive: true });
+    }
+
+    function initMumbaiWalkingApp() {
+      try {
+        sessionAnonymousReviewerName = generateSessionAnonymousName();
         populateWeightsModalBreakdown();
         updateSavedCountBadge();
         syncExportDataPanelState();
-        updateSupabaseStatusDisplay('checking');
-
         initDashboardMap();
 
-        const initialSubmissions = loadSavedSubmissions();
-        writeSavedSubmissions(initialSubmissions);
-        allSegments = rebuildSegmentsFromSubmissions(initialSubmissions);
+        const initialSaved = loadSavedSubmissions();
+        allSegments = rebuildSegmentsFromSubmissions(initialSaved);
+        persistSegmentsToStorage(allSegments);
+
         if (allSegments.length > 0 && !selectedSegmentId) {
           selectedSegmentId = allSegments[0].id;
         }
-        persistSegmentsToStorage(allSegments);
-
-        appMode = 'dashboard';
-        currentView = 'audit';
-        inlineInspectorOpen = false;
-        syncModeAndViewVisibility();
 
         applyFiltersAndRender();
         fitMapToAllSegments();
         updateInspectorVisibility();
         renderAuthUiState();
-        initMobilePullToReload();
+
+        updateSupabaseStatusDisplay('checking');
 
         if (isSupabaseReady()) {
-          verifyActiveAuthSession().catch(() => {});
-          try {
+          if (supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === 'function') {
             supabaseClient.auth.onAuthStateChange((_event, session) => {
               currentAuthSession = session || null;
               renderAuthUiState();
             });
-          } catch (_) {}
-          await refreshFromCloud(false);
+          }
+          verifyActiveAuthSession().catch(() => {});
+          refreshFromCloud(false).catch(() => {});
         } else {
           updateSupabaseStatusDisplay('error');
         }
+
+        switchAppMode('dashboard');
+        initMobilePullToReload();
       } catch (err) {
-        surfaceRuntimeError('Application Startup', err);
+        surfaceRuntimeError('App Initialization', err);
       }
-    })();
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initMumbaiWalkingApp);
+    } else {
+      initMumbaiWalkingApp();
+    }
   </script>
 </body>
 </html>
