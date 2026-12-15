@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mumbai State of Walking — Road Audit Dashboard &amp; Field Evaluator</title>
 
-  <!-- Leaflet CSS & JS -->
+  <!-- Leaflet CSS & JS (with fallback canvas/grid if offline or blocked) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
-  <!-- Supabase JS v2 -->
+  <!-- Supabase JS v2 (optional cloud sync with automatic local storage fallback) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
-  <!-- Tailwind CSS -->
+  <!-- Tailwind CSS (with fallback styles below if CDN is blocked) -->
   <script src="https://cdn.tailwindcss.com"></script>
 
   <!-- Typography: Inter & JetBrains Mono -->
@@ -21,34 +21,59 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
 
   <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-            futura: ['Futura', "'Century Gothic'", 'Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
-          },
-          colors: {
-            audit: {
-              accent: '#FDC700',
-              accentHover: '#E5B400',
-              accentSoft: '#FFF8D6',
-              accentBorder: '#E6B800',
-              ink: '#14181F',
-              slate: '#374151',
-              muted: '#6B7280',
-              surface: '#FFFFFF',
-              canvas: '#F6F7F9',
-              line: '#E5E7EB'
+    if (window.tailwind) {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+              futura: ['Futura', "'Century Gothic'", 'Inter', 'system-ui', 'sans-serif'],
+              mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+            },
+            colors: {
+              audit: {
+                accent: '#FDC700',
+                accentHover: '#E5B400',
+                accentSoft: '#FFF8D6',
+                accentBorder: '#E6B800',
+                ink: '#14181F',
+                slate: '#374151',
+                muted: '#6B7280',
+                surface: '#FFFFFF',
+                canvas: '#F6F7F9',
+                line: '#E5E7EB'
+              }
             }
           }
         }
-      }
-    };
+      };
+    }
   </script>
 
   <style>
+    /* Core fallback & visual tokens so UI remains crisp even without CDN CSS */
+    :root {
+      --audit-accent: #FDC700;
+      --audit-accent-hover: #E5B400;
+      --audit-accent-soft: #FFF8D6;
+      --audit-ink: #14181F;
+      --audit-slate: #374151;
+      --audit-muted: #6B7280;
+      --audit-surface: #FFFFFF;
+      --audit-canvas: #F6F7F9;
+      --audit-line: #E5E7EB;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
     .tabular-nums {
       font-variant-numeric: tabular-nums;
     }
@@ -60,7 +85,7 @@
 
     #top-bar {
       min-height: 68px;
-      z-index: 900;
+      z-index: 950;
     }
 
     /* Full-viewport map workspace below header */
@@ -110,6 +135,7 @@
       height: 100%;
       z-index: 1;
       background: #E5E7EB;
+      position: relative;
     }
 
     #road-audit-map .leaflet-pane,
@@ -154,13 +180,14 @@
       visibility: hidden;
     }
 
+    /* High z-index so info & confirmation modals always sit above Leaflet and overlays */
     #weights-info-panel,
     #confirm-action-modal {
-      z-index: 2000;
+      z-index: 4000 !important;
     }
 
     #inspector-sidebar {
-      background-color: rgba(255, 255, 255, 0.9);
+      background-color: rgba(255, 255, 255, 0.92);
       -webkit-backdrop-filter: blur(22px) saturate(150%);
       backdrop-filter: blur(22px) saturate(150%);
       color: #14181F;
@@ -190,7 +217,8 @@
       }
     }
 
-    #audit-line-map.path-locked {
+    #audit-line-map.path-locked,
+    #audit-line-map.path-paused {
       cursor: not-allowed;
     }
 
@@ -262,7 +290,7 @@
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
   <div id="mobile-ptr-indicator" aria-live="polite"
-    class="pointer-events-none fixed top-2 left-1/2 -translate-x-1/2 -translate-y-16 z-[2100] rounded-full bg-audit-ink text-white border border-white/15 px-3.5 py-1.5 text-xs font-bold shadow-xl flex items-center gap-2 transition-transform duration-150 sm:hidden">
+    class="pointer-events-none fixed top-2 left-1/2 -translate-x-1/2 -translate-y-16 z-[4100] rounded-full bg-audit-ink text-white border border-white/15 px-3.5 py-1.5 text-xs font-bold shadow-xl flex items-center gap-2 transition-transform duration-150 sm:hidden">
     <span id="mobile-ptr-spinner" class="w-3.5 h-3.5 rounded-full border-2 border-audit-accent/35 border-t-audit-accent inline-block"></span>
     <span id="mobile-ptr-label">Pull down to reload</span>
   </div>
@@ -623,7 +651,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-audit-line">
                   <div>
                     <label for="select-zoning" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                      Zoning (Main Street Use)
+                      Zoning
                     </label>
                     <select id="select-zoning"
                       onchange="updateRoadMeta('zoning', this.value)"
@@ -639,7 +667,7 @@
 
                   <div>
                     <label for="select-density" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                      Density (Street Intensity &amp; Crowd Profile)
+                      Density
                     </label>
                     <select id="select-density"
                       onchange="updateRoadMeta('density', this.value)"
@@ -668,10 +696,10 @@
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
-                        Audited Street Route (Up to 50 Waypoints · MMR Only)
+                        Audited Street Route
                       </span>
                       <span id="map-click-instruction" class="text-[11px] text-audit-muted">
-                        Click inside MMR to place Start, add bend points (max 50 waypoints), and click the final Stop point.
+                        Click inside MMR to place Start, add bend points (max 50 waypoints), and click Stop.
                       </span>
                     </div>
                     <div id="path-edit-controls" class="flex items-center gap-1.5 flex-wrap">
@@ -686,6 +714,11 @@
                       <button id="clear-line-btn" type="button" onclick="clearAuditLine()"
                         class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-audit-slate border border-gray-200 hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
                         Clear Line
+                      </button>
+                      <button id="stop-point-toggle-btn" type="button" onclick="toggleWaypointPointPause()"
+                        aria-pressed="false"
+                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-audit-ink text-audit-accent border border-audit-ink hover:bg-gray-800 transition disabled:opacity-40 disabled:cursor-not-allowed">
+                        Stop Point
                       </button>
                     </div>
                   </div>
@@ -824,7 +857,7 @@
               </button>
               <button type="button" onclick="closeSubmissionsInlineInspector()"
                 class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
-                Close Inspector ✕
+                Close ✕
               </button>
             </div>
           </div>
@@ -1068,13 +1101,13 @@
       const normalized = status === 'connected' ? 'connected' : (status === 'error' ? 'error' : 'checking');
       const displayText = normalized === 'connected'
         ? 'Connected'
-        : (normalized === 'error' ? 'Connection failed' : 'Checking connection...');
+        : (normalized === 'error' ? 'Local / Offline' : 'Checking connection...');
       supabaseSyncState = { status: normalized, message: displayText };
 
       document.querySelectorAll('[data-supabase-status-dot]').forEach(dot => {
         dot.className = 'w-2 h-2 rounded-full shrink-0 ';
         if (normalized === 'connected') dot.className += 'bg-emerald-500';
-        else if (normalized === 'error') dot.className += 'bg-rose-500';
+        else if (normalized === 'error') dot.className += 'bg-amber-500';
         else dot.className += 'bg-amber-400';
       });
 
@@ -1218,7 +1251,7 @@
     async function handleAuthLinkClick(event) {
       if (event) event.preventDefault();
       if (!isSupabaseReady()) {
-        showBanner('Supabase client is not configured.', 'warn');
+        showBanner('Supabase is offline or not configured; local storage mode is active.', 'info', 3500);
         return;
       }
       if (isAuthorizedUser()) {
@@ -1236,7 +1269,7 @@
     async function submitSavedAuthSignIn(event) {
       if (event) event.preventDefault();
       if (!isSupabaseReady()) {
-        showBanner('Supabase client is not configured.', 'warn');
+        showBanner('Supabase is offline or not configured.', 'warn');
         return;
       }
       const email = String(document.getElementById('saved-auth-email')?.value || '').trim();
@@ -1608,13 +1641,13 @@
     ];
 
     // Exact 8 parameters summing to 100%:
-    // 1. Footpath width (21%)  [+5% from 16%]
+    // 1. Footpath width (21%)
     // 2. Continuity & Kerb Ramps (14%)
     // 3. Surface & Obstacles (10%)
     // 4. Crossing Safety (13%)
     // 5. Shade & Seating* (13%)
     // 6. Cleanliness (12%)
-    // 7. Noise Levels (5%)    [-5% from 10%]
+    // 7. Noise Levels (5%)
     // 8. Personal Safety & Eyes on Street (12%)
     // Total = 21 + 14 + 10 + 13 + 13 + 12 + 5 + 12 = 100
     const PARAMETERS = [
@@ -1993,12 +2026,26 @@
       return allocateNextNumericRoadId(trimmedName, locality);
     }
 
+    let memoryStorageFallback = {};
+
     function safeGetStorage(key) {
-      try { return localStorage.getItem(key); } catch (_) { return null; }
+      try {
+        return localStorage.getItem(key);
+      } catch (_) {
+        return Object.prototype.hasOwnProperty.call(memoryStorageFallback, key)
+          ? memoryStorageFallback[key]
+          : null;
+      }
     }
 
     function safeSetStorage(key, value) {
-      try { localStorage.setItem(key, value); return true; } catch (_) { return false; }
+      try {
+        localStorage.setItem(key, value);
+        return true;
+      } catch (_) {
+        memoryStorageFallback[key] = String(value);
+        return true;
+      }
     }
 
     // =======================================================================
@@ -2056,6 +2103,7 @@
     let roadSourceMode = 'new';
     let showExistingPicker = false;
     let isSubmittingAudit = false;
+    let waypointPlacementPaused = false;
 
     let inlineInspectorOpen = false;
     let inlineInspectorSubmissionId = null;
@@ -2311,7 +2359,7 @@
         const medFormatted = hasRecordedScore(medianVal) ? `${Number(medianVal).toFixed(1)} / 100` : '—';
         const syncText = cloudResult.ok
           ? 'Synced to Supabase.'
-          : `Saved locally (${cloudResult.detail || 'cloud offline'}).`;
+          : 'Saved locally.';
         showBanner(
           `Updated ${updatedSub.submissionId} (${resolvedReviewer}) · Road Median: ${medFormatted}. ${syncText}`,
           cloudResult.ok ? 'success' : 'info',
@@ -2556,27 +2604,27 @@
     }
 
     // =======================================================================
-    // 8. CLOUD-AUTHORITATIVE SUPABASE SYNC
+    // 8. CLOUD-AUTHORITATIVE SUPABASE SYNC WITH LOCAL FALLBACK
     // =======================================================================
 
     function describeSupabaseError(err) {
       const msg = String(err?.message || err || 'Unknown error');
       if (/invalid api key|jwt|apikey/i.test(msg)) {
-        return 'Invalid or unconfigured API key for Supabase. Check SUPABASE_PUBLISHABLE_KEY in the code.';
+        return 'Supabase key invalid; using local storage.';
       }
       if (/does not exist|relation .* road_audits|schema cache/i.test(msg)) {
-        return 'Table "road_audits" not found in Supabase yet.';
+        return 'Supabase table "road_audits" not found; using local storage.';
       }
       if (/permission denied|row-level security|rls/i.test(msg)) {
-        return 'Row-Level Security blocked access on "road_audits". Check RLS policies in Supabase.';
+        return 'Supabase RLS restricted write; saved locally.';
       }
-      return msg;
+      return 'Supabase unreachable; saved locally.';
     }
 
     async function upsertSubmissionToSupabase(sub, medianRating) {
       if (!isSupabaseReady()) {
         updateSupabaseStatusDisplay('error');
-        return { ok: false, reason: 'not-configured', detail: 'Supabase client not initialized.' };
+        return { ok: false, reason: 'not-configured', detail: 'Saved locally.' };
       }
       try {
         const fullRow = {
@@ -2632,12 +2680,10 @@
           .delete()
           .eq('id', submissionId);
         if (error) {
-          console.warn('Supabase delete warning:', error);
           return { ok: false, error, detail: describeSupabaseError(error) };
         }
         return { ok: true };
       } catch (err) {
-        console.warn('Supabase delete exception:', err);
         return { ok: false, error: err, detail: describeSupabaseError(err) };
       }
     }
@@ -2652,7 +2698,7 @@
           selectedSegmentId = allSegments[0].id;
         }
         applyFiltersAndRender();
-        if (showFeedback) showToast('Connection failed', 'warn');
+        if (showFeedback) showToast('Local storage active', 'info');
         return false;
       }
 
@@ -2727,7 +2773,6 @@
         return true;
       } catch (err) {
         const friendly = describeSupabaseError(err);
-        console.warn('Supabase sync note (falling back to local storage on error):', err);
         updateSupabaseStatusDisplay('error');
 
         const localFallback = loadSavedSubmissions();
@@ -2739,8 +2784,7 @@
         if (currentView === 'saved') renderSavedRoadsView();
         if (currentView === 'analytics') renderAnalyticsView();
         if (showFeedback) {
-          showToast(friendly, 'warn');
-          showBanner(friendly, 'warn');
+          showToast(friendly, 'info');
         }
         return false;
       }
@@ -2772,6 +2816,7 @@
       const savedHeaderBtn = document.getElementById('mode-btn-saved');
 
       const isDashboard = appMode === 'dashboard';
+      // Keep "Submissions" tab selected on the left whenever inside Submissions or Analysis sub-view
       const isSubmissionsCluster = !isDashboard && (currentView === 'saved' || currentView === 'analytics');
 
       if (currentView !== 'saved') {
@@ -2851,15 +2896,20 @@
       if (isDashboard) {
         setTimeout(() => {
           if (leafletMap) {
-            leafletMap.invalidateSize();
+            try { leafletMap.invalidateSize(); } catch (_) {}
             applyFiltersAndRender();
+          } else {
+            renderDashboardFallbackCanvas();
           }
         }, 40);
       } else {
         renderFieldAuditView();
         setTimeout(() => {
-          if (leafletMapInstance) leafletMapInstance.invalidateSize();
-          else syncAuditMapOverlays(false);
+          if (leafletMapInstance) {
+            try { leafletMapInstance.invalidateSize(); } catch (_) {}
+          } else {
+            syncAuditMapOverlays(false);
+          }
         }, 50);
       }
     }
@@ -2879,6 +2929,7 @@
       const seg = allSegments.find(s => s.id === segId);
       if (!seg) return;
 
+      waypointPlacementPaused = false;
       roadSourceMode = 'existing';
       showExistingPicker = false;
       inlineInspectorOpen = false;
@@ -2904,11 +2955,14 @@
       syncModeAndViewVisibility();
       renderFieldAuditView();
       setTimeout(() => {
-        if (leafletMapInstance) leafletMapInstance.invalidateSize();
+        if (leafletMapInstance) {
+          try { leafletMapInstance.invalidateSize(); } catch (_) {}
+        }
       }, 50);
     }
 
     function startNewAuditFromReadOnly() {
+      waypointPlacementPaused = false;
       roadSourceMode = 'new';
       showExistingPicker = false;
       inlineInspectorOpen = false;
@@ -2919,7 +2973,7 @@
     }
 
     // =======================================================================
-    // 10. DASHBOARD MAP, POPUP, TRANSLUCENT BLURRED INSPECTOR & DELETE
+    // 10. DASHBOARD MAP (WITH RESILIENT CANVAS FALLBACK), POPUP & INSPECTOR
     // =======================================================================
 
     let leafletMap = null;
@@ -2927,6 +2981,7 @@
     let isSatelliteBasemap = false;
     let segmentLayersGroup = null;
     let layerBySegmentId = new Map();
+    let dashboardFallbackCanvas = null;
 
     let allSegments = [];
     let filteredSegments = [];
@@ -2944,21 +2999,130 @@
       }
     };
 
-    function initDashboardMap() {
-      if (!window.L || !document.getElementById('road-audit-map')) return;
-      leafletMap = L.map('road-audit-map', {
-        center: [19.16, 72.88],
-        zoom: 11,
-        zoomControl: true
+    function renderDashboardFallbackCanvas() {
+      const container = document.getElementById('road-audit-map');
+      if (!container) return;
+      if (leafletMap) return;
+
+      if (!dashboardFallbackCanvas || !container.contains(dashboardFallbackCanvas)) {
+        container.innerHTML = '';
+        const canvas = document.createElement('canvas');
+        canvas.className = 'w-full h-full block';
+        container.appendChild(canvas);
+        dashboardFallbackCanvas = canvas;
+      }
+
+      const rect = container.getBoundingClientRect();
+      const w = Math.max(300, Math.round(rect.width || container.clientWidth || 800));
+      const h = Math.max(240, Math.round(rect.height || container.clientHeight || 500));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dashboardFallbackCanvas.width = Math.round(w * dpr);
+      dashboardFallbackCanvas.height = Math.round(h * dpr);
+
+      const ctx = dashboardFallbackCanvas.getContext('2d');
+      if (!ctx) return;
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = isSatelliteBasemap ? '#1E293B' : '#EEF2F6';
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle map grid lines
+      ctx.strokeStyle = isSatelliteBasemap ? 'rgba(255,255,255,0.08)' : 'rgba(20,24,31,0.06)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= w; x += 48) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+      for (let y = 0; y <= h; y += 48) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+
+      const pad = 44;
+      const spanLng = Math.max(0.05, MMR_BOUNDS.maxLng - MMR_BOUNDS.minLng);
+      const spanLat = Math.max(0.05, MMR_BOUNDS.maxLat - MMR_BOUNDS.minLat);
+
+      const toScreen = pt => {
+        const nx = (pt.lng - MMR_BOUNDS.minLng) / spanLng;
+        const ny = 1 - (pt.lat - MMR_BOUNDS.minLat) / spanLat;
+        return {
+          x: pad + nx * Math.max(40, w - pad * 2),
+          y: pad + ny * Math.max(40, h - pad * 2)
+        };
+      };
+
+      // MMR boundary outline
+      ctx.beginPath();
+      MMR_POLYGON.forEach(([lat, lng], idx) => {
+        const p = toScreen({ lat, lng });
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = '#D97706';
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const slotFilter = document.getElementById('timing-filter-select')?.value || 'all';
+      filteredSegments.forEach(seg => {
+        if (!Array.isArray(seg.pathCoords) || seg.pathCoords.length < 2) return;
+        const score = getActiveScoreForSegment(seg, slotFilter);
+        const color = scoreToColorHex(score);
+        const isSel = seg.id === selectedSegmentId;
+        const pts = seg.pathCoords.map(toScreen);
+
+        if (isSel) {
+          ctx.beginPath();
+          pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+          ctx.strokeStyle = 'rgba(253, 199, 0, 0.75)';
+          ctx.lineWidth = 11;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+        }
+
+        ctx.beginPath();
+        pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = isSel ? 6 : 4.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
       });
 
-      setBasemapLayer(false);
-      segmentLayersGroup = L.layerGroup().addTo(leafletMap);
+      ctx.restore();
+    }
+
+    function initDashboardMap() {
+      const mapEl = document.getElementById('road-audit-map');
+      if (!mapEl) return;
+
+      try {
+        if (window.L && typeof window.L.map === 'function') {
+          leafletMap = L.map('road-audit-map', {
+            center: [19.16, 72.88],
+            zoom: 11,
+            zoomControl: true
+          });
+
+          setBasemapLayer(false);
+          segmentLayersGroup = L.layerGroup().addTo(leafletMap);
+        } else {
+          renderDashboardFallbackCanvas();
+        }
+      } catch (_) {
+        leafletMap = null;
+        renderDashboardFallbackCanvas();
+      }
 
       window.addEventListener('resize', () => {
         syncBodyScrollMode();
-        if (leafletMap && appMode === 'dashboard') {
-          leafletMap.invalidateSize();
+        if (appMode === 'dashboard') {
+          if (leafletMap) {
+            try { leafletMap.invalidateSize(); } catch (_) {}
+          } else {
+            renderDashboardFallbackCanvas();
+          }
         }
       });
     }
@@ -2967,14 +3131,17 @@
       isSatelliteBasemap = Boolean(satellite);
 
       if (baseTileLayer && leafletMap) {
-        leafletMap.removeLayer(baseTileLayer);
+        try { leafletMap.removeLayer(baseTileLayer); } catch (_) {}
+        baseTileLayer = null;
       }
       const cfg = isSatelliteBasemap ? TILE_CONFIGS.satellite : TILE_CONFIGS.street;
       if (leafletMap && window.L) {
-        baseTileLayer = L.tileLayer(cfg.url, {
-          maxZoom: 19,
-          attribution: cfg.attribution
-        }).addTo(leafletMap);
+        try {
+          baseTileLayer = L.tileLayer(cfg.url, {
+            maxZoom: 19,
+            attribution: cfg.attribution
+          }).addTo(leafletMap);
+        } catch (_) {}
       }
 
       const emojiEl = document.getElementById('map-basemap-emoji');
@@ -2983,7 +3150,11 @@
       if (labelEl) labelEl.textContent = isSatelliteBasemap ? 'Satellite' : 'Street';
 
       if (leafletMap) {
-        setTimeout(() => leafletMap.invalidateSize(), 30);
+        setTimeout(() => {
+          try { leafletMap.invalidateSize(); } catch (_) {}
+        }, 30);
+      } else {
+        renderDashboardFallbackCanvas();
       }
     }
 
@@ -3068,7 +3239,10 @@
     }
 
     function renderPolylinesOnMap(slotFilter) {
-      if (!segmentLayersGroup || !window.L) return;
+      if (!segmentLayersGroup || !window.L || !leafletMap) {
+        renderDashboardFallbackCanvas();
+        return;
+      }
       segmentLayersGroup.clearLayers();
       layerBySegmentId.clear();
 
@@ -3173,22 +3347,29 @@
       renderInspectorForSegment(segId, slotFilter);
 
       if (panToSegment && leafletMap && seg.pathCoords.length >= 2) {
-        const bounds = L.latLngBounds(seg.pathCoords.map(p => [p.lat, p.lng]));
-        leafletMap.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
+        try {
+          const bounds = L.latLngBounds(seg.pathCoords.map(p => [p.lat, p.lng]));
+          leafletMap.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
+        } catch (_) {}
       }
     }
 
     function fitMapToAllSegments() {
-      if (!leafletMap) return;
+      if (!leafletMap) {
+        renderDashboardFallbackCanvas();
+        return;
+      }
       const allPts = [];
       filteredSegments.forEach(seg => {
         seg.pathCoords.forEach(pt => allPts.push([pt.lat, pt.lng]));
       });
-      if (allPts.length > 0) {
-        leafletMap.fitBounds(L.latLngBounds(allPts), { padding: [45, 45], maxZoom: 15 });
-      } else {
-        leafletMap.fitBounds(L.latLngBounds(MMR_POLYGON), { padding: [30, 30], maxZoom: 12 });
-      }
+      try {
+        if (allPts.length > 0) {
+          leafletMap.fitBounds(L.latLngBounds(allPts), { padding: [45, 45], maxZoom: 15 });
+        } else {
+          leafletMap.fitBounds(L.latLngBounds(MMR_POLYGON), { padding: [30, 30], maxZoom: 12 });
+        }
+      } catch (_) {}
     }
 
     function updateSummaryStats(slotFilter) {
@@ -3226,7 +3407,9 @@
         sidebar.classList.toggle('translate-x-full', !inspectorOpen);
       }
       if (leafletMap) {
-        setTimeout(() => leafletMap.invalidateSize(), 220);
+        setTimeout(() => {
+          try { leafletMap.invalidateSize(); } catch (_) {}
+        }, 220);
       }
     }
 
@@ -3240,9 +3423,9 @@
         contentEl.innerHTML = allSegments.length === 0
           ? `
             <div class="py-2 space-y-3">
-              <div class="text-sm font-extrabold text-audit-ink">No cloud road audits found yet</div>
+              <div class="text-sm font-extrabold text-audit-ink">No road audits recorded yet</div>
               <p class="text-xs text-audit-slate leading-relaxed">
-                Switch to <strong>Submit Audit</strong> to record a new road route in MMR or sync with the cloud database.
+                Switch to <strong>Submit Audit</strong> to record a new road route in MMR or sync with the database.
               </p>
               <div class="space-y-2 pt-1">
                 <button type="button" onclick="switchAppMode('audit')"
@@ -3251,7 +3434,7 @@
                 </button>
                 <button type="button" onclick="refreshFromCloud(true)"
                   class="cursor-pointer inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-audit-ink hover:bg-gray-800 text-white text-xs font-bold transition">
-                  Sync Cloud Database
+                  Sync Database
                 </button>
               </div>
             </div>
@@ -3493,7 +3676,7 @@
     }
 
     // =======================================================================
-    // 11. AUDIT MODE: MMR BOUNDARY, ZONING/DENSITY, EXISTING/NEW & SUBMIT
+    // 11. AUDIT MODE: MMR BOUNDARY, STOP/RESUME POINT, ZONING/DENSITY & SUBMIT
     // =======================================================================
 
     let bannerTimeoutId = null;
@@ -3555,7 +3738,7 @@
       if (isSessionReadOnly()) {
         btn.disabled = true;
         spinner.classList.add('hidden');
-        label.textContent = 'Read-Only (Sign In to Edit)';
+        label.textContent = 'Submit Audit';
         btn.classList.remove('bg-emerald-600', 'text-white');
         btn.classList.add('bg-gray-200', 'text-gray-600');
         return;
@@ -3599,6 +3782,7 @@
 
     function selectRoadSourceMode(mode) {
       roadSourceMode = mode === 'existing' ? 'existing' : 'new';
+      waypointPlacementPaused = false;
       hideSubmitFeedbackCard();
       hideBanner();
 
@@ -3640,6 +3824,7 @@
       const seg = allSegments.find(s => s.id === segId);
       if (!seg) return;
 
+      waypointPlacementPaused = false;
       roadSourceMode = 'existing';
       showExistingPicker = false;
       currentSession = createBlankSession({
@@ -3662,6 +3847,7 @@
     }
 
     function returnToExistingRoadList() {
+      waypointPlacementPaused = false;
       roadSourceMode = 'existing';
       showExistingPicker = true;
       currentSession = createBlankSession({
@@ -3673,6 +3859,7 @@
     }
 
     function resetFreshBlankSession() {
+      waypointPlacementPaused = false;
       hideSubmitFeedbackCard();
       hideBanner();
       if (!isSessionReadOnly() && roadSourceMode === 'existing' && currentSession.isExistingRoad && currentSession.roadId) {
@@ -3763,8 +3950,25 @@
       return normalizePathCoords(currentSession.pathCoords, currentSession.startCoord, currentSession.stopCoord);
     }
 
+    function toggleWaypointPointPause() {
+      if (currentSession.isExistingRoad || isSessionReadOnly()) return;
+      waypointPlacementPaused = !waypointPlacementPaused;
+      updateAuditLineSummaryDom();
+      showBanner(
+        waypointPlacementPaused
+          ? 'Waypoint placement stopped. Click "Resume Point" to continue adding waypoints.'
+          : 'Waypoint placement resumed. Click inside MMR to add waypoints.',
+        'info',
+        2500
+      );
+    }
+
     function appendAuditWaypoint(rawPt) {
       if (currentSession.isExistingRoad || isSessionReadOnly()) return;
+      if (waypointPlacementPaused) {
+        showBanner('Waypoint placement is paused. Click "Resume Point" to add more waypoints.', 'info', 2500);
+        return;
+      }
       const clicked = sanitizeCoordPoint(rawPt);
       if (!clicked) return;
 
@@ -3823,19 +4027,21 @@
         ? 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics'
         : 'Tiles &copy; Esri';
 
-      const esriLayer = window.L.tileLayer(primaryUrl, { maxZoom: 19, keepBuffer: 2, attribution });
-      esriLayer.on('tileerror', () => {
-        esriTileErrorCount += 1;
-        if (esriTileErrorCount >= 4 && useLeafletEsri) {
-          try { map.removeLayer(esriLayer); } catch (_) {}
-          const osmFallback = window.L.tileLayer(ESRI_TILE_URLS.osmFallback, { maxZoom: 19, keepBuffer: 2 });
-          osmFallback.on('tileerror', () => { useLeafletEsri = false; syncAuditMapOverlays(false); });
-          osmFallback.addTo(map);
-          leafletTileLayer = osmFallback;
-        }
-      });
-      esriLayer.addTo(map);
-      leafletTileLayer = esriLayer;
+      try {
+        const esriLayer = window.L.tileLayer(primaryUrl, { maxZoom: 19, keepBuffer: 2, attribution });
+        esriLayer.on('tileerror', () => {
+          esriTileErrorCount += 1;
+          if (esriTileErrorCount >= 4 && useLeafletEsri) {
+            try { map.removeLayer(esriLayer); } catch (_) {}
+            const osmFallback = window.L.tileLayer(ESRI_TILE_URLS.osmFallback, { maxZoom: 19, keepBuffer: 2 });
+            osmFallback.on('tileerror', () => { useLeafletEsri = false; syncAuditMapOverlays(false); });
+            osmFallback.addTo(map);
+            leafletTileLayer = osmFallback;
+          }
+        });
+        esriLayer.addTo(map);
+        leafletTileLayer = esriLayer;
+      } catch (_) {}
     }
 
     function toggleMapBasemapMode() {
@@ -3855,14 +4061,27 @@
       const mapEl = document.getElementById('audit-line-map');
       const undoBtn = document.getElementById('undo-point-btn');
       const clearBtn = document.getElementById('clear-line-btn');
+      const stopToggleBtn = document.getElementById('stop-point-toggle-btn');
       const pts = getCurrentPathPoints();
       const lastPt = pts.length > 1 ? pts[pts.length - 1] : null;
       const distMeters = computePathLengthMeters(pts);
       const locked = Boolean(currentSession.isExistingRoad || isSessionReadOnly());
 
-      if (mapEl) mapEl.classList.toggle('path-locked', locked);
+      if (mapEl) {
+        mapEl.classList.toggle('path-locked', locked);
+        mapEl.classList.toggle('path-paused', !locked && waypointPlacementPaused);
+      }
       if (undoBtn) undoBtn.disabled = locked;
       if (clearBtn) clearBtn.disabled = locked;
+
+      if (stopToggleBtn) {
+        stopToggleBtn.disabled = locked;
+        stopToggleBtn.setAttribute('aria-pressed', waypointPlacementPaused ? 'true' : 'false');
+        stopToggleBtn.textContent = waypointPlacementPaused ? 'Resume Point' : 'Stop Point';
+        stopToggleBtn.className = waypointPlacementPaused
+          ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink border border-audit-accent hover:bg-audit-accentHover transition disabled:opacity-40 disabled:cursor-not-allowed'
+          : 'px-2.5 py-1 rounded-lg text-xs font-bold bg-audit-ink text-audit-accent border border-audit-ink hover:bg-gray-800 transition disabled:opacity-40 disabled:cursor-not-allowed';
+      }
 
       if (stopEl) {
         if (pts.length === 0) stopEl.textContent = `0 / ${MAX_WAYPOINTS} pts (MMR)`;
@@ -3879,6 +4098,8 @@
           instrEl.textContent = `Read-only route preview (${pts.length}/${MAX_WAYPOINTS} waypoints · MMR). Sign in to edit.`;
         } else if (currentSession.isExistingRoad) {
           instrEl.textContent = `Route waypoints (${pts.length}/${MAX_WAYPOINTS}) are locked for this existing road.`;
+        } else if (waypointPlacementPaused) {
+          instrEl.textContent = `Waypoint placement paused (${pts.length}/${MAX_WAYPOINTS} waypoints). Click "Resume Point" to continue.`;
         } else if (pts.length === 0) {
           instrEl.textContent = `Click inside MMR to place Start, add bend points (max ${MAX_WAYPOINTS} waypoints), and click Stop.`;
         } else if (pts.length >= MAX_WAYPOINTS) {
@@ -3893,18 +4114,27 @@
 
     function ensureLeafletEsriMap() {
       const container = document.getElementById('audit-line-map');
-      if (!container || typeof window.L === 'undefined' || !useLeafletEsri) return null;
-      if (!leafletMapInstance || !container.contains(leafletMapInstance.getContainer())) {
-        container.innerHTML = '';
-        auditMapCanvas = null;
-        esriTileErrorCount = 0;
-        const map = window.L.map(container, { center: [19.16, 72.88], zoom: 11, zoomControl: true });
-        applyTileLayerToLeafletMap(map);
-        map.on('click', e => appendAuditWaypoint({ lat: e.latlng.lat, lng: e.latlng.lng }));
-        leafletMapInstance = map;
+      if (!container || typeof window.L === 'undefined' || typeof window.L.map !== 'function' || !useLeafletEsri) return null;
+      try {
+        if (!leafletMapInstance || !container.contains(leafletMapInstance.getContainer())) {
+          container.innerHTML = '';
+          auditMapCanvas = null;
+          esriTileErrorCount = 0;
+          const map = window.L.map(container, { center: [19.16, 72.88], zoom: 11, zoomControl: true });
+          applyTileLayerToLeafletMap(map);
+          map.on('click', e => appendAuditWaypoint({ lat: e.latlng.lat, lng: e.latlng.lng }));
+          leafletMapInstance = map;
+        }
+        setTimeout(() => {
+          if (leafletMapInstance) {
+            try { leafletMapInstance.invalidateSize(); } catch (_) {}
+          }
+        }, 30);
+        return leafletMapInstance;
+      } catch (_) {
+        leafletMapInstance = null;
+        return null;
       }
-      setTimeout(() => { if (leafletMapInstance) leafletMapInstance.invalidateSize(); }, 30);
-      return leafletMapInstance;
     }
 
     function clearLeafletPathOverlays(map) {
@@ -3919,44 +4149,48 @@
     function syncLeafletMapOverlays(fitToLine = false) {
       const map = ensureLeafletEsriMap();
       if (!map) return false;
-      clearLeafletPathOverlays(map);
+      try {
+        clearLeafletPathOverlays(map);
 
-      leafletMmrBoundaryLayer = window.L.polygon(MMR_POLYGON, {
-        color: '#D97706',
-        weight: 2,
-        dashArray: '6 6',
-        fillColor: '#FDC700',
-        fillOpacity: 0.04,
-        interactive: false
-      }).addTo(map);
+        leafletMmrBoundaryLayer = window.L.polygon(MMR_POLYGON, {
+          color: '#D97706',
+          weight: 2,
+          dashArray: '6 6',
+          fillColor: '#FDC700',
+          fillOpacity: 0.04,
+          interactive: false
+        }).addTo(map);
 
-      const pts = getCurrentPathPoints();
-      const boundsPts = pts.map(p => [p.lat, p.lng]);
+        const pts = getCurrentPathPoints();
+        const boundsPts = pts.map(p => [p.lat, p.lng]);
 
-      if (pts.length >= 2) {
-        const smoothPts = buildSmoothCurve(pts, 14).map(p => [p.lat, p.lng]);
-        leafletLineLayer = window.L.polyline(smoothPts, { color: '#14181F', weight: 4, smoothFactor: 1 }).addTo(map);
-      }
-      pts.forEach((pt, idx) => {
-        const isFirst = idx === 0;
-        const isLast = idx === pts.length - 1 && pts.length > 1;
-        const marker = window.L.circleMarker([pt.lat, pt.lng], {
-          radius: isFirst || isLast ? 7 : 5,
-          color: isLast ? '#FFFFFF' : '#14181F',
-          weight: 2.2,
-          fillColor: isFirst ? '#FDC700' : (isLast ? '#14181F' : '#FFF8D6'),
-          fillOpacity: 1
+        if (pts.length >= 2) {
+          const smoothPts = buildSmoothCurve(pts, 14).map(p => [p.lat, p.lng]);
+          leafletLineLayer = window.L.polyline(smoothPts, { color: '#14181F', weight: 4, smoothFactor: 1 }).addTo(map);
+        }
+        pts.forEach((pt, idx) => {
+          const isFirst = idx === 0;
+          const isLast = idx === pts.length - 1 && pts.length > 1;
+          const marker = window.L.circleMarker([pt.lat, pt.lng], {
+            radius: isFirst || isLast ? 7 : 5,
+            color: isLast ? '#FFFFFF' : '#14181F',
+            weight: 2.2,
+            fillColor: isFirst ? '#FDC700' : (isLast ? '#14181F' : '#FFF8D6'),
+            fillOpacity: 1
+          });
+          if (isFirst) marker.bindTooltip('Start', { permanent: true, direction: 'top' });
+          else if (isLast) marker.bindTooltip('Stop', { permanent: true, direction: 'bottom' });
+          else marker.bindTooltip(`Bend ${idx}`, { direction: 'top' });
+          marker.addTo(map);
+          leafletPointMarkers.push(marker);
         });
-        if (isFirst) marker.bindTooltip('Start', { permanent: true, direction: 'top' });
-        else if (isLast) marker.bindTooltip('Stop', { permanent: true, direction: 'bottom' });
-        else marker.bindTooltip(`Bend ${idx}`, { direction: 'top' });
-        marker.addTo(map);
-        leafletPointMarkers.push(marker);
-      });
 
-      if (fitToLine && boundsPts.length >= 2) map.fitBounds(boundsPts, { padding: [28, 28], maxZoom: 16 });
-      else if (fitToLine && boundsPts.length === 1) map.setView(boundsPts[0], Math.max(map.getZoom(), 14));
-      return true;
+        if (fitToLine && boundsPts.length >= 2) map.fitBounds(boundsPts, { padding: [28, 28], maxZoom: 16 });
+        else if (fitToLine && boundsPts.length === 1) map.setView(boundsPts[0], Math.max(map.getZoom(), 14));
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
 
     function syncAuditMapOverlays(fitToLine = false) {
@@ -3973,6 +4207,10 @@
         auditMapCanvas = canvas;
         canvas.addEventListener('click', ev => {
           if (currentSession.isExistingRoad || isSessionReadOnly()) return;
+          if (waypointPlacementPaused) {
+            showBanner('Waypoint placement is paused. Click "Resume Point" to add waypoints.', 'info', 2500);
+            return;
+          }
           const rect = canvas.getBoundingClientRect();
           if (!rect.width || !rect.height) return;
           const x = ev.clientX - rect.left;
@@ -4003,6 +4241,45 @@
       ctx.scale(dpr, dpr);
       ctx.fillStyle = mapBasemapMode === 'satellite' ? '#1E293B' : '#F8FAFC';
       ctx.fillRect(0, 0, width, height);
+
+      const spanLng = Math.max(0.05, MMR_BOUNDS.maxLng - MMR_BOUNDS.minLng);
+      const spanLat = Math.max(0.05, MMR_BOUNDS.maxLat - MMR_BOUNDS.minLat);
+      const toPx = pt => ({
+        x: 16 + ((pt.lng - MMR_BOUNDS.minLng) / spanLng) * Math.max(40, width - 32),
+        y: 16 + (1 - (pt.lat - MMR_BOUNDS.minLat) / spanLat) * Math.max(40, height - 32)
+      });
+
+      ctx.beginPath();
+      MMR_POLYGON.forEach(([lat, lng], idx) => {
+        const p = toPx({ lat, lng });
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const pts = getCurrentPathPoints();
+      if (pts.length >= 2) {
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          const p = toPx(pt);
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.strokeStyle = '#14181F';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      pts.forEach((pt, idx) => {
+        const p = toPx(pt);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+        ctx.fillStyle = idx === 0 ? '#FDC700' : '#14181F';
+        ctx.fill();
+      });
+
       ctx.restore();
     }
 
@@ -4261,6 +4538,7 @@
       const container = document.getElementById('reviewer-roster-list');
       if (!container) return;
       const subScore = computeSubmissionWeightedScore(currentSession);
+      // Do not show zoning and density tags directly underneath the reviewer name
       container.innerHTML = `
         <div class="flex items-center justify-between gap-2 p-3 rounded-xl border bg-audit-accentSoft/70 border-audit-accent">
           <div class="flex items-center gap-2 min-w-0">
@@ -4925,7 +5203,7 @@
         const medFormatted = hasRecordedScore(medianVal) ? `${Number(medianVal).toFixed(1)} / 100` : '—';
         const syncMsg = cloudResult.ok
           ? 'Synced to Supabase.'
-          : `Saved locally (${cloudResult.detail || 'cloud offline'}).`;
+          : 'Saved locally.';
         const summaryMsg = `Submitted ${submissionId} for "${trimmedName}" (Road #${resolvedRoadId}, ${resolvedZoning} · ${resolvedDensity}) · Median: ${medFormatted}. ${syncMsg}`;
 
         showBanner(summaryMsg, cloudResult.ok ? 'success' : 'info', 6000);
@@ -4934,6 +5212,7 @@
         if (currentView === 'saved') renderSavedRoadsView();
         if (currentView === 'analytics') renderAnalyticsView();
 
+        waypointPlacementPaused = false;
         roadSourceMode = 'new';
         showExistingPicker = false;
         currentSession = createBlankSession({ isReadOnlyInspection: false });
@@ -5329,20 +5608,9 @@
         const matchingSeg = allSegments.find(s => Number(s.roadId) === Number(sub.roadId));
         const isInspectedHere = inlineInspectorOpen && inlineInspectorSubmissionId === sub.submissionId;
 
-        const pillsHtml = PARAMETERS.map(p => {
-          const val = sub.scores?.[p.id];
-          const hasVal = hasRecordedScore(val);
-          return `
-            <div class="rounded-xl border border-audit-line bg-gray-50/80 px-3 py-2 flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-audit-slate truncate">${escapeHtml(p.name)}</span>
-              <span class="text-xs font-mono font-extrabold text-audit-ink tabular-nums shrink-0">${hasVal ? `${Number(val)}/100` : '—'}</span>
-            </div>
-          `;
-        }).join('');
-
         return `
-          <article id="saved-entry-${escapeAttr(sub.submissionId)}" class="bg-white rounded-2xl border ${isInspectedHere ? 'border-2 border-audit-accent' : 'border-audit-line'} shadow-xs p-4 sm:p-5 space-y-4">
-            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3 border-b border-audit-line">
+          <article id="saved-entry-${escapeAttr(sub.submissionId)}" class="bg-white rounded-2xl border ${isInspectedHere ? 'border-2 border-audit-accent' : 'border-audit-line'} shadow-xs p-4 sm:p-5">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div class="space-y-1">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-audit-accent text-audit-ink">${escapeHtml(slotLabel)}</span>
@@ -5369,7 +5637,7 @@
                 <div class="flex items-center gap-2">
                   <button type="button" onclick="openSubmissionInInlineInspector('${escapeAttr(sub.submissionId)}', { scroll: true })"
                     class="px-3 py-2 rounded-xl text-xs font-bold ${isInspectedHere ? 'bg-audit-accent text-audit-ink' : 'bg-audit-ink text-white hover:bg-gray-800'} transition">
-                    ${canManage ? 'Inspect / Edit' : 'Inspect (Read-Only)'}
+                    Inspect
                   </button>
                   ${matchingSeg ? `
                     <button type="button" onclick="inspectRoadOnDashboard('${escapeAttr(matchingSeg.id)}')"
@@ -5386,8 +5654,6 @@
                 </div>
               </div>
             </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">${pillsHtml}</div>
           </article>
         `;
       }).join('');
@@ -5400,7 +5666,9 @@
       inspectorOpen = true;
       syncModeAndViewVisibility();
       setTimeout(() => {
-        if (leafletMap) leafletMap.invalidateSize();
+        if (leafletMap) {
+          try { leafletMap.invalidateSize(); } catch (_) {}
+        }
         applyFiltersAndRender();
         openInspectorForSegment(segId);
       }, 50);
@@ -5653,35 +5921,64 @@
       }, { passive: true });
     }
 
-    document.addEventListener('DOMContentLoaded', async () => {
-      sessionAnonymousReviewerName = generateSessionAnonymousName();
-      currentSession = createBlankSession();
+    let appInitialized = false;
 
-      updateSupabaseStatusDisplay('checking');
-      populateWeightsModalBreakdown();
-      syncModeAndViewVisibility();
-      syncExportDataPanelState();
-      updateSavedCountBadge();
-      initDashboardMap();
-      updateInspectorVisibility();
-      initMobilePullToReload();
+    async function bootstrapApplication() {
+      if (appInitialized) return;
+      appInitialized = true;
 
-      const localInitial = loadSavedSubmissions();
-      allSegments = rebuildSegmentsFromSubmissions(localInitial);
-      if (allSegments.length > 0 && !selectedSegmentId) {
-        selectedSegmentId = allSegments[0].id;
+      try {
+        sessionAnonymousReviewerName = generateSessionAnonymousName();
+        currentSession = createBlankSession();
+
+        updateSupabaseStatusDisplay('checking');
+        populateWeightsModalBreakdown();
+        syncModeAndViewVisibility();
+        syncExportDataPanelState();
+        updateSavedCountBadge();
+        initDashboardMap();
+        updateInspectorVisibility();
+        initMobilePullToReload();
+
+        const localInitial = loadSavedSubmissions();
+        allSegments = rebuildSegmentsFromSubmissions(localInitial);
+        if (allSegments.length > 0 && !selectedSegmentId) {
+          selectedSegmentId = allSegments[0].id;
+        }
+        applyFiltersAndRender();
+
+        if (isSupabaseReady() && supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === 'function') {
+          try {
+            supabaseClient.auth.onAuthStateChange((_event, session) => {
+              currentAuthSession = session || null;
+              renderAuthUiState();
+            });
+          } catch (_) {}
+        }
+
+        await verifyActiveAuthSession();
+        await refreshFromCloud(false);
+      } catch (bootErr) {
+        console.error('App bootstrap error:', bootErr);
+        updateSupabaseStatusDisplay('error');
+        applyFiltersAndRender();
       }
-      applyFiltersAndRender();
+    }
 
-      if (isSupabaseReady() && supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === 'function') {
-        supabaseClient.auth.onAuthStateChange((_event, session) => {
-          currentAuthSession = session || null;
-          renderAuthUiState();
-        });
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => {
+        bootstrapApplication();
+      });
+    } else {
+      bootstrapApplication();
+    }
+
+    window.addEventListener('load', () => {
+      if (!appInitialized) {
+        bootstrapApplication();
+      } else if (leafletMap) {
+        try { leafletMap.invalidateSize(); } catch (_) {}
       }
-
-      await verifyActiveAuthSession();
-      await refreshFromCloud(false);
     });
   </script>
 </body>
