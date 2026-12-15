@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Mumbai State of Walking — Road Audit Dashboard &amp; Field Evaluator</title>
 
   <!-- Leaflet CSS & JS -->
@@ -58,19 +58,65 @@
       font-weight: 700;
     }
 
+    /* Fixed 68px desktop navbar; compact flex row on narrow mobile screens (< 640px) */
     #top-bar {
       height: 68px;
       min-height: 68px;
       max-height: 68px;
     }
 
-    /* Full-viewport map workspace below 68px header */
+    @media (max-width: 639.98px) {
+      #top-bar {
+        height: auto;
+        min-height: 58px;
+        max-height: none;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        flex-wrap: wrap;
+        row-gap: 6px;
+      }
+
+      #top-bar-brand-group {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      #dashboard-header-controls,
+      #audit-header-controls {
+        width: 100%;
+        justify-content: space-between;
+        padding-top: 0;
+        padding-bottom: 0;
+      }
+    }
+
+    /* Full-viewport map workspace below header with 100dvh mobile support */
     #dashboard-workspace {
       height: calc(100vh - 68px);
+      height: calc(100dvh - 68px);
       width: 100%;
       max-width: 100vw;
       position: relative;
       overflow: hidden;
+    }
+
+    #mode-audit {
+      min-height: calc(100vh - 68px);
+      min-height: calc(100dvh - 68px);
+      max-width: 100vw;
+      overflow-x: hidden;
+    }
+
+    @media (max-width: 639.98px) {
+      #dashboard-workspace {
+        height: calc(100vh - 96px);
+        height: calc(100dvh - 96px);
+      }
+
+      #mode-audit {
+        min-height: calc(100vh - 96px);
+        min-height: calc(100dvh - 96px);
+      }
     }
 
     #road-audit-map {
@@ -101,17 +147,23 @@
 
     #road-audit-map .leaflet-popup-content {
       margin: 0;
-      min-width: 240px;
-      max-width: 300px;
+      min-width: 220px;
+      max-width: 290px;
     }
 
     /* Translucent Gaussian-blurred right inspector drawer */
     #inspector-sidebar {
-      background-color: rgba(255, 255, 255, 0.82);
+      background-color: rgba(255, 255, 255, 0.86);
       -webkit-backdrop-filter: blur(22px) saturate(150%);
       backdrop-filter: blur(22px) saturate(150%);
       color: #14181F;
       border-left-color: rgba(229, 231, 235, 0.85);
+    }
+
+    @media (min-width: 640px) {
+      #inspector-sidebar {
+        background-color: rgba(255, 255, 255, 0.82);
+      }
     }
 
     .inspector-section-heading {
@@ -127,6 +179,12 @@
       width: 100%;
       position: relative;
       cursor: crosshair;
+    }
+
+    @media (max-width: 639.98px) {
+      #audit-line-map {
+        height: 210px;
+      }
     }
 
     #audit-line-map.path-locked {
@@ -184,57 +242,63 @@
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
 
-  <!-- Fixed 68px Header -->
+  <!-- Top Header Bar -->
   <header id="top-bar" class="h-[68px] min-h-[68px] bg-audit-ink text-white border-b border-white/10 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 z-40 relative">
-    <div class="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
-      <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0 shadow-xs" aria-hidden="true">
-        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-        </svg>
-      </div>
-
+    <div id="top-bar-brand-group" class="flex items-center gap-1.5 sm:gap-3 sm:flex-1 min-w-0">
       <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-        <h1 class="font-futura-bold uppercase text-[10px] sm:text-xs md:text-[13px] tracking-wide text-white leading-[1.08] shrink-0">
+        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0 shadow-xs" aria-hidden="true">
+          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+          </svg>
+        </div>
+
+        <h1 class="font-futura-bold uppercase text-[9.5px] sm:text-xs md:text-[13px] tracking-wide text-white leading-[1.08] shrink-0">
           <span class="block">MUMBAI</span>
           <span class="block">STATE OF WALKING</span>
         </h1>
+      </div>
 
+      <div class="flex items-center gap-1 sm:gap-2.5 shrink-0">
         <!-- Top-Level Navigation: Dashboard | Submit Audit | Saved -->
-        <nav class="inline-flex items-center rounded-xl bg-white/10 p-0.5 sm:p-1 border border-white/15 shrink-0" role="navigation" aria-label="Primary Navigation">
+        <nav class="inline-flex items-center rounded-lg sm:rounded-xl bg-white/10 p-0.5 sm:p-1 border border-white/15 shrink-0" role="navigation" aria-label="Primary Navigation">
           <button id="mode-btn-dashboard" type="button" onclick="switchAppMode('dashboard')"
-            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap">
+            class="px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap">
             Dashboard
           </button>
           <button id="mode-btn-audit" type="button" onclick="switchAppMode('audit')"
-            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap">
+            class="px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap">
             Submit Audit
           </button>
           <button id="mode-btn-saved" type="button" onclick="openSavedTabFromHeader()"
-            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1">
+            class="px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1">
             <span>Saved</span>
-            <span id="header-saved-badge" class="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-white/15 text-white tabular-nums">0</span>
+            <span id="header-saved-badge" class="px-1 sm:px-1.5 py-0.2 rounded-full text-[9px] sm:text-[10px] font-extrabold bg-white/15 text-white tabular-nums">0</span>
           </button>
         </nav>
 
         <!-- Visible across all screen sizes to open Methodology & Weights modal -->
         <button type="button" onclick="toggleWeightsInfo()" aria-label="View methodology and parameter weights"
-          class="inline-flex w-6 h-6 rounded-full bg-white/15 hover:bg-audit-accent hover:text-audit-ink text-white text-xs font-extrabold items-center justify-center transition shrink-0">
+          class="inline-flex w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-white/15 hover:bg-audit-accent hover:text-audit-ink text-white text-[11px] sm:text-xs font-extrabold items-center justify-center transition shrink-0">
           i
         </button>
       </div>
     </div>
 
     <!-- Right Controls: Dashboard Filters & Inspector OR Audit Mode Sub-Tabs -->
-    <div id="dashboard-header-controls" class="flex items-center gap-1.5 sm:gap-2 shrink-0 py-1">
+    <div id="dashboard-header-controls" class="flex items-center gap-1.5 sm:gap-2 shrink-0 sm:py-1 min-w-0">
       <div class="relative hidden lg:block">
         <input id="search-road-input" type="text" placeholder="Filter road or ward..."
           oninput="applyFiltersAndRender()"
           class="w-36 focus:w-48 transition-all rounded-lg bg-white/10 border border-white/15 px-2.5 py-1.5 text-xs text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:bg-white/15" />
       </div>
 
+      <input id="mobile-search-road-input" type="text" placeholder="Search road..."
+        oninput="syncMobileSearchInput(this.value)"
+        class="sm:hidden flex-1 min-w-0 rounded-lg bg-white/10 border border-white/15 px-2 py-1 text-[11px] text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+
       <select id="timing-filter-select" aria-label="Filter by Timing Slot"
         onchange="applyFiltersAndRender()"
-        class="rounded-lg bg-white/10 border border-white/15 px-2 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-audit-accent">
+        class="rounded-lg bg-white/10 border border-white/15 px-1.5 sm:px-2 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-audit-accent shrink-0">
         <option value="all" class="bg-audit-ink text-white">Slot: All</option>
         <option value="morning" class="bg-audit-ink text-white">Morning</option>
         <option value="afternoon" class="bg-audit-ink text-white">Afternoon</option>
@@ -252,14 +316,14 @@
       </select>
 
       <button id="inspector-toggle-btn" type="button" onclick="toggleInspectorSidebar()"
-        class="px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold bg-audit-accent hover:bg-audit-accentHover text-audit-ink transition shrink-0 whitespace-nowrap">
+        class="px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold bg-audit-accent hover:bg-audit-accentHover text-audit-ink transition shrink-0 whitespace-nowrap">
         Inspector
       </button>
     </div>
 
-    <nav id="audit-header-controls" class="hidden items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/10 shrink-0" aria-label="Audit Mode Sub-Views">
+    <nav id="audit-header-controls" class="hidden items-center gap-1 sm:gap-1 bg-white/10 p-0.5 sm:p-1 rounded-lg sm:rounded-xl border border-white/10 shrink-0" aria-label="Audit Mode Sub-Views">
       <button id="tab-btn-audit" type="button" onclick="switchView('audit')"
-        class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap">
+        class="flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap">
         Audit Form
       </button>
       <button id="tab-btn-analytics" type="button" onclick="switchView('analytics')"
@@ -267,9 +331,9 @@
         Analytics
       </button>
       <button id="tab-btn-saved" type="button" onclick="switchView('saved')"
-        class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 flex items-center gap-1 whitespace-nowrap">
+        class="flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-semibold transition text-gray-200 hover:bg-white/10 flex items-center justify-center gap-1 whitespace-nowrap">
         <span>Saved</span>
-        <span id="saved-count-badge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-audit-accent text-audit-ink tabular-nums">0</span>
+        <span id="saved-count-badge" class="px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold bg-audit-accent text-audit-ink tabular-nums">0</span>
       </button>
     </nav>
   </header>
@@ -280,16 +344,16 @@
       <div id="road-audit-map" aria-label="Interactive road audit map showing scored road segments"></div>
 
       <!-- Floating Top-Left Summary, Road Segment List & Toast Banner -->
-      <div class="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-20 flex flex-col gap-2 max-w-[calc(100vw-20px)] sm:max-w-md pointer-events-none">
-        <div class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-lg flex items-center gap-2.5 sm:gap-3 text-xs">
+      <div class="absolute top-2 left-2 sm:top-3 sm:left-3 z-20 flex flex-col gap-1.5 sm:gap-2 max-w-[calc(100vw-16px)] sm:max-w-md pointer-events-none">
+        <div class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-xl sm:rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 shadow-lg flex items-center gap-2 sm:gap-3 text-xs w-fit max-w-full">
           <div>
-            <span class="text-[10px] font-bold uppercase tracking-wider text-audit-muted block">Visible Segments</span>
-            <span id="visible-segments-count" class="text-sm sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">0</span>
+            <span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-audit-muted block">Visible Segments</span>
+            <span id="visible-segments-count" class="text-xs sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">0</span>
           </div>
-          <div class="h-7 w-px bg-audit-line"></div>
+          <div class="h-6 sm:h-7 w-px bg-audit-line"></div>
           <div>
-            <span class="text-[10px] font-bold uppercase tracking-wider text-audit-muted block">City Median Score</span>
-            <span id="city-median-score" class="text-sm sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">—</span>
+            <span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-audit-muted block">City Median Score</span>
+            <span id="city-median-score" class="text-xs sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">—</span>
           </div>
           <div class="hidden sm:block h-7 w-px bg-audit-line"></div>
           <div class="hidden sm:block text-[11px] text-audit-slate leading-snug">
@@ -298,10 +362,10 @@
         </div>
 
         <!-- Road Segment Selector List -->
-        <div id="dashboard-segment-list-card" class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl p-2.5 shadow-lg max-h-44 overflow-y-auto">
-          <div class="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-gray-100">
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Road Segments</span>
-            <span id="segment-list-count-label" class="text-[10px] font-mono font-bold text-audit-ink tabular-nums">0</span>
+        <div id="dashboard-segment-list-card" class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-xl sm:rounded-2xl p-2 sm:p-2.5 shadow-lg max-h-28 sm:max-h-44 w-56 sm:w-auto overflow-y-auto">
+          <div class="flex items-center justify-between px-1 pb-1 mb-1 border-b border-gray-100">
+            <span class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Road Segments</span>
+            <span id="segment-list-count-label" class="text-[9px] sm:text-[10px] font-mono font-bold text-audit-ink tabular-nums">0</span>
           </div>
           <div id="dashboard-segment-list" class="space-y-1 text-xs">
             <div class="text-[11px] text-audit-muted px-1.5 py-1">No cloud road segments loaded yet.</div>
@@ -315,19 +379,19 @@
       </div>
 
       <!-- Bottom-Left 0-100 Walkability Rating Pill + Height-Matched Street/Satellite Pill -->
-      <div class="absolute bottom-3 left-2.5 sm:bottom-4 sm:left-3 z-20 flex items-stretch gap-2 max-w-[calc(100vw-20px)]">
-        <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2.5 shadow-lg w-72 sm:w-84 flex flex-col justify-between">
-          <div class="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-audit-ink mb-1.5">
+      <div class="absolute bottom-2.5 left-2 sm:bottom-4 sm:left-3 z-20 flex items-stretch gap-1.5 sm:gap-2 max-w-[calc(100vw-16px)]">
+        <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-xl sm:rounded-2xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-lg w-56 sm:w-84 flex flex-col justify-between min-w-0">
+          <div class="flex items-center justify-between text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-audit-ink mb-1 sm:mb-1.5">
             <span>Walkability Rating</span>
-            <span class="font-mono text-[10px] text-audit-muted">0–100</span>
+            <span class="font-mono text-[9px] sm:text-[10px] text-audit-muted">0–100</span>
           </div>
-          <div class="flex items-center gap-1.5 text-[10px] font-mono font-bold text-audit-slate tabular-nums">
+          <div class="flex items-center gap-1 sm:gap-1.5 text-[9px] sm:text-[10px] font-mono font-bold text-audit-slate tabular-nums">
             <span class="shrink-0 text-audit-ink">Bad</span>
             <div class="flex-1 min-w-0">
-              <div class="h-2.5 w-full rounded-full border border-black/10"
+              <div class="h-2 sm:h-2.5 w-full rounded-full border border-black/10"
                 style="background: linear-gradient(90deg, #4A0404 0%, #991B1B 25%, #D97706 50%, #4D7C0F 75%, #16A34A 100%);">
               </div>
-              <div class="flex justify-between mt-1">
+              <div class="flex justify-between mt-0.5 sm:mt-1">
                 <span>0</span>
                 <span>25</span>
                 <span>50</span>
@@ -337,30 +401,30 @@
             </div>
             <span class="shrink-0 text-audit-ink">Good</span>
           </div>
-          <div class="mt-1.5 pt-1 border-t border-gray-100 text-[10px] text-audit-muted flex items-center justify-between gap-2">
-            <span>Source: Walking Project Database</span>
-            <span id="dashboard-db-pill" class="font-mono font-semibold text-audit-slate truncate">Cloud · checking</span>
+          <div class="mt-1 sm:mt-1.5 pt-1 border-t border-gray-100 text-[9px] sm:text-[10px] text-audit-muted flex items-center justify-between gap-1.5">
+            <span class="truncate">Source: Walking Project Database</span>
+            <span id="dashboard-db-pill" class="font-mono font-semibold text-audit-slate shrink-0">Cloud · checking</span>
           </div>
         </div>
 
         <button id="map-basemap-pill" type="button" onclick="toggleBasemap()" aria-label="Toggle between Street and Satellite basemap"
-          class="bg-white/95 hover:bg-gray-50 backdrop-blur-md border border-audit-line rounded-2xl px-3.5 py-2.5 shadow-lg flex flex-col items-center justify-center gap-1 text-audit-ink transition shrink-0">
-          <span id="map-basemap-emoji" class="text-xl leading-none" aria-hidden="true">🌏︎</span>
-          <span id="map-basemap-label" class="text-[10px] font-bold uppercase tracking-wider text-audit-slate">Street</span>
+          class="bg-white/95 hover:bg-gray-50 backdrop-blur-md border border-audit-line rounded-xl sm:rounded-2xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-lg flex flex-col items-center justify-center gap-1 text-audit-ink transition shrink-0">
+          <span id="map-basemap-emoji" class="text-lg sm:text-xl leading-none" aria-hidden="true">🌏︎</span>
+          <span id="map-basemap-label" class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-audit-slate">Street</span>
         </button>
       </div>
 
       <!-- Collapsible Translucent Gaussian-Blurred Right Inspector Sidebar -->
       <aside id="inspector-sidebar"
-        class="absolute top-0 right-0 h-full w-full sm:w-[410px] lg:w-[440px] max-w-full border-l border-audit-line shadow-2xl z-20 flex flex-col transition-transform duration-200 translate-x-0">
-        <div id="inspector-header" class="px-4 py-3.5 border-b border-white/10 bg-audit-ink text-white flex items-center justify-between gap-3 shrink-0 transition-colors">
+        class="absolute top-0 right-0 h-full w-full sm:w-[410px] lg:w-[440px] max-w-full border-l border-audit-line shadow-2xl z-30 flex flex-col transition-transform duration-200 translate-x-0">
+        <div id="inspector-header" class="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-white/10 bg-audit-ink text-white flex items-center justify-between gap-2 sm:gap-3 shrink-0 transition-colors">
           <div class="min-w-0 flex-1">
             <div id="inspector-kicker" class="text-[10px] font-extrabold uppercase tracking-wider text-audit-accent truncate">Road Segment Inspector</div>
             <h2 id="inspector-title" class="text-sm sm:text-base font-extrabold text-white break-words leading-snug">Select a Road on Map</h2>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" onclick="fitMapToAllSegments()" title="Fit map to all visible segments"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-white/20 text-white transition whitespace-nowrap">
+              class="px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-white/20 text-white transition whitespace-nowrap">
               Fit All
             </button>
             <button type="button" onclick="toggleInspectorSidebar()" aria-label="Close inspector sidebar"
@@ -369,21 +433,21 @@
             </button>
           </div>
         </div>
-        <div id="inspector-content" class="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4"></div>
+        <div id="inspector-content" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3.5 sm:space-y-4"></div>
       </aside>
     </div>
   </section>
 
   <!-- MODE 2: AUDIT MODE (AUDIT FORM, ANALYTICS & SAVED SUBMISSIONS) -->
   <section id="mode-audit" class="hidden min-h-[calc(100vh-68px)] flex flex-col justify-between bg-audit-canvas" aria-label="Field Audit Mode">
-    <main id="main-app-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <main id="main-app-content" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
 
       <!-- Dismissible Notification Banner -->
       <div id="status-banner" class="hidden" role="status" aria-live="polite">
-        <div id="status-banner-box" class="rounded-xl px-4 py-3 border flex items-center justify-between gap-3 text-xs sm:text-sm font-medium shadow-xs">
-          <span id="status-banner-text"></span>
+        <div id="status-banner-box" class="rounded-xl px-3.5 sm:px-4 py-3 border flex items-center justify-between gap-3 text-xs sm:text-sm font-medium shadow-xs">
+          <span id="status-banner-text" class="break-words"></span>
           <button type="button" onclick="hideBanner()" aria-label="Dismiss notification"
-            class="px-2 py-0.5 rounded-lg text-xs font-bold opacity-75 hover:opacity-100">
+            class="px-2 py-0.5 rounded-lg text-xs font-bold opacity-75 hover:opacity-100 shrink-0">
             ✕
           </button>
         </div>
@@ -405,15 +469,15 @@
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <button type="button" onclick="refreshFromCloud(true)"
-            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink border border-gray-200 transition whitespace-nowrap">
+            class="w-full sm:w-auto px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink border border-gray-200 transition whitespace-nowrap">
             Test / Sync Cloud
           </button>
         </div>
       </div>
 
       <!-- SUB-VIEW 1: AUDIT FORM -->
-      <div id="view-audit" class="space-y-6">
-        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+      <div id="view-audit" class="space-y-4 sm:space-y-6">
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 sm:gap-4">
           <div class="space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-audit-accent text-audit-ink">
@@ -423,13 +487,13 @@
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
             <button type="button" onclick="switchAppMode('dashboard')"
-              class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gray-100 text-audit-ink border border-gray-200 hover:bg-gray-200 transition">
+              class="flex-1 sm:flex-initial px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gray-100 text-audit-ink border border-gray-200 hover:bg-gray-200 transition whitespace-nowrap">
               ← Back to Dashboard
             </button>
             <button type="button" onclick="resetFreshBlankSession()"
-              class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-gray-100 text-audit-slate border border-audit-line hover:bg-gray-200 transition">
+              class="flex-1 sm:flex-initial px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-gray-100 text-audit-slate border border-audit-line hover:bg-gray-200 transition whitespace-nowrap">
               Reset Blank
             </button>
           </div>
@@ -485,20 +549,20 @@
         </div>
 
         <!-- Rating Form Container -->
-        <div id="audit-rating-form-container" class="space-y-6">
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-5 space-y-5">
+        <div id="audit-rating-form-container" class="space-y-4 sm:space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+            <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4 sm:space-y-5">
               <div id="existing-road-locked-notice" class="hidden rounded-xl bg-audit-accentSoft border border-audit-accent px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-audit-ink">
                 <div>
                   <strong id="locked-road-badge-title">Existing Road Locked · Timing Slot Editable</strong>
                   <span id="locked-road-id-label" class="font-mono ml-1.5 text-[11px] text-audit-slate"></span>
                 </div>
-                <button type="button" onclick="returnToExistingRoadList()" class="underline font-bold text-audit-ink">
+                <button type="button" onclick="returnToExistingRoadList()" class="underline font-bold text-audit-ink shrink-0">
                   Change Road
                 </button>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div>
                   <label for="input-road-name" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                     Road / Street Name *
@@ -519,7 +583,7 @@
                 </div>
               </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
                 <div>
                   <label for="input-locality" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                     MMR Locality / Area
@@ -581,11 +645,11 @@
               <!-- Audited Street Route (Up to 50 Waypoints within MMR) -->
               <div class="space-y-2.5 pt-2 border-t border-audit-line">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div>
+                  <div class="min-w-0">
                     <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
                       Audited Street Route (Up to 50 Waypoints · MMR Only)
                     </span>
-                    <span id="map-click-instruction" class="text-[11px] text-audit-muted">
+                    <span id="map-click-instruction" class="text-[11px] text-audit-muted block">
                       Click inside MMR to place Start, add bend points (max 50 waypoints), and click the final Stop point.
                     </span>
                   </div>
@@ -608,11 +672,11 @@
                 <div id="audit-line-map" class="rounded-xl border border-gray-300 overflow-hidden bg-gray-100"></div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
+                  <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2 min-w-0">
                     <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">End / Waypoints (Max 50)</span>
-                    <span id="stop-coord-display" class="font-mono font-semibold text-audit-ink tabular-nums">—</span>
+                    <span id="stop-coord-display" class="font-mono font-semibold text-audit-ink tabular-nums break-all">—</span>
                   </div>
-                  <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
+                  <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2 min-w-0">
                     <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audited Route Length</span>
                     <span id="line-length-display" class="font-mono font-semibold text-audit-ink tabular-nums">—</span>
                   </div>
@@ -620,7 +684,7 @@
               </div>
             </div>
 
-            <div class="lg:col-span-5 bg-white rounded-2xl border border-audit-line shadow-xs p-5 flex flex-col justify-between space-y-4">
+            <div class="lg:col-span-5 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col justify-between space-y-4">
               <div class="space-y-4">
                 <div>
                   <label for="reviewer-name-input" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
@@ -644,7 +708,7 @@
             </div>
           </div>
 
-          <div id="live-score-summary" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+          <div id="live-score-summary" class="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4"></div>
 
           <div class="bg-audit-ink text-white rounded-2xl p-4 sm:p-5 shadow-xs space-y-2">
             <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">
@@ -655,13 +719,13 @@
             </h3>
           </div>
 
-          <div id="parameters-list" class="space-y-4"></div>
+          <div id="parameters-list" class="space-y-3.5 sm:space-y-4"></div>
 
           <!-- Inline Submit Feedback Callout -->
-          <div id="submit-feedback-card" class="hidden rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
-            <span id="submit-feedback-text"></span>
+          <div id="submit-feedback-card" class="hidden rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <span id="submit-feedback-text" class="break-words"></span>
             <button type="button" onclick="switchAppMode('dashboard')"
-              class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition shrink-0">
+              class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition shrink-0 self-start sm:self-auto">
               View on Map →
             </button>
           </div>
@@ -673,7 +737,7 @@
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
               <button id="submit-audit-btn" type="button" onclick="submitCurrentRoadAudit()"
-                class="px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2">
+                class="w-full sm:w-auto justify-center px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2">
                 <span id="submit-btn-spinner" class="hidden w-4 h-4 border-2 border-audit-ink/30 border-t-audit-ink rounded-full animate-spin"></span>
                 <span id="submit-btn-label">Submit Audit</span>
               </button>
@@ -688,7 +752,7 @@
       </div>
 
       <!-- SUB-VIEW 3: SAVED SUBMISSIONS & EXPORT -->
-      <div id="view-saved" class="hidden space-y-6">
+      <div id="view-saved" class="hidden space-y-4 sm:space-y-6">
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <h2 class="text-base sm:text-lg font-bold text-audit-ink">Saved Submissions &amp; Export</h2>
@@ -740,7 +804,7 @@
           <div class="flex items-center gap-2">
             <label for="saved-sort-select" class="text-xs font-bold uppercase tracking-wider text-audit-muted">Sort</label>
             <select id="saved-sort-select" onchange="renderSavedRoadsView()"
-              class="rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              class="flex-1 sm:flex-initial rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
               <option value="newest">Newest First</option>
               <option value="oldest">Oldest First</option>
               <option value="score-high">Highest Walkability Rating</option>
@@ -778,10 +842,10 @@
   </section>
 
   <!-- Centered Weights & Calculation Modal -->
-  <div id="weights-info-panel" class="hidden fixed inset-0 z-50 bg-audit-canvas/75 backdrop-blur-lg flex items-center justify-center p-4 sm:p-6 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="weights-modal-title">
-    <div class="w-full max-w-2xl bg-white/95 backdrop-blur-xl rounded-2xl border-2 border-audit-accent shadow-2xl p-5 sm:p-7 space-y-4 max-h-[90vh] overflow-y-auto">
-      <div class="flex items-start justify-between gap-4 border-b border-audit-line pb-3.5">
-        <div>
+  <div id="weights-info-panel" class="hidden fixed inset-0 z-50 bg-audit-canvas/75 backdrop-blur-lg flex items-center justify-center p-3 sm:p-6 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="weights-modal-title">
+    <div class="w-full max-w-2xl bg-white/95 backdrop-blur-xl rounded-2xl border-2 border-audit-accent shadow-2xl p-4 sm:p-7 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 sm:gap-4 border-b border-audit-line pb-3.5">
+        <div class="min-w-0">
           <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">
             Walking Project · State of Walking Database
           </div>
@@ -1999,6 +2063,12 @@
     let appMode = 'dashboard';
     let currentView = 'audit';
 
+    function syncMobileSearchInput(val) {
+      const desktopSearch = document.getElementById('search-road-input');
+      if (desktopSearch) desktopSearch.value = val;
+      applyFiltersAndRender();
+    }
+
     function syncModeAndViewVisibility() {
       const dashSection = document.getElementById('mode-dashboard');
       const auditSection = document.getElementById('mode-audit');
@@ -2022,22 +2092,23 @@
       }
 
       document.body.classList.toggle('overflow-hidden', isDashboard);
+      document.body.classList.toggle('overflow-x-hidden', !isDashboard);
       document.body.classList.toggle('min-h-screen', !isDashboard);
 
       if (dashBtn) {
         dashBtn.className = isDashboard
-          ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
-          : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
+          ? 'px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
+          : 'px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
       }
       if (auditBtn) {
         auditBtn.className = (!isDashboard && currentView !== 'saved')
-          ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
-          : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
+          ? 'px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
+          : 'px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
       }
       if (savedHeaderBtn) {
         savedHeaderBtn.className = (!isDashboard && currentView === 'saved')
-          ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap inline-flex items-center gap-1'
-          : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1';
+          ? 'px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap inline-flex items-center gap-1'
+          : 'px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1';
       }
 
       const validViews = ['audit', 'analytics', 'saved'];
@@ -2055,10 +2126,12 @@
       validViews.forEach(v => {
         if (viewMap[v]) viewMap[v].classList.toggle('hidden', v !== currentView);
         if (btnMap[v]) {
-          const extraClasses = v === 'saved' ? ' flex items-center gap-1' : (v === 'analytics' ? ' hidden sm:inline-flex' : '');
+          const extraClasses = v === 'saved'
+            ? ' flex-1 sm:flex-initial flex items-center justify-center gap-1'
+            : (v === 'analytics' ? ' hidden sm:inline-flex' : ' flex-1 sm:flex-initial');
           btnMap[v].className = v === currentView
-            ? `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap${extraClasses}`
-            : `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap${extraClasses}`;
+            ? `px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap${extraClasses}`
+            : `px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap${extraClasses}`;
         }
       });
     }
@@ -2500,9 +2573,9 @@
         const hasVal = sMed !== null && sMed !== undefined;
         const sColor = hasVal ? scoreToColorHex(sMed) : '#94A3B8';
         return `
-          <div class="rounded-xl border border-audit-line/80 bg-white/70 p-2.5">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${slot.label}</div>
-            <div class="text-sm font-mono font-extrabold tabular-nums mt-0.5" style="color:${sColor}">
+          <div class="rounded-xl border border-audit-line/80 bg-white/70 p-2 sm:p-2.5">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted truncate">${slot.label}</div>
+            <div class="text-xs sm:text-sm font-mono font-extrabold tabular-nums mt-0.5" style="color:${sColor}">
               ${hasVal ? sMed.toFixed(1) : '—'}
             </div>
           </div>
@@ -2538,7 +2611,7 @@
                 ${escapeHtml(p.name)}
                 <span class="ml-1 text-[10px] font-mono font-semibold text-audit-muted">(${p.weight}%)</span>
               </div>
-              <div class="text-xs font-mono font-extrabold tabular-nums" style="color:${pColor}">
+              <div class="text-xs font-mono font-extrabold tabular-nums shrink-0" style="color:${pColor}">
                 ${hasVal ? `${pMed.toFixed(1)} / 100` : '—'}
               </div>
             </div>
@@ -2560,11 +2633,11 @@
         const rColor = scoreToColorHex(rScore);
         return `
           <div class="flex items-center justify-between gap-2 rounded-xl border border-audit-line/80 bg-white/70 px-3 py-2 text-xs">
-            <div>
-              <div class="font-bold text-audit-ink">${escapeHtml(sub.reviewerName)}</div>
+            <div class="min-w-0">
+              <div class="font-bold text-audit-ink truncate">${escapeHtml(sub.reviewerName)}</div>
               <div class="text-[10px] uppercase font-semibold text-audit-muted">${escapeHtml(sub.slotId)}</div>
             </div>
-            <div class="font-mono font-extrabold text-sm tabular-nums" style="color:${rColor}">
+            <div class="font-mono font-extrabold text-sm tabular-nums shrink-0" style="color:${rColor}">
               ${rScore !== null ? `${rScore.toFixed(1)}` : '—'}
             </div>
           </div>
@@ -2581,7 +2654,7 @@
             <span class="text-xs font-semibold text-audit-slate">
               ${slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} Median Score` : 'Current Road Median Score'}
             </span>
-            <span class="text-2xl font-mono font-extrabold tabular-nums" style="color:${barColor}">
+            <span class="text-xl sm:text-2xl font-mono font-extrabold tabular-nums" style="color:${barColor}">
               ${activeScore !== null ? `${activeScore.toFixed(1)} <span class="text-xs text-audit-muted font-sans">/ 100</span>` : 'Unscored'}
             </span>
           </div>
@@ -2619,7 +2692,7 @@
 
         <div class="space-y-2">
           <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Timing Slot Median Scores</h4>
-          <div class="grid grid-cols-4 gap-2">${slotGridHtml}</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${slotGridHtml}</div>
         </div>
 
         <div class="space-y-2">
@@ -2729,7 +2802,7 @@
       const textEl = document.getElementById('submit-feedback-text');
       if (!card || !textEl) return;
       textEl.textContent = message;
-      card.className = 'rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 submit-flash ';
+      card.className = 'rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 submit-flash ';
       if (tone === 'success') {
         card.className += 'bg-emerald-50 text-emerald-950 border-emerald-300';
       } else if (tone === 'warn') {
