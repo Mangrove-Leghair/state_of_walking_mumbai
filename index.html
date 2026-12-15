@@ -95,6 +95,18 @@
       font-family: var(--audit-font) !important;
     }
 
+    html {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: clip;
+    }
+
+    body {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: clip;
+    }
+
     html, body, input, select, textarea, button, table, th, td, label, h1, h2, h3, h4, h5, h6, p, span, div, a {
       margin: 0;
       padding: 0;
@@ -113,43 +125,83 @@
 
     #top-bar {
       min-height: 68px;
+      width: 100%;
+      max-width: 100%;
       z-index: 950;
     }
 
-    #dashboard-workspace {
-      height: calc(100dvh - 68px);
+    #mode-dashboard {
       width: 100%;
-      max-width: 100vw;
+      max-width: 100%;
+      overflow-x: clip;
+    }
+
+    #dashboard-workspace {
+      height: calc(100dvh - var(--topbar-h, 68px));
+      min-height: 460px;
+      width: 100%;
+      max-width: 100%;
       position: relative;
       overflow: hidden;
       z-index: 1;
     }
 
+
+
+    /* Header / navigation responsive rules live in the "Responsive navbar" block below */
+
     @media (max-width: 639px) {
       body.dashboard-mobile-stacked {
         overflow-y: auto !important;
-        overflow-x: hidden;
+        overflow-x: clip !important;
       }
       body.dashboard-mobile-stacked #dashboard-workspace {
         height: auto;
         min-height: calc(100dvh - 68px);
         overflow: visible;
+        display: flex;
+        flex-direction: column;
       }
       body.dashboard-mobile-stacked #road-audit-map {
-        height: 46dvh;
-        min-height: 290px;
+        height: 44dvh;
+        min-height: 240px;
+        max-height: 360px;
+        width: 100%;
+        flex: none;
+      }
+      body.dashboard-mobile-stacked #dashboard-workspace > .pointer-events-none.absolute.top-2\.5 {
+        position: static;
+        max-width: 100%;
+        width: 100%;
+        padding: 10px 10px 0 10px;
+        z-index: 40;
+      }
+      body.dashboard-mobile-stacked #dashboard-workspace > .absolute.bottom-3 {
+        position: static;
+        max-width: 100%;
+        width: 100%;
+        padding: 10px;
+        z-index: 40;
+      }
+      body.dashboard-mobile-stacked #dashboard-workspace > .absolute.bottom-3 > div:first-child {
+        width: 100%;
+        flex: 1 1 auto;
+        min-width: 0;
       }
       body.dashboard-mobile-stacked #inspector-sidebar {
         position: relative;
         top: auto;
         right: auto;
         height: auto;
-        min-height: 340px;
+        max-height: 56dvh;
+        min-height: 220px;
         width: 100%;
+        max-width: 100%;
         border-left: none;
         border-top: 1px solid rgba(229, 231, 235, 0.9);
         box-shadow: none;
         transform: none !important;
+        flex: none;
       }
       body.dashboard-mobile-stacked #inspector-sidebar.mobile-inspector-collapsed {
         display: none;
@@ -219,6 +271,7 @@
       backdrop-filter: blur(22px) saturate(150%);
       color: #14181F;
       border-left-color: rgba(229, 231, 235, 0.85);
+      max-width: 100%;
       z-index: 120;
     }
 
@@ -307,6 +360,204 @@
     ::-webkit-scrollbar-thumb:hover {
       background: #94A3B8;
     }
+
+
+    /* ===================== Responsive navbar ===================== */
+    /* Desktop (>=1024): one row   [brand] [3 toggles] [i] ........ [search] [menu] [inspector]
+       Tablet (640-1023): two rows [brand] ............ [i]
+                                   [3 toggles] ..... [menu][inspector] / [sub toggles]
+       Phone (<640): three rows    [ icon + title (centered) ] [i]
+                                   [3 toggles]
+                                   [menu] ........ [inspector]  /  [Submissions][Analysis] */
+    #top-bar {
+      box-sizing: border-box;
+      width: 100%;
+      max-width: 100vw;
+      min-height: 68px;
+      display: grid;
+      align-items: center;
+      column-gap: 12px;
+      row-gap: 0;
+      padding: 8px 24px;
+      grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+      grid-template-areas: "brand nav info . ctrl";
+    }
+
+    #top-bar-brand { grid-area: brand; min-width: 0; }
+    #primary-nav { grid-area: nav; min-width: 0; max-width: 100%; }
+    #header-info-btn { grid-area: info; }
+    #dashboard-header-controls,
+    #audit-header-controls {
+      grid-area: ctrl;
+      justify-self: end;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+
+    #dashboard-header-controls.hidden,
+    #audit-header-controls.hidden,
+    #filter-menu-panel.hidden { display: none !important; }
+
+    /* Hamburger menu (Slot + Scores filters) */
+    #filter-menu-wrap { position: relative; }
+    #filter-menu-panel {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 264px;
+      max-width: calc(100vw - 20px);
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+      z-index: 1000;
+    }
+
+    #filter-menu-btn,
+    #inspector-toggle-btn {
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      flex: 0 0 auto;
+    }
+
+    /* Tablet */
+    @media (max-width: 1023px) {
+      #top-bar {
+        padding: 10px 16px;
+        row-gap: 8px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+          "brand info"
+          "nav   ctrl";
+      }
+      #primary-nav { justify-self: start; }
+      #filter-menu-btn,
+      #inspector-toggle-btn { width: 40px; height: 40px; }
+    }
+
+    /* Phone */
+    @media (max-width: 639px) {
+      #top-bar {
+        padding: 9px 10px;
+        column-gap: 8px;
+        row-gap: 0;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        grid-template-areas:
+          ".    brand info"
+          "nav  nav   nav"
+          "ctrl ctrl  ctrl";
+      }
+
+      #top-bar-brand { justify-self: center; }
+      #header-info-btn { justify-self: end; }
+
+      #primary-nav {
+        justify-self: stretch;
+        width: 100%;
+        margin-top: 8px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 3px;
+      }
+
+      #primary-nav button {
+        width: 100%;
+        min-width: 0;
+        min-height: 34px;
+        padding: 5px 3px;
+        justify-content: center;
+        text-align: center;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.15;
+        font-size: clamp(9px, 2.8vw, 11px);
+      }
+
+      #dashboard-header-controls,
+      #audit-header-controls {
+        justify-self: stretch;
+        width: 100%;
+        margin-top: 8px;
+      }
+
+      /* menu on the left, inspector icon on the right */
+      #dashboard-header-controls { justify-content: space-between; }
+      #filter-menu-panel { left: 0; right: auto; }
+
+      #audit-header-controls button {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 36px;
+        justify-content: center;
+        white-space: normal;
+      }
+    }
+
+    @media (max-width: 639px) {
+      /* On phones, the inspector is a slide-in drawer over the map,
+         opened from the hamburger control rather than stacked below it. */
+      body.dashboard-mobile-stacked #dashboard-workspace {
+        display: block;
+        position: relative;
+        height: auto;
+        min-height: calc(100dvh - var(--topbar-h, 150px));
+        overflow: hidden;
+      }
+
+      body.dashboard-mobile-stacked #road-audit-map {
+        display: block;
+        width: 100%;
+        height: 58dvh;
+        min-height: 280px;
+        max-height: 520px;
+      }
+
+      body.dashboard-mobile-stacked #inspector-sidebar {
+        display: flex !important;
+        position: absolute;
+        inset: 0 0 0 auto;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(92vw, 410px);
+        max-width: 100%;
+        height: 100%;
+        max-height: 100%;
+        min-height: 0;
+        border-top: 0;
+        border-left: 1px solid rgba(229, 231, 235, 0.9);
+        box-shadow: -12px 0 32px rgba(0, 0, 0, 0.22);
+        transform: translateX(0) !important;
+        transition: transform 220ms ease, visibility 220ms ease;
+        z-index: 180;
+      }
+
+      body.dashboard-mobile-stacked #inspector-sidebar.mobile-inspector-collapsed {
+        display: flex !important;
+        transform: translateX(105%) !important;
+        visibility: hidden;
+        pointer-events: none;
+      }
+
+      body.dashboard-mobile-stacked #inspector-header {
+        padding: 12px;
+      }
+
+      body.dashboard-mobile-stacked #inspector-content {
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #inspector-sidebar {
+        transition: none !important;
+      }
+    }
+
   </style>
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
@@ -318,78 +569,99 @@
   </div>
 
   <!-- Top Header Bar -->
-  <header id="top-bar" class="min-h-[68px] bg-audit-ink text-white border-b border-white/10 px-2.5 sm:px-6 py-1.5 sm:py-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-3 relative">
-    <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+  <header id="top-bar" class="min-h-[68px] bg-audit-ink text-white border-b border-white/10 relative">
+    <!-- Brand: icon + title -->
+    <div id="top-bar-brand" class="flex items-center gap-2 sm:gap-3 min-w-0">
       <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0 shadow-xs" aria-hidden="true">
         <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
         </svg>
       </div>
-
-      <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-        <div class="min-w-0 shrink-0">
-          <h1 class="font-futura-bold uppercase text-lg sm:text-xl md:text-2xl tracking-wide text-white leading-[0.98]">
-            Mumbai
-          </h1>
-          <p class="font-futura-bold uppercase text-[10px] sm:text-xs md:text-[13px] tracking-wider text-audit-accent leading-tight mt-0.5">
-            State of Walking
-          </p>
-        </div>
-
-        <!-- Top-Level Navigation: Overview / Map | Submit Audit | Submissions -->
-        <nav class="inline-flex items-center rounded-xl bg-white/10 p-0.5 sm:p-1 border border-white/15 shrink-0" role="navigation" aria-label="Primary Navigation">
-          <button id="mode-btn-dashboard" type="button" onclick="switchAppMode('dashboard')"
-            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap">
-            Overview / Map
-          </button>
-          <button id="mode-btn-audit" type="button" onclick="switchAppMode('audit')"
-            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap">
-            Submit Audit
-          </button>
-          <button id="mode-btn-saved" type="button" onclick="openSavedTabFromHeader()"
-            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1">
-            <span>Submissions</span>
-            <span id="header-saved-badge" class="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-white/15 text-white tabular-nums">0</span>
-          </button>
-        </nav>
-
-        <button type="button" onclick="toggleWeightsInfo()" title="View methodology and parameter weights" aria-label="View methodology and parameter weights"
-          class="inline-flex w-6 h-6 rounded-full bg-white/15 hover:bg-audit-accent hover:text-audit-ink text-white text-xs font-extrabold items-center justify-center transition shrink-0">
-          i
-        </button>
+      <div class="min-w-0 shrink-0">
+        <h1 class="font-futura-bold uppercase text-lg sm:text-xl md:text-2xl tracking-wide text-white leading-[0.98]">
+          Mumbai
+        </h1>
+        <p class="font-futura-bold uppercase text-[10px] sm:text-xs md:text-[13px] tracking-wider text-audit-accent leading-tight mt-0.5">
+          State of Walking
+        </p>
       </div>
     </div>
 
-    <!-- Right Controls: Dashboard Filters & Inspector -->
-    <div id="dashboard-header-controls" class="flex items-center gap-1.5 sm:gap-2 shrink-0 py-0.5 sm:py-1">
+    <!-- Top-Level Navigation: Overview / Map | Submit Audit | Submissions -->
+    <nav id="primary-nav" class="inline-flex items-center rounded-xl bg-white/10 p-0.5 sm:p-1 border border-white/15 shrink-0" role="navigation" aria-label="Primary Navigation">
+      <button id="mode-btn-dashboard" type="button" onclick="switchAppMode('dashboard')"
+        class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap">
+        Overview / Map
+      </button>
+      <button id="mode-btn-audit" type="button" onclick="switchAppMode('audit')"
+        class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap">
+        Submit Audit
+      </button>
+      <button id="mode-btn-saved" type="button" onclick="openSavedTabFromHeader()"
+        class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1">
+        <span>Submissions</span>
+        <span id="header-saved-badge" class="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-white/15 text-white tabular-nums">0</span>
+      </button>
+    </nav>
+
+    <button id="header-info-btn" type="button" onclick="toggleWeightsInfo()" title="View methodology and parameter weights" aria-label="View methodology and parameter weights"
+      class="inline-flex w-6 h-6 rounded-full bg-white/15 hover:bg-audit-accent hover:text-audit-ink text-white text-xs font-extrabold items-center justify-center transition shrink-0">
+      i
+    </button>
+
+    <!-- Right Controls: Search (large screens) | Hamburger (Slot + Scores) | Inspector icon -->
+    <div id="dashboard-header-controls" class="flex items-center gap-1.5 sm:gap-2 shrink-0">
       <div class="relative hidden lg:block">
         <input id="search-road-input" type="text" placeholder="Filter road, ward, zoning..."
           oninput="applyFiltersAndRender()"
           class="w-44 focus:w-56 transition-all rounded-lg bg-white/10 border border-white/15 px-2.5 py-1.5 text-xs text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:bg-white/15" />
       </div>
 
-      <select id="timing-filter-select" aria-label="Filter by Timing Slot"
-        onchange="applyFiltersAndRender()"
-        class="rounded-lg bg-white/10 border border-white/15 px-2 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-audit-accent">
-        <option value="all" class="bg-audit-ink text-white">Slot: All</option>
-        <option value="morning" class="bg-audit-ink text-white">Morning</option>
-        <option value="afternoon" class="bg-audit-ink text-white">Afternoon</option>
-        <option value="evening" class="bg-audit-ink text-white">Evening</option>
-        <option value="night" class="bg-audit-ink text-white">Night</option>
-      </select>
+      <!-- Hamburger menu holding the Timing Slot and Score Range filters -->
+      <div id="filter-menu-wrap">
+        <button id="filter-menu-btn" type="button" onclick="toggleFilterMenu()"
+          aria-label="Open filters menu" title="Filters" aria-haspopup="true" aria-expanded="false" aria-controls="filter-menu-panel"
+          class="rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition inline-flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-audit-accent">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+        </button>
 
-      <select id="score-filter-select" aria-label="Filter by Score Range"
-        onchange="applyFiltersAndRender()"
-        class="hidden sm:inline-block rounded-lg bg-white/10 border border-white/15 px-2 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-audit-accent">
-        <option value="all" class="bg-audit-ink text-white">Scores: All</option>
-        <option value="good" class="bg-audit-ink text-white">Good (70–100)</option>
-        <option value="moderate" class="bg-audit-ink text-white">Moderate (40–69.9)</option>
-        <option value="poor" class="bg-audit-ink text-white">Poor (&lt; 40)</option>
-      </select>
+        <div id="filter-menu-panel" class="hidden bg-audit-ink text-white space-y-3">
+          <div>
+            <label for="timing-filter-select" class="block text-[10px] font-extrabold uppercase tracking-wider text-audit-accent mb-1">Timing Slot</label>
+            <select id="timing-filter-select" aria-label="Filter by Timing Slot"
+              onchange="applyFiltersAndRender()"
+              class="w-full rounded-lg bg-white/10 border border-white/15 px-2.5 py-2 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              <option value="all" class="bg-audit-ink text-white">Slot: All</option>
+              <option value="morning" class="bg-audit-ink text-white">Morning</option>
+              <option value="afternoon" class="bg-audit-ink text-white">Afternoon</option>
+              <option value="evening" class="bg-audit-ink text-white">Evening</option>
+              <option value="night" class="bg-audit-ink text-white">Night</option>
+            </select>
+          </div>
+          <div>
+            <label for="score-filter-select" class="block text-[10px] font-extrabold uppercase tracking-wider text-audit-accent mb-1">Score Range</label>
+            <select id="score-filter-select" aria-label="Filter by Score Range"
+              onchange="applyFiltersAndRender()"
+              class="w-full rounded-lg bg-white/10 border border-white/15 px-2.5 py-2 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              <option value="all" class="bg-audit-ink text-white">Scores: All</option>
+              <option value="good" class="bg-audit-ink text-white">Good (70–100)</option>
+              <option value="moderate" class="bg-audit-ink text-white">Moderate (40–69.9)</option>
+              <option value="poor" class="bg-audit-ink text-white">Poor (&lt; 40)</option>
+            </select>
+          </div>
+        </div>
+      </div>
 
+      <!-- Inspector toggle: icon only (sidebar panel icon) -->
       <button id="inspector-toggle-btn" type="button" onclick="toggleInspectorSidebar()"
-        class="px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold bg-audit-accent hover:bg-audit-accentHover text-audit-ink transition shrink-0 whitespace-nowrap">
-        Inspector
+        aria-label="Open road inspector menu" title="Road inspector" aria-controls="inspector-sidebar" aria-expanded="true"
+        class="rounded-lg bg-audit-accent hover:bg-audit-accentHover text-audit-ink transition inline-flex items-center justify-center">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+          <path d="M15 4v16"></path>
+        </svg>
       </button>
     </div>
 
@@ -2877,7 +3149,7 @@
     let allSegments = [];
     let filteredSegments = [];
     let selectedSegmentId = null;
-    let inspectorOpen = true;
+    let inspectorOpen = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) >= 640;
 
     const TILE_CONFIGS = {
       street: {
@@ -3296,6 +3568,35 @@
       }
     }
 
+    // Hamburger menu (Slot + Scores filters) in the navbar
+    function toggleFilterMenu(forceOpen) {
+      const panel = byId('filter-menu-panel');
+      const btn = byId('filter-menu-btn');
+      if (!panel || !btn) return;
+      const open = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
+      panel.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.setAttribute('aria-label', open ? 'Close filters menu' : 'Open filters menu');
+    }
+
+    document.addEventListener('click', (e) => {
+      const wrap = byId('filter-menu-wrap');
+      if (wrap && !wrap.contains(e.target)) toggleFilterMenu(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') toggleFilterMenu(false);
+    });
+
+    // Keep the map height in sync with the (responsive) navbar height
+    (function syncTopbarHeight() {
+      const bar = byId('top-bar');
+      if (!bar) return;
+      const apply = () => document.documentElement.style.setProperty('--topbar-h', bar.offsetHeight + 'px');
+      apply();
+      window.addEventListener('resize', apply);
+      if (typeof ResizeObserver !== 'undefined') new ResizeObserver(apply).observe(bar);
+    })();
+
     function toggleInspectorSidebar() {
       inspectorOpen = !inspectorOpen;
       updateInspectorVisibility();
@@ -3304,6 +3605,11 @@
     function updateInspectorVisibility() {
       const sidebar = byId('inspector-sidebar');
       if (!sidebar) return;
+      const toggleButton = byId('inspector-toggle-btn');
+      if (toggleButton) {
+        toggleButton.setAttribute('aria-expanded', inspectorOpen ? 'true' : 'false');
+        toggleButton.setAttribute('aria-label', inspectorOpen ? 'Close road inspector menu' : 'Open road inspector menu');
+      }
       const isMobile = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) < 640;
       if (isMobile) {
         sidebar.classList.remove('translate-x-0', 'translate-x-full');
