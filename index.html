@@ -4277,7 +4277,50 @@
       return dataUrl ? { dataUrl, width, height, tilesDrawn } : null;
     }
 
-    // ---- PDF (Material Design: tonal surface, elevated cards, chips, progress indicators) ----
+    // ---- site logo (yellow tile + map icon, same path as the page header) rendered for the PDF ----
+    function renderReportLogoPng() {
+      try {
+        const size = 240;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const x = c.getContext('2d');
+        x.fillStyle = '#FFFFFF';
+        x.fillRect(0, 0, size, size);
+        const r = 58;
+        x.fillStyle = '#FDC700';
+        x.beginPath();
+        x.moveTo(r, 0);
+        x.arcTo(size, 0, size, size, r);
+        x.arcTo(size, size, 0, size, r);
+        x.arcTo(0, size, 0, 0, r);
+        x.arcTo(0, 0, size, 0, r);
+        x.closePath();
+        x.fill();
+        const k = (size * 0.5) / 24;
+        x.save();
+        x.translate((size - 24 * k) / 2, (size - 24 * k) / 2);
+        x.scale(k, k);
+        x.strokeStyle = '#14181F';
+        x.lineWidth = 2.2;
+        x.lineCap = 'round';
+        x.lineJoin = 'round';
+        if (typeof Path2D === 'function') {
+          x.stroke(new Path2D('M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7'));
+        } else {
+          x.beginPath();
+          x.moveTo(3, 5.6); x.lineTo(9, 7); x.lineTo(15, 4); x.lineTo(21, 7.6); x.lineTo(21, 18.4); x.lineTo(15, 17); x.lineTo(9, 20); x.lineTo(3, 16.4); x.closePath();
+          x.moveTo(9, 7); x.lineTo(9, 20); x.moveTo(15, 4); x.lineTo(15, 17);
+          x.stroke();
+        }
+        x.restore();
+        return c.toDataURL('image/png');
+      } catch (_) {
+        return null;
+      }
+    }
+
+    // ---- PDF: white, print-safe layout (no full-bleed fills; content stays inside printer margins) ----
     async function buildReportCardPdf(submissionId) {
       const JsPdf = await loadJsPdf();
       const idStr = String(submissionId || '').trim();
@@ -4298,7 +4341,8 @@
       const reviewer = getEffectiveReviewerName(sub.reviewerName);
       const medianVal = seg && hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
 
-      const mapImg = await renderReportMapImage(pts, scoreToColorHex(score));
+      const mapImg = await renderReportMapImage(pts, scoreToColorHex(score), 1000, 340);
+      const logoPng = renderReportLogoPng();
 
       const doc = new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
       try {
@@ -4308,69 +4352,62 @@
           author: 'Walking Project',
           creator: 'Mumbai State of Walking'
         });
+        doc.setLineHeightFactor(1.32);
       } catch (_) {}
 
       const PW = doc.internal.pageSize.getWidth();
       const PH = doc.internal.pageSize.getHeight();
-      const M = 14;
+      const M = 16;                 // side margins (inside every printer's printable area)
+      const TOP = 16;
+      const BOTTOM = PH - 22;       // keep content well clear of the bottom edge
       const CW = PW - 2 * M;
       const PAD = 5;
-      const GAP = 3.5;
+      const GAP = 4;
 
-      // Material-style colour roles (brand: ink + yellow)
       const C = {
-        bg: [243, 244, 247], surface: [255, 255, 255], surfaceVar: [238, 240, 244],
-        outline: [208, 213, 221], ink: [20, 24, 31], onVar: [75, 85, 99], muted: [107, 114, 128],
-        accent: [253, 199, 0], accentSoft: [255, 248, 214], white: [255, 255, 255], track: [226, 229, 235]
+        ink: [20, 24, 31], text2: [55, 65, 81], muted: [75, 85, 99], line: [214, 219, 226],
+        track: [229, 231, 235], soft: [247, 248, 250], accent: [253, 199, 0], accentSoft: [255, 248, 214],
+        amber: [150, 108, 0], white: [255, 255, 255]
       };
 
-      let y = 0;
-      const gs = op => { try { doc.setGState(new doc.GState({ opacity: op })); } catch (_) {} };
+      let y = TOP;
       const font = (size, style, rgb) => {
         doc.setFont('helvetica', style || 'normal');
         doc.setFontSize(size);
         doc.setTextColor(rgb[0], rgb[1], rgb[2]);
       };
-      const lh = size => size * 0.3528 * 1.3;
+      const T = (txt, x, yy, size, style, rgb, opts) => { font(size, style, rgb); doc.text(txt, x, yy, opts); };
+      const lh = size => size * 0.3528 * 1.32;
+      const bl = size => size * 0.3528 * 0.9;     // baseline offset from the top of a text line
       const wrap = (text, width, size, style) => {
         doc.setFont('helvetica', style || 'normal');
         doc.setFontSize(size);
         return doc.splitTextToSize(pdfSafeText(text), width);
       };
-      const fillBg = () => { doc.setFillColor(...C.bg); doc.rect(0, 0, PW, PH, 'F'); };
-      const newPage = () => { doc.addPage(); fillBg(); y = 14; };
-      const ensure = h => { if (y + h > PH - 16) newPage(); };
+      const newPage = () => { doc.addPage(); y = TOP; };
+      const ensure = h => { if (y + h > BOTTOM) newPage(); };
 
-      // elevation: soft layered shadow under a surface
-      const shadow = (x, yy, w, h, r) => {
-        [[1.1, 0.045], [0.65, 0.055], [0.3, 0.07]].forEach(([spread, op]) => {
-          gs(op);
-          doc.setFillColor(15, 23, 42);
-          doc.roundedRect(x - spread, yy + 0.4 + spread * 0.7, w + spread * 2, h + spread * 1.2, r + spread, r + spread, 'F');
-        });
-        gs(1);
+      const card = (x, yy, w, h, r = 3.5) => {
+        doc.setFillColor(...C.white);
+        doc.setDrawColor(...C.line);
+        doc.setLineWidth(0.3);
+        doc.roundedRect(x, yy, w, h, r, r, 'FD');
+        doc.setLineWidth(0.2);
       };
-      const card = (x, yy, w, h, opts = {}) => {
-        const r = opts.r ?? 4;
-        if (opts.elev !== false) shadow(x, yy, w, h, r);
-        doc.setFillColor(...(opts.fill || C.surface));
-        doc.roundedRect(x, yy, w, h, r, r, 'F');
-      };
-      const chipWidth = (txt, size = 8) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(size); return doc.getTextWidth(pdfSafeText(txt)) + 6.5; };
+      const chipWidth = (txt, size = 9) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(size); return doc.getTextWidth(pdfSafeText(txt)) + 7; };
       const chip = (txt, x, yy, o = {}) => {
         const t = pdfSafeText(txt);
-        const size = o.size || 8;
+        const size = o.size || 9;
         const w = chipWidth(t, size);
-        const h = 6;
+        const h = 6.8;
         if (o.fill) doc.setFillColor(...o.fill);
-        if (o.stroke) { doc.setDrawColor(...o.stroke); doc.setLineWidth(0.25); }
-        doc.roundedRect(x, yy, w, h, 3, 3, o.fill && o.stroke ? 'FD' : (o.fill ? 'F' : 'S'));
+        if (o.stroke) { doc.setDrawColor(...o.stroke); doc.setLineWidth(0.3); }
+        doc.roundedRect(x, yy, w, h, 3.4, 3.4, o.fill && o.stroke ? 'FD' : (o.fill ? 'F' : 'S'));
         doc.setLineWidth(0.2);
-        font(size, 'bold', o.color || C.ink);
-        doc.text(t, x + 3.25, yy + 4.1);
+        T(t, x + 3.5, yy + 4.7, size, 'bold', o.color || C.ink);
         return w;
       };
-      const progress = (x, yy, w, pct, rgb, h = 1.8) => {
+      const progress = (x, yy, w, pct, rgb, h = 2) => {
         doc.setFillColor(...C.track);
         doc.roundedRect(x, yy, w, h, h / 2, h / 2, 'F');
         if (pct > 0) {
@@ -4397,144 +4434,113 @@
         doc.setLineWidth(0.2);
         doc.setLineCap('butt');
       };
-      const midBase = size => size * 0.3528 * 0.36;
 
-      // ---------------- top app bar ----------------
-      fillBg();
-      [[0.9, 0.10], [1.8, 0.06], [2.8, 0.03]].forEach(([d, op]) => { gs(op); doc.setFillColor(15, 23, 42); doc.rect(0, 32, PW, d, 'F'); });
-      gs(1);
-      doc.setFillColor(...C.ink);
-      doc.rect(0, 0, PW, 32, 'F');
-      doc.setFillColor(...C.accent);
-      doc.roundedRect(M, 9.5, 13, 13, 3.4, 3.4, 'F');
-      doc.setDrawColor(...C.ink);
-      doc.setLineWidth(0.9);
-      doc.setLineCap('round');
-      doc.line(M + 3, 19.4, M + 5.8, 14.4);
-      doc.line(M + 5.8, 14.4, M + 8, 16.8);
-      doc.line(M + 8, 16.8, M + 10.2, 12);
-      doc.setFillColor(...C.ink);
-      doc.circle(M + 10.2, 12, 0.95, 'F');
-      doc.setLineWidth(0.2);
-      doc.setLineCap('butt');
-      font(7.5, 'bold', C.accent);
-      doc.text('MUMBAI  ·  STATE OF WALKING', M + 18, 13);
-      font(19, 'bold', C.white);
-      doc.text('Walkability Report Card', M + 18, 22.2);
-      font(8, 'normal', [209, 213, 219]);
-      doc.text(pdfSafeText(`Generated ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`), PW - M, 13, { align: 'right' });
-      const idTxt = pdfSafeText(sub.submissionId);
-      const idW = chipWidth(idTxt, 8);
-      gs(0.16); doc.setFillColor(...C.white); doc.roundedRect(PW - M - idW, 16.6, idW, 6, 3, 3, 'F'); gs(1);
-      font(8, 'bold', C.white);
-      doc.text(idTxt, PW - M - idW + 3.25, 20.7);
-      y = 32 + 7;
-
-      // ---------------- hero card: road + score ----------------
+      // ---------------- brand header (site logo + wordmark, inside the margins) ----------------
       {
-        const textW = CW - 2 * PAD - 42;
-        const titleLines = wrap(sub.roadName || 'Untitled road', textW, 17, 'bold').slice(0, 3);
-        const chipItems = [formatReportDate(sub.auditDate), `${slotLabel} slot`, `Reviewer: ${reviewer}`];
-        const placed = [];
-        let cx = 0, cy = 0;
-        chipItems.forEach(t => {
-          const w = chipWidth(t);
-          if (cx > 0 && cx + w > textW) { cx = 0; cy += 8; }
-          placed.push({ t, x: cx, y: cy, w });
-          cx += w + 2;
-        });
-        const chipsH = cy + 6;
-        const textH = 4 + titleLines.length * lh(17) + 6.5 + 3 + chipsH;
-        const H = PAD + Math.max(textH, 40) + PAD - 1;
-        card(M, y, CW, H);
-        let ty = y + PAD + 3;
-        font(7.5, 'bold', C.muted);
-        doc.text('ROAD', M + PAD, ty);
-        ty += 3.2 + lh(17) * 0.75;
-        font(17, 'bold', C.ink);
-        doc.text(titleLines, M + PAD, ty);
-        ty += (titleLines.length - 1) * lh(17) + 5.2;
-        font(9.5, 'normal', C.onVar);
-        doc.text(pdfSafeText(`${sub.locality || 'Mumbai'}  ·  Road #${sub.roadId ?? '-'}`), M + PAD, ty);
-        ty += 4;
-        placed.forEach(p => chip(p.t, M + PAD + p.x, ty + p.y, { stroke: C.outline, color: C.onVar }));
+        const S = 12.5;
+        if (logoPng) {
+          doc.addImage(logoPng, 'PNG', M, y, S, S);
+        } else {
+          doc.setFillColor(...C.accent);
+          doc.roundedRect(M, y, S, S, 3.2, 3.2, 'F');
+        }
+        T('MUMBAI', M + S + 4, y + 5.6, 15, 'bold', C.ink, { charSpace: 0.5 });
+        T('STATE OF WALKING', M + S + 4, y + 10.9, 8.5, 'bold', C.amber, { charSpace: 0.7 });
+        T(pdfSafeText(sub.submissionId), PW - M, y + 5.2, 10, 'bold', C.ink, { align: 'right' });
+        T(pdfSafeText(`Generated ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`), PW - M, y + 10.6, 8.5, 'normal', C.muted, { align: 'right' });
+        y += S + 4.5;
+        doc.setDrawColor(...C.line);
+        doc.setLineWidth(0.3);
+        doc.line(M, y, PW - M, y);
+        doc.setDrawColor(...C.accent);
+        doc.setLineWidth(1);
+        doc.line(M, y, M + 24, y);
+        doc.setLineWidth(0.2);
+        y += 9;
+      }
 
-        const rcx = M + CW - PAD - 17;
-        const rcy = y + PAD + 17;
+      // ---------------- report title ----------------
+      T('Walkability Report Card', M, y + 7, 25, 'bold', C.ink);
+      y += 13;
+      T(pdfSafeText(`Audited ${formatReportDate(sub.auditDate)}  ·  ${slotLabel} slot  ·  Reviewer: ${reviewer}`), M, y + 3, 10, 'normal', C.text2);
+      y += 9;
+
+      // ---------------- hero: road + score ----------------
+      {
+        const textW = CW - 2 * PAD - 44;
+        const titleLines = wrap(sub.roadName || 'Untitled road', textW, 17, 'bold').slice(0, 3);
+        const H = PAD + Math.max(3.6 + titleLines.length * lh(17) + 7.5, 38) + PAD;
+        card(M, y, CW, H);
+        let ty = y + PAD;
+        T('ROAD', M + PAD, ty + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+        ty += 3.8;
+        T(titleLines, M + PAD, ty + bl(17), 17, 'bold', C.ink);
+        ty += titleLines.length * lh(17) + 1.2;
+        T(pdfSafeText(`${sub.locality || 'Mumbai'}  ·  Road #${sub.roadId ?? '-'}`), M + PAD, ty + bl(11), 11, 'normal', C.text2);
+
+        const rcx = M + CW - PAD - 18;
+        const rcy = y + H / 2 - 3.5;
         ring(rcx, rcy, 14.5, hasScore ? Number(score) : 0, scoreRgb, 2.6);
-        font(21, 'bold', hasScore ? scoreRgb : C.muted);
-        doc.text(hasScore ? Number(score).toFixed(1) : '-', rcx, rcy + 1.2, { align: 'center' });
-        font(7.5, 'normal', C.muted);
-        doc.text('out of 100', rcx, rcy + 6.2, { align: 'center' });
+        T(hasScore ? Number(score).toFixed(1) : '-', rcx, rcy + 1.8, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'center' });
+        T('out of 100', rcx, rcy + 6.8, 8.5, 'normal', C.muted, { align: 'center' });
         const bandTxt = getScoreBandLabel(score);
-        const bw = chipWidth(bandTxt, 8.5);
-        chip(bandTxt, rcx - bw / 2, rcy + 18.2, { fill: scoreRgb, color: C.white, size: 8.5 });
+        const bw = chipWidth(bandTxt, 9.5);
+        chip(bandTxt, rcx - bw / 2, rcy + 18, { fill: scoreRgb, color: C.white, size: 9.5 });
         y += H + GAP;
       }
 
-      // ---------------- overview card: road median + slot medians ----------------
+      // ---------------- overview: road median + slot medians ----------------
       {
-        const H = 34;
+        const H = 35;
         ensure(H + GAP);
         card(M, y, CW, H);
         const lx = M + PAD;
-        font(7.5, 'bold', C.muted);
-        doc.text('ROAD MEDIAN', lx, y + PAD + 2.5);
-        font(24, 'bold', medianVal !== null ? hexToRgbArray(scoreToColorHex(medianVal)) : C.muted);
-        doc.text(medianVal !== null ? medianVal.toFixed(1) : '-', lx, y + PAD + 14);
-        const mw = doc.getTextWidth(medianVal !== null ? medianVal.toFixed(1) : '-');
-        font(9, 'normal', C.muted);
-        doc.text('/ 100', lx + mw + 1.5, y + PAD + 14);
-        font(8.5, 'normal', C.onVar);
-        doc.text(pdfSafeText(`${seg ? seg.submissionCount : 1} submission(s) on this road`), lx, y + PAD + 20.5);
-        font(7.5, 'normal', C.muted);
-        doc.text('Median of all audits', lx, y + PAD + 25);
+        T('ROAD MEDIAN', lx, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+        const medTxt = medianVal !== null ? medianVal.toFixed(1) : '-';
+        T(medTxt, lx, y + PAD + 16, 27, 'bold', medianVal !== null ? hexToRgbArray(scoreToColorHex(medianVal)) : C.muted);
+        font(27, 'bold', C.ink);
+        const mw = doc.getTextWidth(medTxt);
+        T('/ 100', lx + mw + 1.8, y + PAD + 16, 10.5, 'normal', C.text2);
+        T(pdfSafeText(`${seg ? seg.submissionCount : 1} submission(s) on this road`), lx, y + PAD + 23, 9.5, 'normal', C.text2);
 
-        const dx = M + 62;
-        doc.setDrawColor(...C.outline);
+        const dx = M + 64;
+        doc.setDrawColor(...C.line);
         doc.line(dx, y + PAD, dx, y + H - PAD);
-        font(7.5, 'bold', C.muted);
-        doc.text('MEDIAN BY TIMING SLOT', dx + 6, y + PAD + 2.5);
-        const trackX = dx + 6 + 22;
+        T('MEDIAN BY TIMING SLOT', dx + 7, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+        const trackX = dx + 7 + 25;
         const trackW = M + CW - PAD - 14 - trackX;
         TIMING_SLOTS.forEach((sl, i) => {
           const v = seg?.slotMedians?.[sl.id];
           const has = hasRecordedScore(v);
-          const ry = y + PAD + 7.2 + i * 5.6;
-          font(8.5, sl.id === sub.timingSlot ? 'bold' : 'normal', C.ink);
-          doc.text(pdfSafeText(sl.label), dx + 6, ry + 1.4);
+          const ry = y + PAD + 8.2 + i * 5.5;
+          T(pdfSafeText(sl.label), dx + 7, ry + 1.9, 9.5, sl.id === sub.timingSlot ? 'bold' : 'normal', C.ink);
           progress(trackX, ry, trackW, has ? Number(v) : 0, has ? hexToRgbArray(scoreToColorHex(Number(v))) : C.track);
-          font(8.5, 'bold', has ? C.ink : C.muted);
-          doc.text(has ? Number(v).toFixed(1) : '-', M + CW - PAD, ry + 1.6, { align: 'right' });
+          T(has ? Number(v).toFixed(1) : '-', M + CW - PAD, ry + 1.9, 9.5, 'bold', has ? C.ink : C.muted, { align: 'right' });
         });
-        doc.setLineWidth(0.2);
         y += H + GAP;
       }
 
-      // ---------------- route card: map screenshot ----------------
+      // ---------------- route map ----------------
       if (mapImg) {
         const mapW = CW - 6;
         const mapH = (mapImg.height / mapImg.width) * mapW;
-        const H = 3 + 9 + mapH + 3 + 7 + 2;
+        const H = 3 + 10 + mapH + 3 + 8;
         ensure(H + GAP);
         card(M, y, CW, H);
-        font(11, 'bold', C.ink);
-        doc.text('Audited route', M + PAD, y + 8);
-        font(8.5, 'normal', C.muted);
-        doc.text(pdfSafeText(`${lengthLabel}  ·  ${pts.length} waypoints`), M + CW - PAD, y + 8, { align: 'right' });
-        doc.addImage(mapImg.dataUrl, 'JPEG', M + 3, y + 12, mapW, mapH);
-        const ly = y + 12 + mapH + 5.2;
-        font(8, 'normal', C.onVar);
-        doc.setFillColor(22, 163, 74); doc.circle(M + PAD + 1.3, ly - 1, 1.3, 'F');
-        if (pts.length) doc.text(pdfSafeText(`Start ${Number(pts[0].lat).toFixed(5)}, ${Number(pts[0].lng).toFixed(5)}`), M + PAD + 4.2, ly);
+        T('Audited route', M + PAD, y + 8, 12, 'bold', C.ink);
+        T(pdfSafeText(`${lengthLabel}  ·  ${pts.length} waypoints`), M + CW - PAD, y + 8, 9.5, 'normal', C.text2, { align: 'right' });
+        doc.addImage(mapImg.dataUrl, 'JPEG', M + 3, y + 11.5, mapW, mapH);
+        const ly = y + 11.5 + mapH + 5.4;
+        doc.setFillColor(22, 163, 74); doc.circle(M + PAD + 1.3, ly - 1.1, 1.4, 'F');
+        if (pts.length) T(pdfSafeText(`Start  ${Number(pts[0].lat).toFixed(5)}, ${Number(pts[0].lng).toFixed(5)}`), M + PAD + 4.6, ly, 9, 'normal', C.text2);
         if (pts.length > 1) {
-          doc.setFillColor(220, 38, 38); doc.circle(M + PAD + 64, ly - 1, 1.3, 'F');
-          doc.text(pdfSafeText(`Stop ${Number(pts[pts.length - 1].lat).toFixed(5)}, ${Number(pts[pts.length - 1].lng).toFixed(5)}`), M + PAD + 67, ly);
+          doc.setFillColor(220, 38, 38); doc.circle(M + PAD + 68, ly - 1.1, 1.4, 'F');
+          T(pdfSafeText(`Stop  ${Number(pts[pts.length - 1].lat).toFixed(5)}, ${Number(pts[pts.length - 1].lng).toFixed(5)}`), M + PAD + 71.6, ly, 9, 'normal', C.text2);
         }
         y += H + GAP;
       }
 
-      // ---------------- details card ----------------
+      // ---------------- road details ----------------
       {
         const details = [
           ['Locality / ward', sub.locality || 'Mumbai'], ['Zoning', zoning], ['Density', density],
@@ -4542,184 +4548,166 @@
         ];
         const colW = (CW - 2 * PAD) / 3;
         const notes = (sub.stretchNotes || '').trim();
-        const noteLines = notes ? wrap(notes, CW - 2 * PAD - 6, 8.5, 'normal') : [];
-        const notesH = noteLines.length ? 5 + noteLines.length * lh(8.5) + 3.2 : 0;
-        const H = PAD + 6 + 2 * 11 + (notesH ? notesH + 1 : 0) + PAD - 3;
+        const noteLines = notes ? wrap(notes, CW - 2 * PAD - 8, 9.5, 'normal') : [];
+        const notesH = noteLines.length ? 7.5 + noteLines.length * lh(9.5) + 2.2 : 0;
+        const H = PAD + 7 + 2 * 12.5 + (notesH ? notesH + 1.5 : 0) + PAD - 1;
         ensure(H + GAP);
         card(M, y, CW, H);
-        font(11, 'bold', C.ink);
-        doc.text('Road details', M + PAD, y + PAD + 3);
+        T('Road details', M + PAD, y + 8.2, 12, 'bold', C.ink);
         details.forEach((d, i) => {
           const x = M + PAD + (i % 3) * colW;
-          const ry = y + PAD + 10 + Math.floor(i / 3) * 11;
-          font(7, 'bold', C.muted);
-          doc.text(pdfSafeText(d[0]).toUpperCase(), x, ry);
-          font(9.5, 'bold', C.ink);
-          doc.text(wrap(d[1], colW - 3, 9.5, 'bold')[0] || '-', x, ry + 4.6);
+          const ry = y + PAD + 11 + Math.floor(i / 3) * 12.5;
+          T(pdfSafeText(d[0]).toUpperCase(), x, ry, 8, 'bold', C.muted, { charSpace: 0.4 });
+          T(wrap(d[1], colW - 3, 10.5, 'bold')[0] || '-', x, ry + 5.2, 10.5, 'bold', C.ink);
         });
         if (notesH) {
-          const ny = y + PAD + 10 + 2 * 11 - 3.5;
-          doc.setFillColor(...C.surfaceVar);
+          const ny = y + PAD + 11 + 2 * 12.5 - 5.5;
+          doc.setFillColor(...C.soft);
           doc.roundedRect(M + PAD, ny, CW - 2 * PAD, notesH, 2.5, 2.5, 'F');
-          font(7, 'bold', C.muted);
-          doc.text('STRETCH NOTES', M + PAD + 3, ny + 4);
-          font(8.5, 'normal', C.onVar);
-          doc.text(noteLines, M + PAD + 3, ny + 8.2);
+          T('STRETCH NOTES', M + PAD + 4, ny + 5, 8, 'bold', C.muted, { charSpace: 0.4 });
+          T(noteLines, M + PAD + 4, ny + 5 + 1.6 + bl(9.5), 9.5, 'normal', C.ink);
         }
-        y += H + GAP + 2;
+        y += H + GAP;
       }
 
-      // ---------------- parameter breakdown: one card per parameter ----------------
-      ensure(30);
-      font(12, 'bold', C.ink);
-      doc.text('Parameter breakdown', M, y + 3);
-      font(8, 'normal', C.muted);
-      doc.text('Score x weight = points toward the 100-point total', PW - M, y + 3, { align: 'right' });
-      y += 7.5;
-
-      const AV = 5.4;
-      const rightW = 24;
-      PARAMETERS.forEach(p => {
+      // ---------------- parameter breakdown (cards are measured first and never split across pages) ----------------
+      const AV = 5.6;
+      const rightW = 27;
+      const paramLayouts = PARAMETERS.map(p => {
         const val = sub.scores?.[p.id];
         const has = hasRecordedScore(val);
         const rgb = has ? hexToRgbArray(scoreToColorHex(Number(val))) : C.muted;
-        const levelLabel = getParamLevelLabel(p, val, density);
         let criteria = '';
         if (has && p.id !== 'footpath') {
           criteria = getParameterLevels(p, density).find(l => Number(l.score) === Number(val))?.criteria || '';
         }
         const noteText = (sub.notes?.[p.id] || '').trim();
-        const textX = M + PAD + 2 * AV + 3.5;
-        const textW = M + CW - PAD - rightW - 2 - textX;
-        const nameLines = wrap(p.name, textW, 10.5, 'bold');
-        const levelLines = wrap(levelLabel, textW, 8.5, 'normal');
-        const critLines = criteria ? wrap(criteria, textW, 8, 'normal') : [];
-        const stackH = nameLines.length * lh(10.5) + levelLines.length * lh(8.5) + critLines.length * lh(8);
-        const noteLines = noteText ? wrap(`Notes: ${noteText}`, CW - 2 * PAD - 8, 8.5, 'italic') : [];
-        const noteBoxH = noteLines.length ? noteLines.length * lh(8.5) + 4.2 : 0;
-        const H = 3.5 + Math.max(stackH + 1, 2 * AV) + 2.4 + 1.8 + (noteBoxH ? noteBoxH + 2.5 : 0) + 3.5;
-        ensure(H + 2);
-        card(M, y, CW, H, { r: 3.5 });
-
-        const top = y + 3.5;
-        doc.setFillColor(...rgb);
-        doc.circle(M + PAD + AV, top + AV, AV, 'F');
-        font(has ? 11.5 : 10, 'bold', C.white);
-        doc.text(has ? String(Number(val)) : '-', M + PAD + AV, top + AV + midBase(11.5), { align: 'center' });
-
-        let ty = top + lh(10.5) * 0.78;
-        font(10.5, 'bold', C.ink);
-        doc.text(nameLines, textX, ty);
-        ty += (nameLines.length - 1) * lh(10.5) + lh(8.5) * 0.95;
-        font(8.5, 'normal', C.onVar);
-        doc.text(levelLines, textX, ty);
-        ty += (levelLines.length - 1) * lh(8.5);
-        if (critLines.length) {
-          ty += lh(8) * 0.98;
-          font(8, 'normal', C.muted);
-          doc.text(critLines, textX, ty);
-        }
-
-        font(10, 'bold', C.ink);
-        doc.text(has ? `+${((Number(val) * p.weight) / 100).toFixed(1)} pts` : 'not recorded', M + CW - PAD, top + lh(10.5) * 0.78, { align: 'right' });
-        font(7.5, 'normal', C.muted);
-        doc.text(`${p.weight}% weight`, M + CW - PAD, top + lh(10.5) * 0.78 + 4, { align: 'right' });
-
-        const py = top + Math.max(stackH + 1, 2 * AV) + 2.4;
-        progress(textX, py, M + CW - PAD - textX, has ? Number(val) : 0, rgb);
-
-        if (noteBoxH) {
-          const ny = py + 1.8 + 2.5;
-          doc.setFillColor(...C.accentSoft);
-          doc.roundedRect(M + PAD, ny, CW - 2 * PAD, noteBoxH, 2.2, 2.2, 'F');
-          doc.setFillColor(...C.accent);
-          doc.roundedRect(M + PAD, ny, 1.3, noteBoxH, 0.65, 0.65, 'F');
-          font(8.5, 'italic', C.onVar);
-          doc.text(noteLines, M + PAD + 4.5, ny + 4.6);
-        }
-        y += H + 2;
+        const textX = M + PAD + 2 * AV + 4;
+        const textW = M + CW - PAD - rightW - 3 - textX;
+        const nameLines = wrap(p.name, textW, 11.5, 'bold');
+        const levelLines = wrap(getParamLevelLabel(p, val, density), textW, 9.5, 'normal');
+        const critLines = criteria ? wrap(criteria, textW, 9, 'normal') : [];
+        const stackH = nameLines.length * lh(11.5) + levelLines.length * lh(9.5) + critLines.length * lh(9);
+        const noteLines = noteText ? wrap(`Notes: ${noteText}`, CW - 2 * PAD - 9, 9.5, 'normal') : [];
+        const noteBoxH = noteLines.length ? noteLines.length * lh(9.5) + 5 : 0;
+        const upperH = Math.max(stackH + 1, 2 * AV);
+        const H = 4.5 + upperH + 3.2 + 2 + (noteBoxH ? noteBoxH + 3 : 0) + 4.5;
+        const draw = yy => {
+          card(M, yy, CW, H, 3.2);
+          const top = yy + 4.5;
+          doc.setFillColor(...rgb);
+          doc.circle(M + PAD + AV, top + AV, AV, 'F');
+          T(has ? String(Number(val)) : '-', M + PAD + AV, top + AV + 12 * 0.3528 * 0.36, 12, 'bold', C.white, { align: 'center' });
+          let cur = top;
+          T(nameLines, textX, cur + bl(11.5), 11.5, 'bold', C.ink);
+          cur += nameLines.length * lh(11.5);
+          T(levelLines, textX, cur + bl(9.5), 9.5, 'normal', C.text2);
+          cur += levelLines.length * lh(9.5);
+          if (critLines.length) T(critLines, textX, cur + bl(9), 9, 'normal', C.muted);
+          T(has ? `+${((Number(val) * p.weight) / 100).toFixed(1)} pts` : 'not recorded', M + CW - PAD, top + bl(11.5), 11.5, 'bold', C.ink, { align: 'right' });
+          T(`${p.weight}% weight`, M + CW - PAD, top + bl(11.5) + 4.8, 8.5, 'normal', C.muted, { align: 'right' });
+          const py = top + upperH + 3.2;
+          progress(textX, py, M + CW - PAD - textX, has ? Number(val) : 0, rgb);
+          if (noteBoxH) {
+            const ny = py + 2 + 3;
+            doc.setFillColor(...C.accentSoft);
+            doc.roundedRect(M + PAD, ny, CW - 2 * PAD, noteBoxH, 2.2, 2.2, 'F');
+            doc.setFillColor(...C.accent);
+            doc.roundedRect(M + PAD, ny, 1.4, noteBoxH, 0.7, 0.7, 'F');
+            T(noteLines, M + PAD + 5, ny + 2.5 + bl(9.5), 9.5, 'normal', C.ink);
+          }
+        };
+        return { H, draw };
       });
 
-      // ---------------- weighted total: primary (filled) card ----------------
+      const paramTitle = (cont) => {
+        T(cont ? 'Parameter breakdown (continued)' : 'Parameter breakdown', M, y + 6, cont ? 12 : 15, 'bold', C.ink);
+        if (!cont) T('Each score is multiplied by its weight; the points add up to the 100-point total.', M, y + 12, 9.5, 'normal', C.text2);
+        y += cont ? 10 : 16.5;
+      };
+      paramLayouts.forEach((L, i) => {
+        const needTitle = i === 0;
+        const titleH = needTitle ? 16.5 : 0;
+        if (y + titleH + L.H > BOTTOM) {
+          newPage();
+          if (i > 0) paramTitle(true);
+        }
+        if (needTitle) paramTitle(false);
+        L.draw(y);
+        y += L.H + 2.5;
+      });
+      y += 1.5;
+
+      // ---------------- weighted total ----------------
       {
-        const H = 16;
+        const H = 24;
         ensure(H + GAP);
-        y += 1;
-        card(M, y, CW, H, { fill: C.ink });
-        font(8, 'bold', C.accent);
-        doc.text('WEIGHTED TOTAL', M + PAD + 1, y + 6.2);
-        font(10, 'normal', [209, 213, 219]);
-        doc.text(pdfSafeText(`${getScoreBandLabel(score)} walkability`), M + PAD + 1, y + 11.6);
-        font(20, 'bold', C.accent);
+        card(M, y, CW, H);
+        doc.setFillColor(...C.accent);
+        doc.roundedRect(M, y, 2.2, H, 1.1, 1.1, 'F');
+        T('WEIGHTED TOTAL', M + PAD + 1, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+        T(pdfSafeText(`${getScoreBandLabel(score)} walkability`), M + PAD + 1, y + PAD + 10.2, 12, 'bold', C.ink);
         const totalTxt = hasScore ? Number(score).toFixed(1) : '-';
-        doc.text(totalTxt, M + CW - PAD - 17, y + 11.4, { align: 'right' });
-        font(10, 'normal', [209, 213, 219]);
-        doc.text('/ 100', M + CW - PAD - 15.5, y + 11.4);
-        y += H + GAP + 2;
+        T('/ 100', M + CW - PAD, y + PAD + 10.5, 10.5, 'normal', C.text2, { align: 'right' });
+        font(23, 'bold', C.ink);
+        const tw = doc.getTextWidth('/ 100');
+        T(totalTxt, M + CW - PAD - 11.5 - 1.5, y + PAD + 11, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'right' });
+        progress(M + PAD + 1, y + H - PAD - 1, CW - 2 * PAD - 1, hasScore ? Number(score) : 0, hasScore ? scoreRgb : C.track, 2.4);
+        y += H + GAP;
       }
 
       // ---------------- all submissions on this road ----------------
       const siblings = (seg?.submissions || []).slice().sort((a, b) => String(b.auditDate || '').localeCompare(String(a.auditDate || '')));
       if (siblings.length > 1) {
         const shown = siblings.slice(0, 15);
-        const rowH = 6.6;
-        const H = PAD + 7 + 7 + shown.length * rowH + (siblings.length > shown.length ? 6 : 0) + 3;
+        const rowH = 7.4;
+        const H = PAD + 5.5 + 8 + shown.length * rowH + (siblings.length > shown.length ? 7 : 0) + 2;
         ensure(H + GAP);
         card(M, y, CW, H);
-        font(11, 'bold', C.ink);
-        doc.text(`All submissions on this road (${siblings.length})`, M + PAD, y + PAD + 3);
-        const hy = y + PAD + 6;
-        doc.setFillColor(...C.surfaceVar);
-        doc.rect(M, hy, CW, 7, 'F');
-        const cols = [M + PAD, M + PAD + 52, M + PAD + 80, M + PAD + 104];
-        font(7.5, 'bold', C.muted);
-        doc.text('SUBMISSION', cols[0], hy + 4.6);
-        doc.text('AUDIT DATE', cols[1], hy + 4.6);
-        doc.text('SLOT', cols[2], hy + 4.6);
-        doc.text('REVIEWER', cols[3], hy + 4.6);
-        doc.text('SCORE', M + CW - PAD, hy + 4.6, { align: 'right' });
+        T(`All submissions on this road (${siblings.length})`, M + PAD, y + PAD + 3.6, 12, 'bold', C.ink);
+        const hy = y + PAD + 7.5;
+        doc.setFillColor(...C.soft);
+        doc.rect(M + 0.3, hy, CW - 0.6, 8, 'F');
+        const cols = [M + PAD, M + PAD + 56, M + PAD + 86, M + PAD + 110];
+        T('SUBMISSION', cols[0], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
+        T('AUDIT DATE', cols[1], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
+        T('SLOT', cols[2], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
+        T('REVIEWER', cols[3], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
+        T('SCORE', M + CW - PAD, hy + 5.4, 8, 'bold', C.muted, { align: 'right', charSpace: 0.4 });
         shown.forEach((r, i) => {
-          const ry = hy + 7 + i * rowH;
+          const ry = hy + 8 + i * rowH;
           const isThis = r.submissionId === sub.submissionId;
-          if (isThis) { doc.setFillColor(...C.accentSoft); doc.rect(M, ry, CW, rowH, 'F'); }
+          if (isThis) { doc.setFillColor(...C.accentSoft); doc.rect(M + 0.3, ry, CW - 0.6, rowH, 'F'); }
           doc.setDrawColor(...C.track);
           doc.setLineWidth(0.15);
-          doc.line(M, ry + rowH, M + CW, ry + rowH);
-          font(8.5, isThis ? 'bold' : 'normal', C.ink);
-          doc.text(pdfSafeText(r.submissionId) + (isThis ? '  (this)' : ''), cols[0], ry + 4.5);
-          doc.text(pdfSafeText(formatReportDate(r.auditDate)), cols[1], ry + 4.5);
-          doc.text(pdfSafeText(TIMING_SLOTS.find(sl => sl.id === r.slotId)?.label || r.slotId || '-'), cols[2], ry + 4.5);
-          doc.text(pdfSafeText(getEffectiveReviewerName(r.reviewerName)).slice(0, 22), cols[3], ry + 4.5);
-          font(8.5, 'bold', hasRecordedScore(r.score) ? hexToRgbArray(scoreToColorHex(Number(r.score))) : C.muted);
-          doc.text(hasRecordedScore(r.score) ? Number(r.score).toFixed(1) : '-', M + CW - PAD, ry + 4.5, { align: 'right' });
+          if (i < shown.length - 1) doc.line(M + PAD, ry + rowH, M + CW - PAD, ry + rowH);
+          const st = isThis ? 'bold' : 'normal';
+          T(pdfSafeText(r.submissionId) + (isThis ? '  (this)' : ''), cols[0], ry + 5, 9.5, st, C.ink);
+          T(pdfSafeText(formatReportDate(r.auditDate)), cols[1], ry + 5, 9.5, st, C.ink);
+          T(pdfSafeText(TIMING_SLOTS.find(sl => sl.id === r.slotId)?.label || r.slotId || '-'), cols[2], ry + 5, 9.5, st, C.ink);
+          T(pdfSafeText(getEffectiveReviewerName(r.reviewerName)).slice(0, 22), cols[3], ry + 5, 9.5, st, C.ink);
+          T(hasRecordedScore(r.score) ? Number(r.score).toFixed(1) : '-', M + CW - PAD, ry + 5, 9.5, 'bold', hasRecordedScore(r.score) ? hexToRgbArray(scoreToColorHex(Number(r.score))) : C.muted, { align: 'right' });
         });
         doc.setLineWidth(0.2);
         if (siblings.length > shown.length) {
-          font(8, 'italic', C.muted);
-          doc.text(`+ ${siblings.length - shown.length} more not shown`, M + PAD, hy + 7 + shown.length * rowH + 4.5);
+          T(`+ ${siblings.length - shown.length} more not shown`, M + PAD, hy + 8 + shown.length * rowH + 5, 9, 'italic', C.muted);
         }
-        y += H + GAP + 1;
+        y += H + GAP;
       }
 
-      // ---------------- methodology note ----------------
+      // ---------------- methodology ----------------
       {
         const method = `Scores are calculated from ${PARAMETERS.length} fixed parameters whose weights total 100%. Where a road has several submissions, road scores use the median so a single outlier audit does not distort the result. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`;
-        const methodLines = wrap(method, CW, 8, 'normal');
-        ensure(methodLines.length * lh(8) + 4);
-        font(8, 'normal', C.muted);
-        doc.text(methodLines, M, y + 3);
+        const methodLines = wrap(method, CW, 9, 'normal');
+        ensure(methodLines.length * lh(9) + 4);
+        T(methodLines, M, y + 2 + bl(9), 9, 'normal', C.text2);
       }
 
-      // ---------------- footers ----------------
+      // ---------------- footer ----------------
       const pages = doc.getNumberOfPages();
       for (let i = 1; i <= pages; i++) {
         doc.setPage(i);
-        doc.setDrawColor(...C.outline);
-        doc.setLineWidth(0.2);
-        doc.line(M, PH - 11, PW - M, PH - 11);
-        font(7.5, 'normal', C.muted);
-        doc.text('Developed by the Walking Project  ·  Mumbai State of Walking', M, PH - 6.5);
-        doc.text(`Page ${i} of ${pages}`, PW - M, PH - 6.5, { align: 'right' });
+        T('Walking Project  |  Mumbai State of Walking', PW / 2, PH - 13, 9, 'normal', C.muted, { align: 'center' });
       }
 
       const safeName = pdfSafeText(sub.roadName || 'road').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'road';
