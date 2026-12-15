@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mumbai State of Walking — Road Audit Dashboard &amp; Field Evaluator</title>
 
   <!-- Leaflet CSS & JS -->
@@ -58,69 +58,47 @@
       font-weight: 700;
     }
 
-    /* Fixed 68px desktop navbar (>= 640px); clean non-overlapping flex layout on narrow mobile screens (< 640px) */
     #top-bar {
-      height: 68px;
       min-height: 68px;
-      max-height: 68px;
     }
 
-    @media (max-width: 639.98px) {
-      #top-bar {
-        height: auto;
-        min-height: 60px;
-        max-height: none;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 8px;
-      }
-
-      #top-bar-brand-group {
-        width: 100%;
-        justify-content: space-between;
-        gap: 8px;
-      }
-
-      #dashboard-header-controls,
-      #audit-header-controls {
-        width: 100%;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 6px;
-        padding-top: 0;
-        padding-bottom: 0;
-      }
-    }
-
-    /* Full-viewport map workspace below header + compact bottom footer */
+    /* Full-viewport map workspace below header */
     #dashboard-workspace {
-      height: calc(100vh - 68px - 41px);
-      height: calc(100dvh - 68px - 41px);
+      height: calc(100dvh - 68px);
       width: 100%;
       max-width: 100vw;
       position: relative;
       overflow: hidden;
     }
 
-    #mode-audit {
-      min-height: calc(100vh - 68px);
-      min-height: calc(100dvh - 68px);
-      max-width: 100vw;
-      overflow-x: hidden;
-    }
-
-    @media (max-width: 639.98px) {
-      #dashboard-workspace {
-        height: calc(100vh - 144px);
-        height: calc(100dvh - 144px);
+    @media (max-width: 639px) {
+      body.dashboard-mobile-stacked {
+        overflow-y: auto !important;
+        overflow-x: hidden;
       }
-
-      #mode-audit {
-        min-height: calc(100vh - 106px);
-        min-height: calc(100dvh - 106px);
+      body.dashboard-mobile-stacked #dashboard-workspace {
+        height: auto;
+        min-height: calc(100dvh - 68px);
+        overflow: visible;
+      }
+      body.dashboard-mobile-stacked #road-audit-map {
+        height: 46dvh;
+        min-height: 290px;
+      }
+      body.dashboard-mobile-stacked #inspector-sidebar {
+        position: relative;
+        top: auto;
+        right: auto;
+        height: auto;
+        min-height: 340px;
+        width: 100%;
+        border-left: none;
+        border-top: 1px solid rgba(229, 231, 235, 0.9);
+        box-shadow: none;
+        transform: none !important;
+      }
+      body.dashboard-mobile-stacked #inspector-sidebar.mobile-inspector-collapsed {
+        display: none;
       }
     }
 
@@ -131,7 +109,6 @@
       background: #E5E7EB;
     }
 
-    /* Subtle grayscale on the dashboard map tiles while keeping road audit lines & UI crisp */
     #road-audit-map .leaflet-tile-pane {
       filter: grayscale(50%);
       -webkit-filter: grayscale(50%);
@@ -152,23 +129,16 @@
 
     #road-audit-map .leaflet-popup-content {
       margin: 0;
-      min-width: 220px;
-      max-width: 290px;
+      min-width: 240px;
+      max-width: 300px;
     }
 
-    /* Translucent Gaussian-blurred right inspector drawer */
     #inspector-sidebar {
       background-color: rgba(255, 255, 255, 0.86);
       -webkit-backdrop-filter: blur(22px) saturate(150%);
       backdrop-filter: blur(22px) saturate(150%);
       color: #14181F;
       border-left-color: rgba(229, 231, 235, 0.85);
-    }
-
-    @media (min-width: 640px) {
-      #inspector-sidebar {
-        background-color: rgba(255, 255, 255, 0.82);
-      }
     }
 
     .inspector-section-heading {
@@ -178,12 +148,12 @@
       padding: 7px 11px;
     }
 
-    /* Field Audit route waypoint map container */
     #audit-line-map {
       height: 380px;
       width: 100%;
       position: relative;
       cursor: crosshair;
+      touch-action: none;
     }
 
     @media (min-width: 640px) {
@@ -207,6 +177,7 @@
       height: 100%;
       z-index: 1;
       font-family: 'Inter', system-ui, sans-serif;
+      touch-action: none;
     }
 
     @keyframes submitPulseFlash {
@@ -223,21 +194,6 @@
       outline: 3px solid #FDC700;
       box-shadow: 0 0 0 6px rgba(253, 199, 0, 0.25);
       transition: box-shadow 0.3s ease, outline-color 0.3s ease;
-    }
-
-    /* Mobile UI pull-to-reload indicator bar (non-map UI gestures only) */
-    #mobile-pull-reload-bar {
-      position: fixed;
-      top: 0;
-      left: 50%;
-      z-index: 60;
-      transform: translate(-50%, -120%);
-      transition: transform 0.16s ease-out, opacity 0.16s ease-out;
-      pointer-events: none;
-    }
-
-    #mobile-pull-reload-bar.is-visible {
-      opacity: 1;
     }
 
     ::-webkit-scrollbar {
@@ -261,70 +217,63 @@
   </style>
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
-  <!-- Subtle Top Pull-to-Reload Pill (Shown on Mobile Non-Map Pull Gestures) -->
-  <div id="mobile-pull-reload-bar" aria-hidden="true"
-    class="opacity-0 px-3.5 py-1.5 rounded-full bg-audit-ink text-audit-accent border border-audit-accent/60 shadow-xl flex items-center gap-2 text-[11px] font-extrabold tracking-wide">
-    <span id="mobile-pull-reload-icon" class="inline-block transition-transform duration-150">↓</span>
-    <span id="mobile-pull-reload-label">Pull down to reload</span>
+  <!-- Mobile Pull-to-Reload Indicator -->
+  <div id="mobile-ptr-indicator" aria-live="polite"
+    class="pointer-events-none fixed top-2 left-1/2 -translate-x-1/2 -translate-y-14 z-50 rounded-full bg-audit-ink text-white border border-white/15 px-3.5 py-1.5 text-xs font-bold shadow-xl flex items-center gap-2 transition-transform duration-150 sm:hidden">
+    <span id="mobile-ptr-spinner" class="w-3.5 h-3.5 rounded-full border-2 border-audit-accent/35 border-t-audit-accent inline-block"></span>
+    <span id="mobile-ptr-label">Pull down to reload</span>
   </div>
 
   <!-- Top Header Bar -->
-  <header id="top-bar" class="h-[68px] min-h-[68px] bg-audit-ink text-white border-b border-white/10 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 z-40 relative">
-    <div id="top-bar-brand-group" class="flex items-center gap-1.5 sm:gap-3 sm:flex-1 min-w-0">
-      <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0 shadow-xs" aria-hidden="true">
-          <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-          </svg>
-        </div>
+  <header id="top-bar" class="min-h-[68px] bg-audit-ink text-white border-b border-white/10 px-2.5 sm:px-6 py-1.5 sm:py-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-3 z-40 relative">
+    <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+      <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0 shadow-xs" aria-hidden="true">
+        <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+        </svg>
+      </div>
 
-        <h1 class="font-futura-bold uppercase text-[9.5px] sm:text-xs md:text-[13px] tracking-wide text-white leading-[1.08] shrink-0">
+      <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+        <h1 class="font-futura-bold uppercase text-[10px] sm:text-xs md:text-[13px] tracking-wide text-white leading-[1.08] shrink-0">
           <span class="block">MUMBAI</span>
           <span class="block">STATE OF WALKING</span>
         </h1>
-      </div>
 
-      <div class="flex items-center gap-1 sm:gap-2.5 shrink-0">
-        <!-- Top-Level Navigation: Dashboard | Submit Audit | Saved -->
-        <nav class="inline-flex items-center rounded-lg sm:rounded-xl bg-white/10 p-0.5 sm:p-1 border border-white/15 shrink-0" role="navigation" aria-label="Primary Navigation">
+        <!-- Top-Level Navigation: Dashboard | Submit Audit | Submissions -->
+        <nav class="inline-flex items-center rounded-xl bg-white/10 p-0.5 sm:p-1 border border-white/15 shrink-0" role="navigation" aria-label="Primary Navigation">
           <button id="mode-btn-dashboard" type="button" onclick="switchAppMode('dashboard')"
-            class="px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap">
+            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap">
             Dashboard
           </button>
           <button id="mode-btn-audit" type="button" onclick="switchAppMode('audit')"
-            class="px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap">
+            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap">
             Submit Audit
           </button>
           <button id="mode-btn-saved" type="button" onclick="openSavedTabFromHeader()"
-            class="px-1.5 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1">
-            <span>Saved</span>
-            <span id="header-saved-badge" class="px-1 sm:px-1.5 py-0.2 rounded-full text-[9px] sm:text-[10px] font-extrabold bg-white/15 text-white tabular-nums">0</span>
+            class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1">
+            <span>Submissions</span>
+            <span id="header-saved-badge" class="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-white/15 text-white tabular-nums">0</span>
           </button>
         </nav>
 
-        <!-- Visible across all screen sizes to open Methodology & Weights modal -->
         <button type="button" onclick="toggleWeightsInfo()" aria-label="View methodology and parameter weights"
-          class="inline-flex w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-white/15 hover:bg-audit-accent hover:text-audit-ink text-white text-[11px] sm:text-xs font-extrabold items-center justify-center transition shrink-0">
+          class="inline-flex w-6 h-6 rounded-full bg-white/15 hover:bg-audit-accent hover:text-audit-ink text-white text-xs font-extrabold items-center justify-center transition shrink-0">
           i
         </button>
       </div>
     </div>
 
-    <!-- Right Controls: Dashboard Filters & Inspector OR Audit Mode Sub-Tabs -->
-    <div id="dashboard-header-controls" class="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0 sm:py-1 min-w-0">
+    <!-- Right Controls: Dashboard Filters & Inspector -->
+    <div id="dashboard-header-controls" class="flex items-center gap-1.5 sm:gap-2 shrink-0 py-0.5 sm:py-1">
       <div class="relative hidden lg:block">
         <input id="search-road-input" type="text" placeholder="Filter road or ward..."
           oninput="applyFiltersAndRender()"
           class="w-36 focus:w-48 transition-all rounded-lg bg-white/10 border border-white/15 px-2.5 py-1.5 text-xs text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:bg-white/15" />
       </div>
 
-      <input id="mobile-search-road-input" type="text" placeholder="Search road..."
-        oninput="syncMobileSearchInput(this.value)"
-        class="sm:hidden flex-1 min-w-[96px] rounded-lg bg-white/10 border border-white/15 px-2 py-1 text-[11px] text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
-
       <select id="timing-filter-select" aria-label="Filter by Timing Slot"
         onchange="applyFiltersAndRender()"
-        class="rounded-lg bg-white/10 border border-white/15 px-1.5 sm:px-2 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-audit-accent shrink-0">
+        class="rounded-lg bg-white/10 border border-white/15 px-2 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-audit-accent">
         <option value="all" class="bg-audit-ink text-white">Slot: All</option>
         <option value="morning" class="bg-audit-ink text-white">Morning</option>
         <option value="afternoon" class="bg-audit-ink text-white">Afternoon</option>
@@ -342,24 +291,21 @@
       </select>
 
       <button id="inspector-toggle-btn" type="button" onclick="toggleInspectorSidebar()"
-        class="px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg text-[11px] sm:text-xs font-bold bg-audit-accent hover:bg-audit-accentHover text-audit-ink transition shrink-0 whitespace-nowrap">
+        class="px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold bg-audit-accent hover:bg-audit-accentHover text-audit-ink transition shrink-0 whitespace-nowrap">
         Inspector
       </button>
     </div>
 
-    <nav id="audit-header-controls" class="hidden flex-wrap sm:flex-nowrap items-center gap-1 bg-white/10 p-0.5 sm:p-1 rounded-lg sm:rounded-xl border border-white/10 shrink-0" aria-label="Audit Mode Sub-Views">
-      <button id="tab-btn-audit" type="button" onclick="switchView('audit')"
-        class="flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap">
-        Audit Form
-      </button>
+    <!-- Audit Mode Sub-Navigation: Analysis | Submissions -->
+    <nav id="audit-header-controls" class="hidden items-center gap-1 bg-white/10 p-0.5 sm:p-1 rounded-xl border border-white/10 shrink-0" aria-label="Audit Mode Sub-Views">
       <button id="tab-btn-analytics" type="button" onclick="switchView('analytics')"
-        class="hidden sm:inline-flex px-3 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap">
-        Analytics
+        class="px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap">
+        Analysis
       </button>
       <button id="tab-btn-saved" type="button" onclick="switchView('saved')"
-        class="flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-md sm:rounded-lg text-[11px] sm:text-xs font-semibold transition text-gray-200 hover:bg-white/10 flex items-center justify-center gap-1 whitespace-nowrap">
-        <span>Saved</span>
-        <span id="saved-count-badge" class="px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold bg-audit-accent text-audit-ink tabular-nums">0</span>
+        class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 flex items-center gap-1 whitespace-nowrap">
+        <span>Submissions</span>
+        <span id="saved-count-badge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-audit-accent text-audit-ink tabular-nums">0</span>
       </button>
     </nav>
   </header>
@@ -370,16 +316,16 @@
       <div id="road-audit-map" aria-label="Interactive road audit map showing scored road segments"></div>
 
       <!-- Floating Top-Left Summary, Road Segment List & Toast Banner -->
-      <div class="absolute top-2 left-2 sm:top-3 sm:left-3 z-20 flex flex-col gap-1.5 sm:gap-2 max-w-[calc(100vw-16px)] sm:max-w-md pointer-events-none">
-        <div class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-xl sm:rounded-2xl px-2.5 sm:px-3.5 py-1.5 sm:py-2.5 shadow-lg flex items-center gap-2 sm:gap-3 text-xs w-fit max-w-full">
+      <div class="absolute top-2.5 left-2.5 sm:top-3 sm:left-3 z-20 flex flex-col gap-2 max-w-[calc(100vw-20px)] sm:max-w-md pointer-events-none">
+        <div class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-lg flex items-center gap-2.5 sm:gap-3 text-xs">
           <div>
-            <span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-audit-muted block">Visible Segments</span>
-            <span id="visible-segments-count" class="text-xs sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">0</span>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-audit-muted block">Visible Segments</span>
+            <span id="visible-segments-count" class="text-sm sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">0</span>
           </div>
-          <div class="h-6 sm:h-7 w-px bg-audit-line"></div>
+          <div class="h-7 w-px bg-audit-line"></div>
           <div>
-            <span class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-audit-muted block">City Median Score</span>
-            <span id="city-median-score" class="text-xs sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">—</span>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-audit-muted block">City Median Score</span>
+            <span id="city-median-score" class="text-sm sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">—</span>
           </div>
           <div class="hidden sm:block h-7 w-px bg-audit-line"></div>
           <div class="hidden sm:block text-[11px] text-audit-slate leading-snug">
@@ -387,11 +333,10 @@
           </div>
         </div>
 
-        <!-- Road Segment Selector List -->
-        <div id="dashboard-segment-list-card" class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-xl sm:rounded-2xl p-2 sm:p-2.5 shadow-lg max-h-28 sm:max-h-44 w-56 sm:w-auto overflow-y-auto">
-          <div class="flex items-center justify-between px-1 pb-1 mb-1 border-b border-gray-100">
-            <span class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Road Segments</span>
-            <span id="segment-list-count-label" class="text-[9px] sm:text-[10px] font-mono font-bold text-audit-ink tabular-nums">0</span>
+        <div id="dashboard-segment-list-card" class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl p-2.5 shadow-lg max-h-36 sm:max-h-44 overflow-y-auto">
+          <div class="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-gray-100">
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Road Segments</span>
+            <span id="segment-list-count-label" class="text-[10px] font-mono font-bold text-audit-ink tabular-nums">0</span>
           </div>
           <div id="dashboard-segment-list" class="space-y-1 text-xs">
             <div class="text-[11px] text-audit-muted px-1.5 py-1">No cloud road segments loaded yet.</div>
@@ -405,19 +350,19 @@
       </div>
 
       <!-- Bottom-Left 0-100 Walkability Rating Pill + Height-Matched Street/Satellite Pill -->
-      <div class="absolute bottom-2.5 left-2 sm:bottom-4 sm:left-3 z-20 flex items-stretch gap-1.5 sm:gap-2 max-w-[calc(100vw-16px)]">
-        <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-xl sm:rounded-2xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-lg w-56 sm:w-84 flex flex-col justify-between min-w-0">
-          <div class="flex items-center justify-between text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-audit-ink mb-1 sm:mb-1.5">
+      <div class="absolute bottom-3 left-2.5 sm:bottom-4 sm:left-3 z-20 flex items-stretch gap-2 max-w-[calc(100vw-20px)]">
+        <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2.5 shadow-lg w-72 sm:w-84 flex flex-col justify-between">
+          <div class="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-audit-ink mb-1.5">
             <span>Walkability Rating</span>
-            <span class="font-mono text-[9px] sm:text-[10px] text-audit-muted">0–100</span>
+            <span class="font-mono text-[10px] text-audit-muted">0–100</span>
           </div>
-          <div class="flex items-center gap-1 sm:gap-1.5 text-[9px] sm:text-[10px] font-mono font-bold text-audit-slate tabular-nums">
+          <div class="flex items-center gap-1.5 text-[10px] font-mono font-bold text-audit-slate tabular-nums">
             <span class="shrink-0 text-audit-ink">Bad</span>
             <div class="flex-1 min-w-0">
-              <div class="h-2 sm:h-2.5 w-full rounded-full border border-black/10"
+              <div class="h-2.5 w-full rounded-full border border-black/10"
                 style="background: linear-gradient(90deg, #4A0404 0%, #991B1B 25%, #D97706 50%, #4D7C0F 75%, #16A34A 100%);">
               </div>
-              <div class="flex justify-between mt-0.5 sm:mt-1">
+              <div class="flex justify-between mt-1">
                 <span>0</span>
                 <span>25</span>
                 <span>50</span>
@@ -427,33 +372,33 @@
             </div>
             <span class="shrink-0 text-audit-ink">Good</span>
           </div>
-          <div class="mt-1 sm:mt-1.5 pt-1 border-t border-gray-100 text-[9px] sm:text-[10px] text-audit-muted flex items-center justify-between gap-1.5">
-            <span class="truncate">Source: Walking Project Database</span>
-            <span id="dashboard-db-pill" class="inline-flex items-center gap-1 font-mono font-semibold text-audit-slate shrink-0">
-              <span id="dashboard-db-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-              <span id="dashboard-db-text">Cloud · checking</span>
+          <div class="mt-1.5 pt-1 border-t border-gray-100 text-[10px] text-audit-muted flex items-center justify-between gap-2">
+            <span>Source: Walking Project Database</span>
+            <span id="dashboard-footer-status-pill" class="inline-flex items-center gap-1.5 font-mono font-semibold text-audit-slate shrink-0">
+              <span id="dashboard-footer-status-dot" data-supabase-status-dot class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+              <span id="dashboard-footer-status-label" data-supabase-status-label>Checking connection...</span>
             </span>
           </div>
         </div>
 
         <button id="map-basemap-pill" type="button" onclick="toggleBasemap()" aria-label="Toggle between Street and Satellite basemap"
-          class="bg-white/95 hover:bg-gray-50 backdrop-blur-md border border-audit-line rounded-xl sm:rounded-2xl px-2.5 sm:px-3.5 py-2 sm:py-2.5 shadow-lg flex flex-col items-center justify-center gap-1 text-audit-ink transition shrink-0">
-          <span id="map-basemap-emoji" class="text-lg sm:text-xl leading-none" aria-hidden="true">🌏︎</span>
-          <span id="map-basemap-label" class="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-audit-slate">Street</span>
+          class="bg-white/95 hover:bg-gray-50 backdrop-blur-md border border-audit-line rounded-2xl px-3.5 py-2.5 shadow-lg flex flex-col items-center justify-center gap-1 text-audit-ink transition shrink-0">
+          <span id="map-basemap-emoji" class="text-xl leading-none" aria-hidden="true">🌏︎</span>
+          <span id="map-basemap-label" class="text-[10px] font-bold uppercase tracking-wider text-audit-slate">Street</span>
         </button>
       </div>
 
       <!-- Collapsible Translucent Gaussian-Blurred Right Inspector Sidebar -->
       <aside id="inspector-sidebar"
-        class="absolute top-0 right-0 h-full w-full sm:w-[410px] lg:w-[440px] max-w-full border-l border-audit-line shadow-2xl z-30 flex flex-col transition-transform duration-200 translate-x-0">
-        <div id="inspector-header" class="px-3.5 sm:px-4 py-3 sm:py-3.5 border-b border-white/10 bg-audit-ink text-white flex items-center justify-between gap-2 sm:gap-3 shrink-0 transition-colors">
+        class="absolute top-0 right-0 h-full w-full sm:w-[410px] lg:w-[440px] max-w-full border-l border-audit-line shadow-2xl z-20 flex flex-col transition-transform duration-200 translate-x-0">
+        <div id="inspector-header" class="px-4 py-3.5 border-b border-white/10 bg-audit-ink text-white flex items-center justify-between gap-3 shrink-0 transition-colors">
           <div class="min-w-0 flex-1">
             <div id="inspector-kicker" class="text-[10px] font-extrabold uppercase tracking-wider text-audit-accent truncate">Road Segment Inspector</div>
             <h2 id="inspector-title" class="text-sm sm:text-base font-extrabold text-white break-words leading-snug">Select a Road on Map</h2>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" onclick="fitMapToAllSegments()" title="Fit map to all visible segments"
-              class="px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-white/20 text-white transition whitespace-nowrap">
+              class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-white/20 text-white transition whitespace-nowrap">
               Fit All
             </button>
             <button type="button" onclick="toggleInspectorSidebar()" aria-label="Close inspector sidebar"
@@ -462,57 +407,29 @@
             </button>
           </div>
         </div>
-        <div id="inspector-content" class="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3.5 sm:space-y-4"></div>
+        <div id="inspector-content" class="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4"></div>
       </aside>
     </div>
-
-    <!-- Clean Dashboard Footer with Supabase Status, Export Controls & Methodology -->
-    <footer class="bg-audit-ink text-gray-300 border-t border-white/10 px-3 sm:px-6 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[11px] z-20 relative">
-      <div class="flex items-center gap-2 min-w-0">
-        <span id="dashboard-footer-dot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
-        <span class="font-semibold text-white shrink-0">Supabase:</span>
-        <span id="dashboard-footer-supabase-status" class="truncate text-gray-300">Checking connection...</span>
-        <button type="button" onclick="refreshFromCloud(true)"
-          class="ml-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white font-semibold transition shrink-0">
-          Sync
-        </button>
-      </div>
-      <div class="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="exportSavedJson()"
-            class="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-semibold transition">
-            Export JSON
-          </button>
-          <button type="button" onclick="exportSavedCsv()"
-            class="px-2.5 py-1 rounded-md bg-audit-accentSoft text-audit-ink hover:bg-audit-accent font-bold transition">
-            Export CSV
-          </button>
-        </div>
-        <button type="button" onclick="toggleWeightsInfo()" class="font-bold text-audit-accent underline shrink-0">
-          Weights (i)
-        </button>
-      </div>
-    </footer>
   </section>
 
-  <!-- MODE 2: AUDIT MODE (AUDIT FORM, ANALYTICS & SAVED SUBMISSIONS) -->
-  <section id="mode-audit" class="hidden min-h-[calc(100vh-68px)] flex flex-col justify-between bg-audit-canvas" aria-label="Field Audit Mode">
-    <main id="main-app-content" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
+  <!-- MODE 2: AUDIT MODE (AUDIT FORM, ANALYSIS & SUBMISSIONS) -->
+  <section id="mode-audit" class="hidden min-h-[calc(100dvh-68px)] flex flex-col justify-between bg-audit-canvas" aria-label="Field Audit Mode">
+    <main id="main-app-content" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6">
 
       <!-- Dismissible Notification Banner -->
       <div id="status-banner" class="hidden" role="status" aria-live="polite">
-        <div id="status-banner-box" class="rounded-xl px-3.5 sm:px-4 py-3 border flex items-center justify-between gap-3 text-xs sm:text-sm font-medium shadow-xs">
-          <span id="status-banner-text" class="break-words"></span>
+        <div id="status-banner-box" class="rounded-xl px-4 py-3 border flex items-center justify-between gap-3 text-xs sm:text-sm font-medium shadow-xs">
+          <span id="status-banner-text"></span>
           <button type="button" onclick="hideBanner()" aria-label="Dismiss notification"
-            class="px-2 py-0.5 rounded-lg text-xs font-bold opacity-75 hover:opacity-100 shrink-0">
+            class="px-2 py-0.5 rounded-lg text-xs font-bold opacity-75 hover:opacity-100">
             ✕
           </button>
         </div>
       </div>
 
       <!-- SUB-VIEW 1: AUDIT FORM -->
-      <div id="view-audit" class="space-y-4 sm:space-y-6">
-        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 sm:gap-4">
+      <div id="view-audit" class="space-y-5 sm:space-y-6">
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
           <div class="space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-audit-accent text-audit-ink">
@@ -522,13 +439,13 @@
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+          <div class="flex flex-wrap items-center gap-2.5 shrink-0">
             <button type="button" onclick="switchAppMode('dashboard')"
-              class="flex-1 sm:flex-initial px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gray-100 text-audit-ink border border-gray-200 hover:bg-gray-200 transition whitespace-nowrap">
+              class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gray-100 text-audit-ink border border-gray-200 hover:bg-gray-200 transition">
               ← Back to Dashboard
             </button>
             <button type="button" onclick="resetFreshBlankSession()"
-              class="flex-1 sm:flex-initial px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-gray-100 text-audit-slate border border-audit-line hover:bg-gray-200 transition whitespace-nowrap">
+              class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-gray-100 text-audit-slate border border-audit-line hover:bg-gray-200 transition">
               Reset Blank
             </button>
           </div>
@@ -538,7 +455,7 @@
         <div id="readonly-inspection-notice" class="hidden rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3.5 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs">
           <div>
             <strong class="font-extrabold">Read-Only Inspection Mode:</strong>
-            <span>You are signed out, so existing saved submissions cannot be edited. Sign in on the Saved tab to edit or start a new audit.</span>
+            <span>You are signed out, so existing saved submissions cannot be edited. Sign in on the Submissions tab to edit or start a new audit.</span>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <button type="button" onclick="openSavedTabFromHeader()"
@@ -571,7 +488,6 @@
             </div>
           </div>
 
-          <!-- Existing Road Picker List -->
           <div id="existing-road-picker-panel" class="hidden pt-3 border-t border-audit-line space-y-3">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div class="text-xs font-bold text-audit-ink">Select an Existing Road to Rate</div>
@@ -583,220 +499,220 @@
           </div>
         </div>
 
-        <!-- Rating Form Container -->
-        <div id="audit-rating-form-container" class="space-y-4 sm:space-y-6">
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-            <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4 sm:space-y-5">
-              <div id="existing-road-locked-notice" class="hidden rounded-xl bg-audit-accentSoft border border-audit-accent px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-audit-ink">
-                <div>
-                  <strong id="locked-road-badge-title">Existing Road Locked · Timing Slot Editable</strong>
-                  <span id="locked-road-id-label" class="font-mono ml-1.5 text-[11px] text-audit-slate"></span>
-                </div>
-                <button type="button" onclick="returnToExistingRoadList()" class="underline font-bold text-audit-ink shrink-0">
-                  Change Road
-                </button>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-                <div>
-                  <label for="input-road-name" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                    Road / Street Name *
-                  </label>
-                  <input id="input-road-name" type="text" maxlength="100"
-                    placeholder="e.g., Swami Vivekananda Road"
-                    oninput="updateRoadMeta('roadName', this.value)"
-                    class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+        <!-- Audit Rating Form -->
+        <div id="audit-rating-form-container" class="space-y-5 sm:space-y-6">
+          <div id="audit-form-body" class="space-y-5 sm:space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+              <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-5">
+                <div id="existing-road-locked-notice" class="hidden rounded-xl bg-audit-accentSoft border border-audit-accent px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-audit-ink">
+                  <div>
+                    <strong id="locked-road-badge-title">Existing Road Locked · Timing Slot Editable</strong>
+                    <span id="locked-road-id-label" class="font-mono ml-1.5 text-[11px] text-audit-slate"></span>
+                  </div>
+                  <button type="button" onclick="returnToExistingRoadList()" class="underline font-bold text-audit-ink">
+                    Change Road
+                  </button>
                 </div>
 
-                <div>
-                  <label for="input-audit-date" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                    Audit Date *
-                  </label>
-                  <input id="input-audit-date" type="date"
-                    oninput="updateRoadMeta('auditDate', this.value)"
-                    class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-mono font-medium text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
-                </div>
-              </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label for="input-road-name" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                      Road / Street Name *
+                    </label>
+                    <input id="input-road-name" type="text" maxlength="100"
+                      placeholder="e.g., Swami Vivekananda Road"
+                      oninput="updateRoadMeta('roadName', this.value)"
+                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+                  </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-                <div>
-                  <label for="input-locality" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                    MMR Locality / Area
-                  </label>
-                  <input id="input-locality" list="mumbai-wards-list" type="text" maxlength="80"
-                    placeholder="e.g., Santacruz, Bandra West"
-                    oninput="updateRoadMeta('locality', this.value)"
-                    class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
-                  <datalist id="mumbai-wards-list">
-                    <option value="Colaba"></option>
-                    <option value="Fort"></option>
-                    <option value="Marine Lines"></option>
-                    <option value="Churchgate"></option>
-                    <option value="Worli"></option>
-                    <option value="Prabhadevi"></option>
-                    <option value="Dadar"></option>
-                    <option value="Matunga"></option>
-                    <option value="Mahim"></option>
-                    <option value="Bandra West"></option>
-                    <option value="Khar"></option>
-                    <option value="Santacruz"></option>
-                    <option value="Juhu"></option>
-                    <option value="Vile Parle"></option>
-                    <option value="Andheri West"></option>
-                    <option value="Lokhandwala"></option>
-                    <option value="Andheri East"></option>
-                    <option value="Powai"></option>
-                    <option value="Ghatkopar"></option>
-                    <option value="Mulund"></option>
-                    <option value="Borivali"></option>
-                    <option value="Kandivali"></option>
-                    <option value="Thane West"></option>
-                    <option value="Navi Mumbai"></option>
-                  </datalist>
+                  <div>
+                    <label for="input-audit-date" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                      Audit Date *
+                    </label>
+                    <input id="input-audit-date" type="date"
+                      oninput="updateRoadMeta('auditDate', this.value)"
+                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-mono font-medium text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+                  </div>
                 </div>
 
-                <div>
-                  <label for="input-stretch-notes" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                    Audited Stretch / Landmark Reference
-                  </label>
-                  <input id="input-stretch-notes" type="text" maxlength="140"
-                    placeholder="e.g., Santacruz Station to St. Teresa's High School"
-                    oninput="updateRoadMeta('stretchNotes', this.value)"
-                    class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
-                </div>
-              </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label for="input-locality" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                      MMR Locality / Area
+                    </label>
+                    <input id="input-locality" list="mumbai-wards-list" type="text" maxlength="80"
+                      placeholder="e.g., Santacruz, Bandra West"
+                      oninput="updateRoadMeta('locality', this.value)"
+                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+                    <datalist id="mumbai-wards-list">
+                      <option value="Colaba"></option>
+                      <option value="Fort"></option>
+                      <option value="Marine Lines"></option>
+                      <option value="Churchgate"></option>
+                      <option value="Worli"></option>
+                      <option value="Prabhadevi"></option>
+                      <option value="Dadar"></option>
+                      <option value="Matunga"></option>
+                      <option value="Mahim"></option>
+                      <option value="Bandra West"></option>
+                      <option value="Khar"></option>
+                      <option value="Santacruz"></option>
+                      <option value="Juhu"></option>
+                      <option value="Vile Parle"></option>
+                      <option value="Andheri West"></option>
+                      <option value="Lokhandwala"></option>
+                      <option value="Andheri East"></option>
+                      <option value="Powai"></option>
+                      <option value="Ghatkopar"></option>
+                      <option value="Mulund"></option>
+                      <option value="Borivali"></option>
+                      <option value="Kandivali"></option>
+                      <option value="Thane West"></option>
+                      <option value="Navi Mumbai"></option>
+                    </datalist>
+                  </div>
 
-              <!-- Timing Slot Selector -->
-              <div class="space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
-                    Timing Slot
-                  </span>
-                  <span id="timing-slot-mode-badge" class="text-[11px] font-semibold text-audit-slate">Editable</span>
+                  <div>
+                    <label for="input-stretch-notes" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                      Audited Stretch / Landmark Reference
+                    </label>
+                    <input id="input-stretch-notes" type="text" maxlength="140"
+                      placeholder="e.g., Santacruz Station to St. Teresa's High School"
+                      oninput="updateRoadMeta('stretchNotes', this.value)"
+                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+                  </div>
                 </div>
-                <div id="timing-slot-buttons" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
-              </div>
 
-              <!-- Audited Street Route (Up to 50 Waypoints within MMR) -->
-              <div class="space-y-2.5 pt-2 border-t border-audit-line">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="min-w-0">
+                <!-- Timing Slot Selector -->
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between gap-2">
                     <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
-                      Audited Street Route (Up to 50 Waypoints · MMR Only)
+                      Timing Slot
                     </span>
-                    <span id="map-click-instruction" class="text-[11px] text-audit-muted block">
-                      Click inside MMR to place Start, add bend points (max 50 waypoints), and click the final Stop point.
-                    </span>
+                    <span id="timing-slot-mode-badge" class="text-[11px] font-semibold text-audit-slate">Editable</span>
                   </div>
-                  <div id="path-edit-controls" class="flex items-center gap-1.5 flex-wrap">
-                    <button id="map-layer-toggle-btn" type="button" onclick="toggleMapBasemapMode()"
-                      class="px-2.5 py-1 rounded-lg text-xs font-bold bg-audit-accentSoft text-audit-ink border border-audit-accent hover:bg-audit-accent/40 transition">
-                      Basemap: Street
-                    </button>
-                    <button id="undo-point-btn" type="button" onclick="undoLastAuditPoint()"
-                      class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-audit-slate border border-gray-200 hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
-                      Undo Point
-                    </button>
-                    <button id="clear-line-btn" type="button" onclick="clearAuditLine()"
-                      class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-audit-slate border border-gray-200 hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
-                      Clear Line
-                    </button>
-                  </div>
+                  <div id="timing-slot-buttons" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
                 </div>
 
-                <div id="audit-line-map" class="rounded-xl border border-gray-300 overflow-hidden bg-gray-100"></div>
+                <!-- Audited Street Route -->
+                <div class="space-y-2.5 pt-2 border-t border-audit-line">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
+                        Audited Street Route (Up to 50 Waypoints · MMR Only)
+                      </span>
+                      <span id="map-click-instruction" class="text-[11px] text-audit-muted">
+                        Click inside MMR to place Start, add bend points (max 50 waypoints), and click the final Stop point.
+                      </span>
+                    </div>
+                    <div id="path-edit-controls" class="flex items-center gap-1.5 flex-wrap">
+                      <button id="map-layer-toggle-btn" type="button" onclick="toggleMapBasemapMode()"
+                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-audit-accentSoft text-audit-ink border border-audit-accent hover:bg-audit-accent/40 transition">
+                        Basemap: Street
+                      </button>
+                      <button id="undo-point-btn" type="button" onclick="undoLastAuditPoint()"
+                        class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-audit-slate border border-gray-200 hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
+                        Undo Point
+                      </button>
+                      <button id="clear-line-btn" type="button" onclick="clearAuditLine()"
+                        class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-audit-slate border border-gray-200 hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
+                        Clear Line
+                      </button>
+                    </div>
+                  </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2 min-w-0">
-                    <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">End / Waypoints (Max 50)</span>
-                    <span id="stop-coord-display" class="font-mono font-semibold text-audit-ink tabular-nums break-all">—</span>
+                  <div id="audit-line-map" class="h-[380px] sm:h-[250px] rounded-xl border border-gray-300 overflow-hidden bg-gray-100"></div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
+                      <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">End / Waypoints (Max 50)</span>
+                      <span id="stop-coord-display" class="font-mono font-semibold text-audit-ink tabular-nums">—</span>
+                    </div>
+                    <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
+                      <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audited Route Length</span>
+                      <span id="line-length-display" class="font-mono font-semibold text-audit-ink tabular-nums">—</span>
+                    </div>
                   </div>
-                  <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2 min-w-0">
-                    <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audited Route Length</span>
-                    <span id="line-length-display" class="font-mono font-semibold text-audit-ink tabular-nums">—</span>
+                </div>
+              </div>
+
+              <div class="lg:col-span-5 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col justify-between space-y-4">
+                <div class="space-y-4">
+                  <div>
+                    <label for="reviewer-name-input" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                      Reviewer Name
+                    </label>
+                    <input id="reviewer-name-input" type="text" maxlength="40" value=""
+                      placeholder=""
+                      oninput="updateSessionReviewerName(this.value)"
+                      class="w-full rounded-xl border border-gray-300 bg-gray-50/80 px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 placeholder:font-normal focus:bg-white focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
                   </div>
+
+                  <div id="reviewer-roster-list" class="space-y-2"></div>
+                </div>
+
+                <div class="pt-3 border-t border-audit-line flex items-center justify-between text-xs text-audit-muted">
+                  <span>Parameter Weights &amp; Method</span>
+                  <button type="button" onclick="toggleWeightsInfo()" class="font-mono font-bold text-audit-ink underline">
+                    i
+                  </button>
                 </div>
               </div>
             </div>
 
-            <div class="lg:col-span-5 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col justify-between space-y-4">
-              <div class="space-y-4">
-                <div>
-                  <label for="reviewer-name-input" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                    Reviewer Name
-                  </label>
-                  <input id="reviewer-name-input" type="text" maxlength="40"
-                    placeholder="Anonymous Sunbird"
-                    oninput="updateSessionReviewerName(this.value)"
-                    class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-bold text-audit-ink placeholder:text-gray-400 placeholder:font-medium focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
-                </div>
+            <div id="live-score-summary" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
 
-                <div id="reviewer-roster-list" class="space-y-2"></div>
+            <div class="bg-audit-ink text-white rounded-2xl p-4 sm:p-5 shadow-xs space-y-2">
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">
+                MUMBAI STATE OF WALKING
               </div>
+              <h3 id="active-context-heading" class="text-base sm:text-lg font-bold">
+                Anonymous Reviewer
+              </h3>
+            </div>
 
-              <div class="pt-3 border-t border-audit-line flex items-center justify-between text-xs text-audit-muted">
-                <span>Parameter Weights &amp; Method</span>
-                <button type="button" onclick="toggleWeightsInfo()" class="font-mono font-bold text-audit-ink underline">
-                  i
+            <div id="parameters-list" class="space-y-4"></div>
+
+            <div id="submit-feedback-card" class="hidden rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
+              <span id="submit-feedback-text"></span>
+              <button type="button" onclick="switchAppMode('dashboard')"
+                class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition shrink-0">
+                View on Map →
+              </button>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div class="text-xs sm:text-sm font-semibold text-audit-slate">
+                Road: <strong id="footer-road-label" class="text-audit-ink">this road</strong>
+                <span id="footer-form-helper" class="block sm:inline sm:ml-2 text-xs text-audit-muted">Scores for all 7 parameters marked with * are required; notes are optional.</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2.5">
+                <button id="submit-audit-btn" type="button" onclick="submitCurrentRoadAudit()"
+                  class="px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2">
+                  <span id="submit-btn-spinner" class="hidden w-4 h-4 border-2 border-audit-ink/30 border-t-audit-ink rounded-full animate-spin"></span>
+                  <span id="submit-btn-label">Submit Audit</span>
                 </button>
               </div>
-            </div>
-          </div>
-
-          <div id="live-score-summary" class="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4"></div>
-
-          <div class="bg-audit-ink text-white rounded-2xl p-4 sm:p-5 shadow-xs space-y-2">
-            <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">
-              MUMBAI STATE OF WALKING
-            </div>
-            <h3 id="active-context-heading" class="text-base sm:text-lg font-bold">
-              Anonymous Sunbird
-            </h3>
-          </div>
-
-          <div id="parameters-list" class="space-y-3.5 sm:space-y-4"></div>
-
-          <!-- Inline Submit Feedback Callout -->
-          <div id="submit-feedback-card" class="hidden rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <span id="submit-feedback-text" class="break-words"></span>
-            <button type="button" onclick="switchAppMode('dashboard')"
-              class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition shrink-0 self-start sm:self-auto">
-              View on Map →
-            </button>
-          </div>
-
-          <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div class="text-xs sm:text-sm font-semibold text-audit-slate">
-              Road: <strong id="footer-road-label" class="text-audit-ink">this road</strong>
-              <span id="footer-form-helper" class="block sm:inline sm:ml-2 text-xs text-audit-muted">Scores for all 7 parameters marked with * are required; notes are optional.</span>
-            </div>
-            <div class="flex flex-wrap items-center gap-2.5">
-              <button id="submit-audit-btn" type="button" onclick="submitCurrentRoadAudit()"
-                class="w-full sm:w-auto justify-center px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2">
-                <span id="submit-btn-spinner" class="hidden w-4 h-4 border-2 border-audit-ink/30 border-t-audit-ink rounded-full animate-spin"></span>
-                <span id="submit-btn-label">Submit Audit</span>
-              </button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- SUB-VIEW 2: ANALYTICS & COMPARISON -->
+      <!-- SUB-VIEW 2: ANALYSIS ACROSS SUBMITTED ROADS & SUBMISSIONS -->
       <div id="view-analytics" class="hidden space-y-6">
         <div id="analytics-container" class="space-y-6"></div>
       </div>
 
-      <!-- SUB-VIEW 3: SAVED SUBMISSIONS & EXPORT -->
-      <div id="view-saved" class="hidden space-y-4 sm:space-y-6">
+      <!-- SUB-VIEW 3: SUBMISSIONS & EXPORT -->
+      <div id="view-saved" class="hidden space-y-5 sm:space-y-6">
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h2 class="text-base sm:text-lg font-bold text-audit-ink">Saved Submissions &amp; Export</h2>
+          <div class="space-y-0.5">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">
+              Submissions Section
+            </div>
+            <h2 class="text-base sm:text-lg font-bold text-audit-ink">Submissions &amp; Export</h2>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="switchView('audit')"
-              class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
-              + New Audit
-            </button>
             <button id="clear-all-saved-btn" type="button" onclick="clearSavedRoads()"
               class="hidden px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
               Clear All
@@ -804,11 +720,40 @@
           </div>
         </div>
 
-        <!-- Jump-to-Entry by Review ID Bar -->
+        <!-- Inline Submission Inspector Drawer inside Submissions (with Prev / Next / Close controls) -->
+        <div id="submissions-inline-audit-drawer" class="hidden bg-white rounded-2xl border-2 border-audit-accent shadow-md overflow-hidden">
+          <div class="bg-audit-ink text-white px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div class="min-w-0">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-accent">
+                Submissions · Submission Inspector
+              </div>
+              <h3 id="inline-inspector-drawer-title" class="text-sm sm:text-base font-extrabold text-white truncate">
+                Submission Inspector
+              </h3>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button id="inline-inspector-prev-btn" type="button" onclick="stepInlineSubmissionInspector(-1)"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-40 disabled:cursor-not-allowed">
+                ← Prev
+              </button>
+              <button id="inline-inspector-next-btn" type="button" onclick="stepInlineSubmissionInspector(1)"
+                class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white transition disabled:opacity-40 disabled:cursor-not-allowed">
+                Next →
+              </button>
+              <button type="button" onclick="closeSubmissionsInlineInspector()"
+                class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
+                Close Inspector ✕
+              </button>
+            </div>
+          </div>
+          <div id="submissions-inline-inspector-body" class="p-4 sm:p-5 bg-audit-canvas/60 space-y-4"></div>
+        </div>
+
+        <!-- Jump-to-Entry by Review ID Bar (Signed-in users) -->
         <div id="saved-jump-bar" class="hidden bg-audit-accentSoft/80 rounded-2xl border border-audit-accent shadow-xs p-4 flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div class="text-xs text-audit-ink">
             <strong class="font-extrabold uppercase tracking-wider">Jump to Review ID</strong>
-            <span class="block sm:inline sm:ml-1.5 text-audit-slate">Locate a primary Review ID (e.g., <code class="font-mono font-bold">REV-...</code>) to review or delete an entry.</span>
+            <span class="block sm:inline sm:ml-1.5 text-audit-slate">Locate a primary Review ID (e.g., <code class="font-mono font-bold">REV-...</code>) to inspect or delete an entry.</span>
           </div>
           <div class="flex items-center gap-2 w-full sm:w-auto">
             <input id="jump-review-id-input" type="text" placeholder="Enter Review ID (e.g. REV-...)"
@@ -823,7 +768,7 @@
 
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
           <div class="flex-1 max-w-md">
-            <label for="saved-search-input" class="sr-only">Search saved submissions</label>
+            <label for="saved-search-input" class="sr-only">Search submissions</label>
             <input id="saved-search-input" type="text" placeholder="Filter by Review ID, road name, or locality..."
               oninput="renderSavedRoadsView()"
               class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent" />
@@ -831,7 +776,7 @@
           <div class="flex items-center gap-2">
             <label for="saved-sort-select" class="text-xs font-bold uppercase tracking-wider text-audit-muted">Sort</label>
             <select id="saved-sort-select" onchange="renderSavedRoadsView()"
-              class="flex-1 sm:flex-initial rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              class="rounded-xl border border-gray-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
               <option value="newest">Newest First</option>
               <option value="oldest">Oldest First</option>
               <option value="score-high">Highest Walkability Rating</option>
@@ -841,9 +786,27 @@
           </div>
         </div>
 
+        <!-- Export Controls & Full-Database Note Right Above #saved-roads-list -->
+        <div id="saved-export-bar" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <p class="text-xs text-audit-slate leading-relaxed flex items-start sm:items-center gap-2">
+            <span class="inline-flex w-5 h-5 rounded-full bg-audit-accentSoft border border-audit-accent text-audit-ink text-[11px] font-extrabold items-center justify-center shrink-0">i</span>
+            <span><strong class="font-bold text-audit-ink">Full Database Export:</strong> Export JSON and Export CSV export the full database of submissions.</span>
+          </p>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="exportSavedJson()"
+              class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-audit-ink text-white hover:bg-gray-800 transition whitespace-nowrap">
+              Export JSON
+            </button>
+            <button type="button" onclick="exportSavedCsv()"
+              class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-audit-accentSoft text-audit-ink border border-audit-accent hover:bg-audit-accent/30 transition whitespace-nowrap">
+              Export CSV
+            </button>
+          </div>
+        </div>
+
         <div id="saved-roads-list" class="space-y-4"></div>
 
-        <!-- Minimalist Plain-Text Auth Link at Bottom of Saved Tab -->
+        <!-- Minimalist Plain-Text Auth Link at Bottom of Submissions Tab -->
         <div id="saved-bottom-auth" class="pt-2 pb-1 text-xs text-audit-muted">
           <span id="saved-auth-status"></span>
           <a id="saved-auth-link" href="#auth" onclick="handleAuthLinkClick(event)" class="underline text-audit-ink hover:text-audit-slate">Sign in</a>
@@ -860,40 +823,31 @@
       </div>
     </main>
 
-    <footer id="main-app-footer" class="border-t border-audit-line bg-white mt-10">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-audit-muted">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <span>Source: Walking Project Database</span>
-          <span class="hidden sm:inline text-gray-300">·</span>
-          <button type="button" onclick="refreshFromCloud(true)" title="Click to test or sync Supabase cloud connection"
-            class="inline-flex items-center gap-1.5 font-mono font-semibold text-audit-slate hover:text-audit-ink transition">
-            <span id="audit-footer-db-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
-            <span id="audit-footer-db-text">Supabase · checking</span>
-          </button>
+    <!-- Audit Mode Footer -->
+    <footer id="main-app-footer" class="bg-white border-t border-audit-line px-4 sm:px-6 lg:px-8 py-4 text-xs text-audit-muted">
+      <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <span>Mumbai State of Walking · Walking Project Database</span>
+          <span class="inline-flex items-center gap-1.5 font-mono text-[11px] text-audit-slate">
+            <span id="audit-footer-status-dot" data-supabase-status-dot class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+            <span id="audit-footer-status-label" data-supabase-status-label>Checking connection...</span>
+          </span>
         </div>
-
         <div class="flex flex-wrap items-center justify-between sm:justify-end gap-2">
-          <button type="button" onclick="exportSavedJson()"
-            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-audit-ink text-white hover:bg-gray-800 transition">
-            Export JSON
-          </button>
-          <button type="button" onclick="exportSavedCsv()"
-            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-audit-accentSoft text-audit-ink border border-audit-accent hover:bg-audit-accent/30 transition">
-            Export CSV
-          </button>
-          <button type="button" onclick="toggleWeightsInfo()" class="font-bold text-audit-ink underline ml-1">
-            Methodology &amp; Weights (i)
-          </button>
+          <a href="mailto:info@walkingproject.org"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold text-audit-ink underline hover:text-audit-slate transition">
+            Mail the devs
+          </a>
         </div>
       </div>
     </footer>
   </section>
 
   <!-- Centered Weights & Calculation Modal -->
-  <div id="weights-info-panel" class="hidden fixed inset-0 z-50 bg-audit-canvas/75 backdrop-blur-lg flex items-center justify-center p-3 sm:p-6 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="weights-modal-title">
-    <div class="w-full max-w-2xl bg-white/95 backdrop-blur-xl rounded-2xl border-2 border-audit-accent shadow-2xl p-4 sm:p-7 space-y-4 max-h-[90vh] overflow-y-auto">
-      <div class="flex items-start justify-between gap-3 sm:gap-4 border-b border-audit-line pb-3.5">
-        <div class="min-w-0">
+  <div id="weights-info-panel" class="hidden fixed inset-0 z-50 bg-audit-canvas/75 backdrop-blur-lg flex items-center justify-center p-4 sm:p-6 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="weights-modal-title">
+    <div class="w-full max-w-2xl bg-white/95 backdrop-blur-xl rounded-2xl border-2 border-audit-accent shadow-2xl p-5 sm:p-7 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-4 border-b border-audit-line pb-3.5">
+        <div>
           <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">
             Walking Project · State of Walking Database
           </div>
@@ -907,7 +861,6 @@
       </div>
 
       <div class="space-y-3.5 text-xs sm:text-sm text-audit-slate leading-relaxed">
-        <!-- 1. Purpose & Walking Project Database -->
         <div class="rounded-xl bg-white border border-audit-line p-3.5 space-y-1.5">
           <div class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">
             1. State of Walking Database &amp; Public Dashboard
@@ -917,7 +870,6 @@
           </p>
         </div>
 
-        <!-- 2. Auditing New Roads or Adding Reviews to Existing Roads -->
         <div class="rounded-xl bg-white border border-audit-line p-3.5 space-y-1.5">
           <div class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">
             2. Reviewing New Roads or Adding to Existing Roads
@@ -927,7 +879,6 @@
           </p>
         </div>
 
-        <!-- 3. Parameter Weights Calculation (Total = 100, Uniform List Without Separation) -->
         <div class="rounded-xl bg-audit-accentSoft/70 border border-audit-accent p-3.5 space-y-2">
           <div class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">
             3. Parameter Weights &amp; Submission Score Calculation (Total = 100)
@@ -949,7 +900,6 @@
           </div>
         </div>
 
-        <!-- 4. Median Aggregation Across Multiple Reviews -->
         <div class="rounded-xl bg-white border border-audit-line p-3.5 space-y-1.5">
           <div class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">
             4. Median Aggregation Across Multiple Reviews
@@ -989,51 +939,70 @@
 
   <script>
     // =======================================================================
-    // 1. SUPABASE CONFIGURATION & SESSION AUTH
+    // 1. HTML ESCAPING & SAFE HELPERS
+    // =======================================================================
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeAttr(value) {
+      return escapeHtml(value).replace(/`/g, '&#96;');
+    }
+
+    // =======================================================================
+    // 2. SUPABASE CONFIGURATION, SESSION ANONYMOUS NAME & STATUS INDICATOR
     // =======================================================================
     const SUPABASE_URL = 'https://mqnvywdmmgcgphtautur.supabase.co';
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_t4pgl5-Yiom3KE3oB2v0Cw_A9ImXn8L';
+
+    const DOCS_ANON_ANIMALS = [
+      'Aardvark', 'Axolotl', 'Binturong', 'Capybara', 'Cheetah', 'Chinchilla',
+      'Fennec Fox', 'Flamingo', 'Hedgehog', 'Heron', 'Iguana', 'Jackal',
+      'Kangaroo', 'Koala', 'Lemur', 'Lynx', 'Manatee', 'Meerkat',
+      'Mongoose', 'Narwhal', 'Ocelot', 'Okapi', 'Pangolin', 'Pelican',
+      'Platypus', 'Quokka', 'Red Panda', 'Raccoon', 'Seahorse', 'Sunbird',
+      'Tapir', 'Toucan', 'Wombat'
+    ];
+
+    function generateSessionAnonymousName() {
+      const animal = DOCS_ANON_ANIMALS[Math.floor(Math.random() * DOCS_ANON_ANIMALS.length)];
+      return `Anonymous ${animal}`;
+    }
+
+    let sessionAnonymousReviewerName = generateSessionAnonymousName();
+
+    function getEffectiveReviewerName(rawVal) {
+      const trimmed = String(rawVal ?? '').trim();
+      return trimmed || sessionAnonymousReviewerName;
+    }
 
     let supabaseSyncState = {
       status: 'checking',
       message: 'Checking connection...'
     };
 
-    function updateSupabaseStatusDisplay(status, message) {
-      const isConnected = status === 'connected';
-      const isChecking = status === 'checking';
-      const normalizedStatus = isConnected ? 'connected' : (isChecking ? 'checking' : 'error');
-      const label = isConnected
+    function updateSupabaseStatusDisplay(status) {
+      const normalized = status === 'connected' ? 'connected' : (status === 'error' ? 'error' : 'checking');
+      const displayText = normalized === 'connected'
         ? 'Connected'
-        : (isChecking ? 'Checking connection...' : 'Connection failed');
-      const detailMessage = typeof message === 'string' && message.trim()
-        ? message.trim()
-        : label;
+        : (normalized === 'error' ? 'Connection failed' : 'Checking connection...');
+      supabaseSyncState = { status: normalized, message: displayText };
 
-      supabaseSyncState = {
-        status: normalizedStatus,
-        message: detailMessage
-      };
+      document.querySelectorAll('[data-supabase-status-dot]').forEach(dot => {
+        dot.className = 'w-2 h-2 rounded-full shrink-0 ';
+        if (normalized === 'connected') dot.className += 'bg-emerald-500';
+        else if (normalized === 'error') dot.className += 'bg-rose-500';
+        else dot.className += 'bg-amber-400';
+      });
 
-      const pillText = document.getElementById('dashboard-db-text');
-      const pillDot = document.getElementById('dashboard-db-dot');
-      const footerText = document.getElementById('audit-footer-db-text');
-      const footerDot = document.getElementById('audit-footer-db-dot');
-      const dashFooterStatus = document.getElementById('dashboard-footer-supabase-status');
-      const dashFooterDot = document.getElementById('dashboard-footer-dot');
-
-      const dotClass = isConnected
-        ? 'bg-emerald-500'
-        : (isChecking ? 'bg-amber-400' : 'bg-rose-500');
-
-      if (pillDot) pillDot.className = `w-1.5 h-1.5 rounded-full ${dotClass}`;
-      if (pillText) pillText.textContent = label;
-
-      if (footerDot) footerDot.className = `w-2 h-2 rounded-full ${dotClass}`;
-      if (footerText) footerText.textContent = label;
-
-      if (dashFooterDot) dashFooterDot.className = `w-2 h-2 rounded-full ${dotClass} shrink-0`;
-      if (dashFooterStatus) dashFooterStatus.textContent = label;
+      document.querySelectorAll('[data-supabase-status-label]').forEach(el => {
+        el.textContent = displayText;
+      });
     }
 
     function hasValidSupabaseConfig() {
@@ -1049,14 +1018,7 @@
       if (window.supabase && typeof window.supabase.createClient === 'function' && hasValidSupabaseConfig()) {
         supabaseClient = window.supabase.createClient(
           SUPABASE_URL.trim().replace(/\/+$/, ''),
-          SUPABASE_PUBLISHABLE_KEY.trim(),
-          {
-            auth: {
-              persistSession: true,
-              autoRefreshToken: true,
-              detectSessionInUrl: false
-            }
-          }
+          SUPABASE_PUBLISHABLE_KEY.trim()
         );
       }
     } catch (initErr) {
@@ -1133,6 +1095,9 @@
 
       if (currentView === 'saved') {
         renderSavedRoadsView();
+        if (inlineInspectorOpen && inlineInspectorSubmissionId) {
+          renderInlineSubmissionInspector();
+        }
       }
       if (appMode === 'dashboard' && selectedSegmentId) {
         const slotFilter = document.getElementById('timing-filter-select')?.value || 'all';
@@ -1236,12 +1201,11 @@
     }
 
     // =======================================================================
-    // 2. CONSTANTS, MMR BOUNDARY & 7 WEIGHTED PARAMETERS (SUM = 100)
+    // 3. CONSTANTS, MMR BOUNDARY & 7 WEIGHTED PARAMETERS (SUM = 100)
     // =======================================================================
 
     const MAX_WAYPOINTS = 50;
 
-    // GeoJSON coordinates are [lng, lat]; Leaflet & point-in-polygon use [lat, lng]
     const MMR_GEOJSON_LNG_LAT = [
       [72.706269, 19.682343],
       [72.6958449, 19.4752092],
@@ -1464,7 +1428,7 @@
     const STORAGE_SEGMENTS_KEY = 'mumbai_road_audit_dashboard_segments_v2';
 
     // =======================================================================
-    // 3. PRIMARY REVIEW ID (REV-...), NUMERIC ROAD_ID & GEOMETRY HELPERS
+    // 4. PRIMARY REVIEW ID (REV-...), NUMERIC ROAD_ID & GEOMETRY HELPERS
     // =======================================================================
 
     function generatePrimaryReviewId() {
@@ -1619,11 +1583,6 @@
       return curved;
     }
 
-    function formatPathAsPipeString(pts) {
-      if (!Array.isArray(pts) || pts.length === 0) return '';
-      return pts.map(pt => `${pt.lat},${pt.lng}`).join('|');
-    }
-
     function formatCoordPoint(pt) {
       const clean = sanitizeCoordPoint(pt);
       if (!clean) return '—';
@@ -1692,54 +1651,8 @@
     }
 
     // =======================================================================
-    // 4. SUBMISSION MODEL (PRIMARY ID = REVIEW ID) & CLOUD-FIRST STORAGE
+    // 5. SUBMISSION MODEL (PRIMARY ID = REVIEW ID) & LOCAL STORAGE
     // =======================================================================
-
-    const ANONYMOUS_REVIEWER_NOUNS = [
-      'Sunbird',
-      'Pangolin',
-      'Flamingo',
-      'Mongoose',
-      'Banyan',
-      'Monsoon',
-      'Kingfisher',
-      'Loris',
-      'Pelican',
-      'Peafowl',
-      'Macaque',
-      'Turtle',
-      'Capybara',
-      'Heron',
-      'Otter',
-      'Ibex'
-    ];
-
-    let usedAnonymousNameIndices = [];
-
-    function generateAnonymousReviewerName() {
-      const availableIndices = ANONYMOUS_REVIEWER_NOUNS
-        .map((_, idx) => idx)
-        .filter(idx => !usedAnonymousNameIndices.includes(idx));
-
-      if (availableIndices.length === 0) {
-        usedAnonymousNameIndices = [];
-        ANONYMOUS_REVIEWER_NOUNS.forEach((_, idx) => availableIndices.push(idx));
-      }
-
-      const pickIdx = availableIndices[Math.floor(Math.random() * availableIndices.length)];
-      usedAnonymousNameIndices.push(pickIdx);
-      return `Anonymous ${ANONYMOUS_REVIEWER_NOUNS[pickIdx]}`;
-    }
-
-    function getEffectiveReviewerName(sessionObj = currentSession) {
-      if (!sessionObj) return generateAnonymousReviewerName();
-      const custom = String(sessionObj.reviewerName || '').trim();
-      if (custom) return custom;
-      if (!sessionObj.anonymousReviewerName) {
-        sessionObj.anonymousReviewerName = generateAnonymousReviewerName();
-      }
-      return sessionObj.anonymousReviewerName;
-    }
 
     function createEmptyScoresAndNotes() {
       const scores = {};
@@ -1757,12 +1670,6 @@
       const primaryId = typeof options.submissionId === 'string' && options.submissionId.trim()
         ? options.submissionId.trim()
         : generatePrimaryReviewId();
-      const generatedAnonName = typeof options.anonymousReviewerName === 'string' && options.anonymousReviewerName.trim()
-        ? options.anonymousReviewerName.trim()
-        : generateAnonymousReviewerName();
-      const initialReviewerName = typeof options.reviewerName === 'string'
-        ? options.reviewerName
-        : '';
       return {
         submissionId: primaryId,
         roadId: Number.isFinite(Number(options.roadId)) ? Number(options.roadId) : null,
@@ -1777,8 +1684,7 @@
         startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
         stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
         timingSlot: TIMING_SLOTS.some(s => s.id === options.timingSlot) ? options.timingSlot : 'evening',
-        reviewerName: initialReviewerName,
-        anonymousReviewerName: generatedAnonName,
+        reviewerName: typeof options.reviewerName === 'string' ? options.reviewerName : '',
         scores,
         notes,
         createdAt: new Date().toISOString()
@@ -1789,6 +1695,10 @@
     let roadSourceMode = 'new';
     let showExistingPicker = false;
     let isSubmittingAudit = false;
+
+    // Inline Submission Inspector state (inside Submissions view only)
+    let inlineInspectorOpen = false;
+    let inlineInspectorSubmissionId = null;
 
     function normalizeSubmission(raw) {
       const base = createBlankSession();
@@ -1812,10 +1722,7 @@
         : (typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : base.submissionId);
 
       const pathCoords = normalizePathCoords(raw.pathCoords, raw.startCoord, raw.stopCoord);
-      const rawReviewer = typeof raw.reviewerName === 'string' ? raw.reviewerName.trim() : '';
-      const anonFallback = typeof raw.anonymousReviewerName === 'string' && raw.anonymousReviewerName.trim()
-        ? raw.anonymousReviewerName.trim()
-        : (rawReviewer || generateAnonymousReviewerName());
+      const rawRev = typeof raw.reviewerName === 'string' ? raw.reviewerName.trim() : '';
       return {
         submissionId: preservedId,
         roadId: Number.isFinite(Number(raw.roadId)) ? Number(raw.roadId) : null,
@@ -1832,8 +1739,7 @@
         timingSlot: TIMING_SLOTS.some(s => s.id === raw.timingSlot)
           ? raw.timingSlot
           : (TIMING_SLOTS.some(s => s.id === raw.timing_slot) ? raw.timing_slot : 'evening'),
-        reviewerName: rawReviewer,
-        anonymousReviewerName: anonFallback,
+        reviewerName: rawRev || sessionAnonymousReviewerName,
         scores,
         notes,
         createdAt: typeof raw.createdAt === 'string' && raw.createdAt
@@ -1886,7 +1792,7 @@
     }
 
     // =======================================================================
-    // 5. SCORING & MEDIAN AGGREGATION BY NUMERIC ROAD_ID
+    // 6. SCORING & MEDIAN AGGREGATION BY NUMERIC ROAD_ID
     // =======================================================================
 
     function computeSubmissionWeightedScore(sub) {
@@ -1920,15 +1826,14 @@
         const roadId = Number.isFinite(Number(sub.roadId)) && Number(sub.roadId) >= 1
           ? Math.round(Number(sub.roadId))
           : allocateNextNumericRoadId(sub.roadName, sub.locality);
-        const effectiveReviewer = getEffectiveReviewerName(sub);
-        const normalizedSub = { ...sub, roadId, reviewerName: effectiveReviewer };
+        const normalizedSub = { ...sub, roadId };
 
         const score = computeSubmissionWeightedScore(normalizedSub);
         const record = {
           submissionId: normalizedSub.submissionId,
           auditDate: normalizedSub.auditDate,
           slotId: normalizedSub.timingSlot,
-          reviewerName: effectiveReviewer,
+          reviewerName: getEffectiveReviewerName(normalizedSub.reviewerName),
           score,
           paramScores: { ...normalizedSub.scores },
           paramNotes: { ...normalizedSub.notes }
@@ -1990,7 +1895,7 @@
     }
 
     // =======================================================================
-    // 6. CLOUD-AUTHORITATIVE SUPABASE SYNC
+    // 7. CLOUD-AUTHORITATIVE SUPABASE SYNC
     // =======================================================================
 
     function describeSupabaseError(err) {
@@ -2009,22 +1914,19 @@
 
     async function upsertSubmissionToSupabase(sub, medianRating) {
       if (!isSupabaseReady()) {
+        updateSupabaseStatusDisplay('error');
         return { ok: false, reason: 'not-configured', detail: 'Supabase client not initialized.' };
       }
       try {
-        const subWithReviewer = {
-          ...sub,
-          reviewerName: getEffectiveReviewerName(sub)
-        };
         const fullRow = {
-          id: subWithReviewer.submissionId,
-          road_id: Number(subWithReviewer.roadId),
-          road_name: subWithReviewer.roadName.trim(),
-          locality: (subWithReviewer.locality || 'Mumbai').trim(),
-          audit_date: subWithReviewer.auditDate || null,
-          timing_slot: subWithReviewer.timingSlot,
+          id: sub.submissionId,
+          road_id: Number(sub.roadId),
+          road_name: sub.roadName.trim(),
+          locality: (sub.locality || 'Mumbai').trim(),
+          audit_date: sub.auditDate || null,
+          timing_slot: sub.timingSlot,
           overall_median: medianRating,
-          audit_json: subWithReviewer,
+          audit_json: sub,
           updated_at: new Date().toISOString()
         };
         let { error } = await supabaseClient
@@ -2033,10 +1935,10 @@
 
         if (error && /column|schema cache/i.test(String(error.message || ''))) {
           const fallbackRow = {
-            id: subWithReviewer.submissionId,
-            road_id: Number(subWithReviewer.roadId),
-            road_name: subWithReviewer.roadName.trim(),
-            audit_json: subWithReviewer
+            id: sub.submissionId,
+            road_id: Number(sub.roadId),
+            road_name: sub.roadName.trim(),
+            audit_json: sub
           };
           const retry = await supabaseClient
             .from('road_audits')
@@ -2046,14 +1948,14 @@
 
         if (error) {
           const friendly = describeSupabaseError(error);
-          updateSupabaseStatusDisplay('error', friendly);
+          updateSupabaseStatusDisplay('error');
           return { ok: false, error, detail: friendly };
         }
-        updateSupabaseStatusDisplay('connected', 'Connected');
+        updateSupabaseStatusDisplay('connected');
         return { ok: true };
       } catch (err) {
         const friendly = describeSupabaseError(err);
-        updateSupabaseStatusDisplay('error', friendly);
+        updateSupabaseStatusDisplay('error');
         return { ok: false, error: err, detail: friendly };
       }
     }
@@ -2077,10 +1979,8 @@
     }
 
     async function refreshFromCloud(showFeedback = false) {
-      updateSupabaseStatusDisplay('checking', 'Checking connection...');
-
       if (!isSupabaseReady()) {
-        updateSupabaseStatusDisplay('error', 'Connection failed');
+        updateSupabaseStatusDisplay('error');
         const localOnly = loadSavedSubmissions();
         allSegments = rebuildSegmentsFromSubmissions(localOnly);
         persistSegmentsToStorage(allSegments);
@@ -2133,7 +2033,7 @@
         allSegments = rebuildSegmentsFromSubmissions(cloudList);
         persistSegmentsToStorage(allSegments);
 
-        updateSupabaseStatusDisplay('connected', 'Connected');
+        updateSupabaseStatusDisplay('connected');
 
         if (allSegments.length > 0) {
           if (!selectedSegmentId || !allSegments.some(s => s.id === selectedSegmentId)) {
@@ -2149,6 +2049,7 @@
         }
 
         if (currentView === 'saved') renderSavedRoadsView();
+        if (currentView === 'analytics') renderAnalyticsView();
         if (roadSourceMode === 'existing' && showExistingPicker) {
           renderExistingRoadPickerList();
         }
@@ -2156,7 +2057,7 @@
       } catch (err) {
         const friendly = describeSupabaseError(err);
         console.warn('Supabase sync note (falling back to local storage on error):', err);
-        updateSupabaseStatusDisplay('error', friendly);
+        updateSupabaseStatusDisplay('error');
 
         const localFallback = loadSavedSubmissions();
         allSegments = rebuildSegmentsFromSubmissions(localFallback);
@@ -2165,25 +2066,29 @@
         }
         applyFiltersAndRender();
         if (currentView === 'saved') renderSavedRoadsView();
+        if (currentView === 'analytics') renderAnalyticsView();
         if (showFeedback) {
-          showToast('Connection failed', 'warn');
-          showBanner('Connection failed', 'warn');
+          showToast(friendly, 'warn');
+          showBanner(friendly, 'warn');
         }
         return false;
       }
     }
 
     // =======================================================================
-    // 7. MODE SWITCHING & EXISTING/NEW ROAD FLOW
+    // 8. MODE SWITCHING, SUBMISSIONS HIERARCHY & EXISTING/NEW ROAD FLOW
     // =======================================================================
 
     let appMode = 'dashboard';
     let currentView = 'audit';
 
-    function syncMobileSearchInput(val) {
-      const desktopSearch = document.getElementById('search-road-input');
-      if (desktopSearch) desktopSearch.value = val;
-      applyFiltersAndRender();
+    function syncBodyScrollMode() {
+      const isDashboard = appMode === 'dashboard';
+      const isMobile = window.innerWidth < 640;
+
+      document.body.classList.toggle('dashboard-mobile-stacked', isDashboard && isMobile);
+      document.body.classList.toggle('overflow-hidden', isDashboard && !isMobile);
+      document.body.classList.toggle('min-h-screen', !isDashboard || isMobile);
     }
 
     function syncModeAndViewVisibility() {
@@ -2196,6 +2101,11 @@
       const savedHeaderBtn = document.getElementById('mode-btn-saved');
 
       const isDashboard = appMode === 'dashboard';
+      const isInSubmissions = !isDashboard && currentView === 'saved';
+
+      if (!isInSubmissions) {
+        inlineInspectorOpen = false;
+      }
 
       if (dashSection) dashSection.classList.toggle('hidden', !isDashboard);
       if (auditSection) auditSection.classList.toggle('hidden', isDashboard);
@@ -2208,24 +2118,22 @@
         auditControls.classList.toggle('flex', !isDashboard);
       }
 
-      document.body.classList.toggle('overflow-hidden', isDashboard);
-      document.body.classList.toggle('overflow-x-hidden', !isDashboard);
-      document.body.classList.toggle('min-h-screen', !isDashboard);
+      syncBodyScrollMode();
 
       if (dashBtn) {
         dashBtn.className = isDashboard
-          ? 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
-          : 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
+          ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
+          : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
       }
       if (auditBtn) {
-        auditBtn.className = (!isDashboard && currentView !== 'saved')
-          ? 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
-          : 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
+        auditBtn.className = (!isDashboard && currentView === 'audit')
+          ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
+          : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
       }
       if (savedHeaderBtn) {
-        savedHeaderBtn.className = (!isDashboard && currentView === 'saved')
-          ? 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap inline-flex items-center gap-1'
-          : 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1';
+        savedHeaderBtn.className = isInSubmissions
+          ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap inline-flex items-center gap-1'
+          : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1';
       }
 
       const validViews = ['audit', 'analytics', 'saved'];
@@ -2235,7 +2143,6 @@
         saved: document.getElementById('view-saved')
       };
       const btnMap = {
-        audit: document.getElementById('tab-btn-audit'),
         analytics: document.getElementById('tab-btn-analytics'),
         saved: document.getElementById('tab-btn-saved')
       };
@@ -2243,14 +2150,17 @@
       validViews.forEach(v => {
         if (viewMap[v]) viewMap[v].classList.toggle('hidden', v !== currentView);
         if (btnMap[v]) {
-          const extraClasses = v === 'saved'
-            ? ' flex-1 sm:flex-initial flex items-center justify-center gap-1'
-            : (v === 'analytics' ? ' hidden sm:inline-flex' : ' flex-1 sm:flex-initial');
+          const extraClasses = v === 'saved' ? ' flex items-center gap-1' : '';
           btnMap[v].className = v === currentView
-            ? `px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap${extraClasses}`
-            : `px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap${extraClasses}`;
+            ? `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap${extraClasses}`
+            : `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap${extraClasses}`;
         }
       });
+
+      const drawer = document.getElementById('submissions-inline-audit-drawer');
+      if (drawer) {
+        drawer.classList.toggle('hidden', !(isInSubmissions && inlineInspectorOpen));
+      }
     }
 
     function switchAppMode(targetMode) {
@@ -2259,6 +2169,7 @@
 
       if (!isDashboard) {
         currentView = 'audit';
+        inlineInspectorOpen = false;
       }
 
       syncModeAndViewVisibility();
@@ -2295,6 +2206,7 @@
 
       roadSourceMode = 'existing';
       showExistingPicker = false;
+      inlineInspectorOpen = false;
       currentSession = createBlankSession({
         roadId: seg.roadId,
         isExistingRoad: true,
@@ -2322,6 +2234,7 @@
     function startNewAuditFromReadOnly() {
       roadSourceMode = 'new';
       showExistingPicker = false;
+      inlineInspectorOpen = false;
       currentSession = createBlankSession({ isReadOnlyInspection: false });
       hideSubmitFeedbackCard();
       hideBanner();
@@ -2329,7 +2242,7 @@
     }
 
     // =======================================================================
-    // 8. DASHBOARD MAP, POPUP, TRANSLUCENT BLURRED INSPECTOR & DELETE
+    // 9. DASHBOARD MAP, POPUP, TRANSLUCENT BLURRED INSPECTOR & DELETE
     // =======================================================================
 
     let leafletMap = null;
@@ -2366,6 +2279,7 @@
       segmentLayersGroup = L.layerGroup().addTo(leafletMap);
 
       window.addEventListener('resize', () => {
+        syncBodyScrollMode();
         if (leafletMap && appMode === 'dashboard') {
           leafletMap.invalidateSize();
         }
@@ -2624,8 +2538,15 @@
     function updateInspectorVisibility() {
       const sidebar = document.getElementById('inspector-sidebar');
       if (!sidebar) return;
-      sidebar.classList.toggle('translate-x-0', inspectorOpen);
-      sidebar.classList.toggle('translate-x-full', !inspectorOpen);
+      const isMobile = window.innerWidth < 640;
+      if (isMobile) {
+        sidebar.classList.remove('translate-x-0', 'translate-x-full');
+        sidebar.classList.toggle('mobile-inspector-collapsed', !inspectorOpen);
+      } else {
+        sidebar.classList.remove('mobile-inspector-collapsed');
+        sidebar.classList.toggle('translate-x-0', inspectorOpen);
+        sidebar.classList.toggle('translate-x-full', !inspectorOpen);
+      }
       if (leafletMap) {
         setTimeout(() => leafletMap.invalidateSize(), 220);
       }
@@ -2638,12 +2559,6 @@
         titleEl.textContent = allSegments.length === 0 ? 'No Cloud Road Data' : 'No Matching Road Segments';
       }
       if (contentEl) {
-        const dbNotice = supabaseSyncState.status === 'error'
-          ? `<div class="rounded-xl bg-rose-50/90 border border-rose-200 px-3 py-2 text-[11px] text-rose-900 leading-snug">
-               <strong>Supabase note:</strong> ${escapeHtml(supabaseSyncState.message)}
-             </div>`
-          : '';
-
         contentEl.innerHTML = allSegments.length === 0
           ? `
             <div class="py-2 space-y-3">
@@ -2651,7 +2566,6 @@
               <p class="text-xs text-audit-slate leading-relaxed">
                 Only cloud-synced road submissions are shown after refresh. Switch to <strong>Submit Audit</strong> to record a new road route in MMR or sync with the cloud database.
               </p>
-              ${dbNotice}
               <div class="space-y-2 pt-1">
                 <button type="button" onclick="switchAppMode('audit')"
                   class="cursor-pointer inline-flex items-center justify-center w-full py-2 px-3.5 rounded-xl bg-audit-accent hover:bg-audit-accentHover text-audit-ink text-xs font-extrabold transition">
@@ -2690,9 +2604,9 @@
         const hasVal = sMed !== null && sMed !== undefined;
         const sColor = hasVal ? scoreToColorHex(sMed) : '#94A3B8';
         return `
-          <div class="rounded-xl border border-audit-line/80 bg-white/70 p-2 sm:p-2.5">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted truncate">${slot.label}</div>
-            <div class="text-xs sm:text-sm font-mono font-extrabold tabular-nums mt-0.5" style="color:${sColor}">
+          <div class="rounded-xl border border-audit-line/80 bg-white/70 p-2.5">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${escapeHtml(slot.label)}</div>
+            <div class="text-sm font-mono font-extrabold tabular-nums mt-0.5" style="color:${sColor}">
               ${hasVal ? sMed.toFixed(1) : '—'}
             </div>
           </div>
@@ -2728,7 +2642,7 @@
                 ${escapeHtml(p.name)}
                 <span class="ml-1 text-[10px] font-mono font-semibold text-audit-muted">(${p.weight}%)</span>
               </div>
-              <div class="text-xs font-mono font-extrabold tabular-nums shrink-0" style="color:${pColor}">
+              <div class="text-xs font-mono font-extrabold tabular-nums" style="color:${pColor}">
                 ${hasVal ? `${pMed.toFixed(1)} / 100` : '—'}
               </div>
             </div>
@@ -2750,11 +2664,11 @@
         const rColor = scoreToColorHex(rScore);
         return `
           <div class="flex items-center justify-between gap-2 rounded-xl border border-audit-line/80 bg-white/70 px-3 py-2 text-xs">
-            <div class="min-w-0">
-              <div class="font-bold text-audit-ink truncate">${escapeHtml(sub.reviewerName)}</div>
+            <div>
+              <div class="font-bold text-audit-ink">${escapeHtml(sub.reviewerName)}</div>
               <div class="text-[10px] uppercase font-semibold text-audit-muted">${escapeHtml(sub.slotId)}</div>
             </div>
-            <div class="font-mono font-extrabold text-sm tabular-nums shrink-0" style="color:${rColor}">
+            <div class="font-mono font-extrabold text-sm tabular-nums" style="color:${rColor}">
               ${rScore !== null ? `${rScore.toFixed(1)}` : '—'}
             </div>
           </div>
@@ -2771,7 +2685,7 @@
             <span class="text-xs font-semibold text-audit-slate">
               ${slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} Median Score` : 'Current Road Median Score'}
             </span>
-            <span class="text-xl sm:text-2xl font-mono font-extrabold tabular-nums" style="color:${barColor}">
+            <span class="text-2xl font-mono font-extrabold tabular-nums" style="color:${barColor}">
               ${activeScore !== null ? `${activeScore.toFixed(1)} <span class="text-xs text-audit-muted font-sans">/ 100</span>` : 'Unscored'}
             </span>
           </div>
@@ -2809,7 +2723,7 @@
 
         <div class="space-y-2">
           <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Timing Slot Median Scores</h4>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${slotGridHtml}</div>
+          <div class="grid grid-cols-4 gap-2">${slotGridHtml}</div>
         </div>
 
         <div class="space-y-2">
@@ -2827,7 +2741,7 @@
     async function deleteRoadGroupFromDashboard(segId) {
       const session = await verifyActiveAuthSession();
       if (!session || !session.user) {
-        showToast('Sign in on the Saved tab first to delete road entries.', 'warn');
+        showToast('Sign in on the Submissions tab first to delete road entries.', 'warn');
         return;
       }
 
@@ -2862,6 +2776,7 @@
       }
       persistSegmentsToStorage(allSegments);
       applyFiltersAndRender();
+      if (currentView === 'analytics') renderAnalyticsView();
       showToast(`Deleted "${seg.roadName}".`, 'success');
     }
 
@@ -2886,7 +2801,7 @@
     }
 
     // =======================================================================
-    // 9. AUDIT MODE: MMR BOUNDARY, EXISTING/NEW FLOW, READ-ONLY & SUBMIT
+    // 10. AUDIT MODE: MMR BOUNDARY, EXISTING/NEW FLOW, READ-ONLY & SUBMIT
     // =======================================================================
 
     let bannerTimeoutId = null;
@@ -2919,7 +2834,7 @@
       const textEl = document.getElementById('submit-feedback-text');
       if (!card || !textEl) return;
       textEl.textContent = message;
-      card.className = 'rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 submit-flash ';
+      card.className = 'rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 submit-flash ';
       if (tone === 'success') {
         card.className += 'bg-emerald-50 text-emerald-950 border-emerald-300';
       } else if (tone === 'warn') {
@@ -2995,6 +2910,7 @@
 
       appMode = 'audit';
       currentView = 'audit';
+      inlineInspectorOpen = false;
       syncModeAndViewVisibility();
 
       const pickerPanel = document.getElementById('existing-road-picker-panel');
@@ -3043,7 +2959,7 @@
         stretchNotes: seg.stretchNotes || '',
         pathCoords: seg.pathCoords,
         timingSlot: currentSession.timingSlot || 'evening',
-        reviewerName: currentSession.reviewerName || 'Reviewer 1'
+        reviewerName: currentSession.reviewerName || ''
       });
 
       renderFieldAuditView();
@@ -3128,7 +3044,6 @@
       }).join('');
     }
 
-    // Waypoint map for Audit Mode
     let auditMapCanvas = null;
     let auditMapResizeBound = false;
     let leafletMapInstance = null;
@@ -3372,11 +3287,15 @@
       }
       if (!auditMapResizeBound) {
         auditMapResizeBound = true;
-        window.addEventListener('resize', () => { if (appMode === 'audit' && currentView === 'audit') syncAuditMapOverlays(false); });
+        window.addEventListener('resize', () => {
+          if (appMode === 'audit' && currentView === 'audit') {
+            syncAuditMapOverlays(false);
+          }
+        });
       }
       const rect = auditMapCanvas.getBoundingClientRect();
       const width = Math.max(240, Math.round(rect.width || 600));
-      const height = Math.max(180, Math.round(rect.height || 250));
+      const height = Math.max(180, Math.round(rect.height || 380));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       auditMapCanvas.width = Math.round(width * dpr);
       auditMapCanvas.height = Math.round(height * dpr);
@@ -3400,6 +3319,14 @@
     function updateSessionReviewerName(val) {
       if (isSessionReadOnly()) return;
       currentSession.reviewerName = String(val ?? '');
+      const inputEl = document.getElementById('reviewer-name-input');
+      if (inputEl) {
+        const hasTyped = currentSession.reviewerName.trim().length > 0;
+        inputEl.classList.toggle('bg-gray-50/80', !hasTyped);
+        inputEl.classList.toggle('font-medium', !hasTyped);
+        inputEl.classList.toggle('bg-white', hasTyped);
+        inputEl.classList.toggle('font-bold', hasTyped);
+      }
       renderReviewerCard();
       renderLiveScoreSummary();
       renderActiveContextHeading();
@@ -3547,10 +3474,15 @@
         stretchInput.disabled = lockMeta;
       }
       if (revInput) {
-        const anonPlaceholder = getEffectiveReviewerName(currentSession);
-        revInput.placeholder = anonPlaceholder;
-        revInput.value = currentSession.reviewerName || '';
+        const typedVal = String(currentSession.reviewerName ?? '');
+        const hasTyped = typedVal.trim().length > 0;
+        revInput.value = typedVal;
+        revInput.placeholder = sessionAnonymousReviewerName;
         revInput.disabled = readOnly;
+        revInput.classList.toggle('bg-gray-50/80', !hasTyped);
+        revInput.classList.toggle('font-medium', !hasTyped);
+        revInput.classList.toggle('bg-white', hasTyped);
+        revInput.classList.toggle('font-bold', hasTyped);
       }
       if (footerLabel) {
         footerLabel.textContent = currentSession.roadName.trim() || 'this road';
@@ -3602,7 +3534,7 @@
     function renderActiveContextHeading() {
       const headingEl = document.getElementById('active-context-heading');
       if (headingEl) {
-        headingEl.textContent = getEffectiveReviewerName(currentSession);
+        headingEl.textContent = getEffectiveReviewerName(currentSession.reviewerName);
       }
     }
 
@@ -3749,8 +3681,11 @@
     function switchView(viewName) {
       const validViews = ['audit', 'analytics', 'saved'];
       const nextView = validViews.includes(viewName) ? viewName : 'audit';
-      if (nextView === 'analytics' && !validateParametersComplete(true)) return;
+      appMode = 'audit';
       currentView = nextView;
+      if (currentView !== 'saved') {
+        inlineInspectorOpen = false;
+      }
 
       syncModeAndViewVisibility();
 
@@ -3762,77 +3697,282 @@
       }
     }
 
+    // =======================================================================
+    // 10A. ANALYSIS VIEW ACROSS SUBMITTED ROADS & SUBMISSIONS
+    // =======================================================================
+
+    let analysisSortKey = 'score-desc';
+    let analysisTierFilter = 'all';
+
+    function setAnalysisSort(key) {
+      analysisSortKey = key || 'score-desc';
+      renderAnalyticsView();
+    }
+
+    function setAnalysisTierFilter(tier) {
+      analysisTierFilter = tier || 'all';
+      renderAnalyticsView();
+    }
+
     function renderAnalyticsView() {
       const container = document.getElementById('analytics-container');
       if (!container) return;
 
-      const roadTitle = currentSession.roadName.trim() || 'Untitled Road';
-      const localityText = currentSession.locality.trim() || 'Mumbai';
-      const reviewerDisplay = getEffectiveReviewerName(currentSession);
-      const subScore = computeSubmissionWeightedScore(currentSession);
-      const existingSeg = currentSession.roadId
-        ? allSegments.find(s => Number(s.roadId) === Number(currentSession.roadId))
-        : null;
+      const savedEntries = loadSavedSubmissions();
+      const allScores = savedEntries
+        .map(item => computeSubmissionWeightedScore(item.submission))
+        .filter(v => hasRecordedScore(v))
+        .map(Number);
 
-      const rowsHtml = PARAMETERS.map(p => {
-        const sc = currentSession.scores[p.id];
-        const hasSc = hasRecordedScore(sc);
-        const wPts = hasSc ? ((Number(sc) * p.weight) / 100).toFixed(1) : '—';
-        const med = existingSeg?.paramMedians?.[p.id];
+      const overallMedian = computeMedian(allScores);
+      const totalSubmissions = savedEntries.length;
+      const auditedRoadsCount = allSegments.length;
+
+      const roadMedians = allSegments
+        .map(seg => seg.overallMedian)
+        .filter(v => hasRecordedScore(v))
+        .map(Number);
+
+      const goodRoadsCount = roadMedians.filter(s => s >= 70).length;
+      const moderateRoadsCount = roadMedians.filter(s => s >= 40 && s < 70).length;
+      const poorRoadsCount = roadMedians.filter(s => s < 40).length;
+
+      const totalMeters = allSegments.reduce((acc, s) => acc + (Number.isFinite(Number(s.lengthMeters)) ? Number(s.lengthMeters) : 0), 0);
+      const lengthLabel = totalMeters >= 1000 ? `${(totalMeters / 1000).toFixed(2)} km` : `${totalMeters} m`;
+
+      const slotCardsHtml = TIMING_SLOTS.map(slot => {
+        const slotVals = savedEntries
+          .filter(entry => entry.submission?.timingSlot === slot.id)
+          .map(entry => computeSubmissionWeightedScore(entry.submission))
+          .filter(v => hasRecordedScore(v))
+          .map(Number);
+        const med = computeMedian(slotVals);
+        const color = hasRecordedScore(med) ? scoreToColorHex(med) : '#94A3B8';
         return `
-          <tr class="border-b border-audit-line">
-            <td class="py-3 px-4 font-bold text-sm text-audit-ink">${escapeHtml(p.name)} <span class="text-xs font-mono text-audit-muted">(${p.weight}%)</span></td>
-            <td class="py-3 px-4 font-mono font-extrabold text-sm text-audit-ink tabular-nums">${hasSc ? `${sc} / 100` : '—'}</td>
-            <td class="py-3 px-4 font-mono text-xs text-audit-slate tabular-nums">${hasSc ? `+${wPts}` : '—'}</td>
-            <td class="py-3 px-4 font-mono font-bold text-xs text-audit-ink tabular-nums">${hasRecordedScore(med) ? `${Number(med).toFixed(1)}` : '—'}</td>
-            <td class="py-3 px-4 text-xs text-audit-slate">${escapeHtml(currentSession.notes[p.id] || '') || '<span class="italic text-gray-400">No notes</span>'}</td>
-          </tr>
+          <div class="rounded-2xl border border-audit-line bg-white p-4 shadow-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-extrabold uppercase tracking-wider text-audit-muted">${escapeHtml(slot.label)}</span>
+              <span class="text-[11px] font-mono text-audit-muted tabular-nums">${slotVals.length} sub(s)</span>
+            </div>
+            <div class="text-2xl font-mono font-extrabold tabular-nums mt-1.5" style="color:${color}">
+              ${formatScoreDisplay(med)} <span class="text-xs font-sans font-semibold text-audit-muted">${hasRecordedScore(med) ? '/ 100' : ''}</span>
+            </div>
+          </div>
         `;
       }).join('');
+
+      const paramBarsHtml = PARAMETERS.map(p => {
+        const vals = savedEntries
+          .map(entry => entry.submission?.scores?.[p.id])
+          .filter(v => hasRecordedScore(v))
+          .map(Number);
+        const med = computeMedian(vals);
+        const hasVal = hasRecordedScore(med);
+        const color = hasVal ? scoreToColorHex(med) : '#94A3B8';
+        const pct = hasVal ? Math.max(0, Math.min(100, med)) : 0;
+        return `
+          <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs sm:text-sm font-bold text-audit-ink">
+                ${escapeHtml(p.name)}
+                <span class="ml-1.5 text-[11px] font-mono font-semibold text-audit-muted">(Weight ${p.weight}%)</span>
+              </div>
+              <div class="text-xs sm:text-sm font-mono font-extrabold tabular-nums" style="color:${color}">
+                ${hasVal ? `${med.toFixed(1)} / 100` : '—'}
+              </div>
+            </div>
+            <div class="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+              <div class="h-full rounded-full transition-all" style="width:${pct}%; background-color:${color}"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      let tableRoads = [...allSegments];
+      if (analysisTierFilter === 'good') {
+        tableRoads = tableRoads.filter(s => hasRecordedScore(s.overallMedian) && Number(s.overallMedian) >= 70);
+      } else if (analysisTierFilter === 'moderate') {
+        tableRoads = tableRoads.filter(s => hasRecordedScore(s.overallMedian) && Number(s.overallMedian) >= 40 && Number(s.overallMedian) < 70);
+      } else if (analysisTierFilter === 'poor') {
+        tableRoads = tableRoads.filter(s => hasRecordedScore(s.overallMedian) && Number(s.overallMedian) < 40);
+      }
+
+      tableRoads.sort((a, b) => {
+        if (analysisSortKey === 'score-asc') return (a.overallMedian ?? 999) - (b.overallMedian ?? 999);
+        if (analysisSortKey === 'submissions-desc') return (b.submissionCount ?? 0) - (a.submissionCount ?? 0);
+        if (analysisSortKey === 'name-asc') return (a.roadName || '').localeCompare(b.roadName || '');
+        return (b.overallMedian ?? -1) - (a.overallMedian ?? -1);
+      });
+
+      const tableRowsHtml = tableRoads.length > 0
+        ? tableRoads.map(seg => {
+            const med = seg.overallMedian;
+            const hasMed = hasRecordedScore(med);
+            const color = hasMed ? scoreToColorHex(med) : '#64748B';
+            const tierBadge = !hasMed
+              ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-600">Unscored</span>'
+              : (Number(med) >= 70
+                ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">Good</span>'
+                : (Number(med) >= 40
+                  ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">Moderate</span>'
+                  : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-800 border border-rose-200">Poor</span>'));
+
+            return `
+              <tr class="border-b border-audit-line hover:bg-gray-50/80 transition">
+                <td class="py-3 px-4">
+                  <div class="font-bold text-sm text-audit-ink">${escapeHtml(seg.roadName)}</div>
+                  <div class="text-[11px] text-audit-muted">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</div>
+                </td>
+                <td class="py-3 px-4 font-mono font-extrabold text-sm tabular-nums" style="color:${color}">
+                  ${hasMed ? `${Number(med).toFixed(1)} / 100` : '—'}
+                </td>
+                <td class="py-3 px-4">${tierBadge}</td>
+                <td class="py-3 px-4 font-mono text-xs font-bold text-audit-ink tabular-nums">${seg.submissionCount}</td>
+                <td class="py-3 px-4 font-mono text-xs text-audit-slate tabular-nums">${seg.lengthMeters ? `${seg.lengthMeters} m` : '—'}</td>
+                <td class="py-3 px-4 text-right">
+                  <button type="button" onclick="inspectRoadOnDashboard('${escapeAttr(seg.id)}')"
+                    class="px-3 py-1.5 rounded-lg text-xs font-bold bg-audit-ink text-audit-accent hover:bg-gray-800 transition">
+                    Map &amp; Inspect
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join('')
+        : `
+          <tr>
+            <td colspan="6" class="py-8 px-4 text-center text-xs text-audit-muted">
+              No audited road segments match this filter yet.
+            </td>
+          </tr>
+        `;
 
       container.innerHTML = `
         <div class="bg-audit-ink text-white rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
           <div class="space-y-1.5">
             <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-bold bg-white/10 text-audit-accent">
-              <span>${escapeHtml(localityText)}</span>
+              <span>Mumbai Metropolitan Region</span>
               <span>·</span>
-              <span>Road #${escapeHtml(currentSession.roadId || 'New')}</span>
+              <span>${auditedRoadsCount} Audited Road(s)</span>
               <span>·</span>
-              <span>${escapeHtml(reviewerDisplay)}</span>
+              <span>${totalSubmissions} Submission(s)</span>
             </div>
-            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">${escapeHtml(roadTitle)}</h2>
+            <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight">Walkability Analysis</h2>
+            <p class="text-xs sm:text-sm text-gray-300">
+              Median walkability performance across all submitted street audits, timing slots, and weighted parameters.
+            </p>
           </div>
           <div class="flex items-center gap-3 shrink-0">
             <div class="bg-white/10 border border-audit-accent/50 rounded-2xl px-4 py-3 text-right">
-              <div class="text-[11px] font-bold uppercase tracking-wider text-audit-accent">Current Road Median Score</div>
+              <div class="text-[11px] font-bold uppercase tracking-wider text-audit-accent">Overall Median Score</div>
               <div class="text-3xl font-mono font-extrabold text-white tabular-nums">
-                ${formatScoreDisplay(existingSeg?.overallMedian ?? subScore)}<span class="text-sm font-sans text-gray-300">${hasRecordedScore(existingSeg?.overallMedian ?? subScore) ? '/100' : ''}</span>
+                ${formatScoreDisplay(overallMedian)}<span class="text-sm font-sans text-gray-300">${hasRecordedScore(overallMedian) ? '/100' : ''}</span>
               </div>
             </div>
           </div>
         </div>
 
-        <div class="bg-white rounded-2xl border border-audit-line shadow-xs overflow-hidden">
-          <div class="p-4 sm:p-5 border-b border-audit-line flex items-center justify-between gap-2">
-            <h3 class="text-base font-bold text-audit-ink">Parameter Scores vs. Road Median</h3>
-            <button type="button" onclick="switchView('audit')" class="text-xs font-bold text-audit-ink hover:underline">← Back to Audit Form</button>
+        <!-- Top KPI Summary Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Audited Roads</div>
+            <div class="text-2xl font-mono font-extrabold text-audit-ink tabular-nums mt-1">${auditedRoadsCount}</div>
+            <div class="text-xs text-audit-muted mt-0.5">Total traced length: <span class="font-mono font-semibold text-audit-ink">${lengthLabel}</span></div>
           </div>
+
+          <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Total Submissions</div>
+            <div class="text-2xl font-mono font-extrabold text-audit-ink tabular-nums mt-1">${totalSubmissions}</div>
+            <div class="text-xs text-audit-muted mt-0.5">Across ${TIMING_SLOTS.length} timing slots</div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Road Score Tiers</div>
+            <div class="flex items-center gap-2 mt-2 flex-wrap text-xs font-mono font-bold tabular-nums">
+              <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">≥70: ${goodRoadsCount}</span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">40–69: ${moderateRoadsCount}</span>
+              <span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200">&lt;40: ${poorRoadsCount}</span>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Weighted Criteria</div>
+            <div class="text-2xl font-mono font-extrabold text-audit-ink tabular-nums mt-1">${PARAMETERS.length} <span class="text-xs font-sans font-semibold text-audit-muted">(${TOTAL_WEIGHT} pts)</span></div>
+            <div class="text-xs text-audit-muted mt-0.5">Aggregated by median</div>
+          </div>
+        </div>
+
+        <!-- Timing Slot Medians -->
+        <div class="space-y-3">
+          <h3 class="text-sm font-extrabold uppercase tracking-wider text-audit-ink">Median Score by Timing Slot</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">${slotCardsHtml}</div>
+        </div>
+
+        <!-- 7 Parameter Medians -->
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h3 class="text-base font-bold text-audit-ink">Parameter Median Performance</h3>
+              <p class="text-xs text-audit-muted">Median score (0–100) for each weighted street parameter across all submissions.</p>
+            </div>
+            <button type="button" onclick="toggleWeightsInfo()" class="text-xs font-bold text-audit-ink underline self-start sm:self-auto">
+              View Weights &amp; Formula
+            </button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${paramBarsHtml}</div>
+        </div>
+
+        <!-- Road Comparison Table -->
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs overflow-hidden">
+          <div class="p-4 sm:p-5 border-b border-audit-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-audit-ink">Audited Roads Comparison</h3>
+              <p class="text-xs text-audit-muted">Compare median walkability scores and submission counts across audited roads.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <select aria-label="Filter roads by score tier" onchange="setAnalysisTierFilter(this.value)"
+                class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                <option value="all" ${analysisTierFilter === 'all' ? 'selected' : ''}>Tier: All</option>
+                <option value="good" ${analysisTierFilter === 'good' ? 'selected' : ''}>Good (70–100)</option>
+                <option value="moderate" ${analysisTierFilter === 'moderate' ? 'selected' : ''}>Moderate (40–69.9)</option>
+                <option value="poor" ${analysisTierFilter === 'poor' ? 'selected' : ''}>Poor (&lt; 40)</option>
+              </select>
+              <select aria-label="Sort audited roads" onchange="setAnalysisSort(this.value)"
+                class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                <option value="score-desc" ${analysisSortKey === 'score-desc' ? 'selected' : ''}>Highest Median Score</option>
+                <option value="score-asc" ${analysisSortKey === 'score-asc' ? 'selected' : ''}>Lowest Median Score</option>
+                <option value="submissions-desc" ${analysisSortKey === 'submissions-desc' ? 'selected' : ''}>Most Submissions</option>
+                <option value="name-asc" ${analysisSortKey === 'name-asc' ? 'selected' : ''}>Road Name (A–Z)</option>
+              </select>
+            </div>
+          </div>
+
           <div class="overflow-x-auto">
             <table class="w-full border-collapse text-left">
               <thead>
                 <tr class="bg-gray-50 border-b border-audit-line text-xs font-bold uppercase tracking-wider text-audit-muted">
-                  <th class="py-3 px-4">Parameter</th>
-                  <th class="py-3 px-4">Submission</th>
-                  <th class="py-3 px-4">Weighted Pts</th>
-                  <th class="py-3 px-4">Road Median</th>
-                  <th class="py-3 px-4">Notes</th>
+                  <th class="py-3 px-4">Road</th>
+                  <th class="py-3 px-4">Median Score</th>
+                  <th class="py-3 px-4">Tier</th>
+                  <th class="py-3 px-4">Submissions</th>
+                  <th class="py-3 px-4">Length</th>
+                  <th class="py-3 px-4 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody>${rowsHtml}</tbody>
+              <tbody>${tableRowsHtml}</tbody>
             </table>
           </div>
         </div>
       `;
+    }
+
+    function inspectRoadOnDashboard(segId) {
+      appMode = 'dashboard';
+      inlineInspectorOpen = false;
+      syncModeAndViewVisibility();
+      setTimeout(() => {
+        if (leafletMap) leafletMap.invalidateSize();
+        openInspectorForSegment(segId);
+      }, 40);
     }
 
     async function submitCurrentRoadAudit() {
@@ -3853,10 +3993,8 @@
           if (localityInput) currentSession.locality = localityInput.value;
           if (stretchInput) currentSession.stretchNotes = stretchInput.value;
         }
-        if (revInput) {
-          currentSession.reviewerName = String(revInput.value || '').trim();
-        }
-        const resolvedReviewerName = getEffectiveReviewerName(currentSession);
+        const finalReviewerName = getEffectiveReviewerName(revInput ? revInput.value : currentSession.reviewerName);
+        currentSession.reviewerName = finalReviewerName;
 
         const trimmedName = String(currentSession.roadName || '').trim();
         if (!trimmedName) {
@@ -3894,8 +4032,7 @@
           submissionId: primaryReviewId,
           roadId: assignedRoadId,
           roadName: trimmedName,
-          reviewerName: resolvedReviewerName,
-          anonymousReviewerName: currentSession.anonymousReviewerName,
+          reviewerName: finalReviewerName,
           pathCoords: pts,
           createdAt: new Date().toISOString()
         });
@@ -3925,7 +4062,7 @@
         const syncNote = cloudResult.ok
           ? 'Saved to Supabase.'
           : `Saved locally (${cloudResult.detail || 'cloud offline'}).`;
-        const feedbackMsg = `Submitted "${trimmedName}" as ${resolvedReviewerName} (Review ID: ${primaryReviewId} · Road #${assignedRoadId}) — Current Road Median Score: ${medFormatted}. ${syncNote}`;
+        const feedbackMsg = `Submitted "${trimmedName}" by ${finalReviewerName} (Review ID: ${primaryReviewId} · Road #${assignedRoadId}) — Current Road Median Score: ${medFormatted}. ${syncNote}`;
 
         setSubmitButtonVisualState('submitted');
         showBanner(feedbackMsg, cloudResult.ok ? 'success' : 'info', 6000);
@@ -3934,6 +4071,7 @@
         if (currentView === 'saved') renderSavedRoadsView();
         else if (currentView === 'analytics') renderAnalyticsView();
 
+        sessionAnonymousReviewerName = generateSessionAnonymousName();
         currentSession = createBlankSession({
           roadId: finalizedSub.isExistingRoad ? finalizedSub.roadId : null,
           isExistingRoad: finalizedSub.isExistingRoad,
@@ -3958,35 +4096,190 @@
       }
     }
 
-    function loadSubmissionIntoForm(savedId) {
-      const list = loadSavedSubmissions();
-      const found = list.find(item => item.savedId === savedId || item.submission?.submissionId === savedId);
-      if (!found) return;
-      const sub = normalizeSubmission(found.submission);
-      const readOnly = !isAuthorizedUser();
+    // =======================================================================
+    // 10B. SUBMISSIONS VIEW, INLINE SUBMISSION INSPECTOR & FULL-DB EXPORT
+    // =======================================================================
 
-      roadSourceMode = sub.isExistingRoad ? 'existing' : 'new';
-      showExistingPicker = false;
-      currentSession = {
-        ...sub,
-        isReadOnlyInspection: readOnly
-      };
-      hideSubmitFeedbackCard();
-      switchView('audit');
+    function getOrderedSubmissionsForInspector() {
+      const savedList = loadSavedSubmissions();
+      return savedList
+        .map(entry => ({
+          ...entry,
+          score: computeSubmissionWeightedScore(entry.submission)
+        }))
+        .sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt));
+    }
 
-      if (readOnly) {
-        showBanner(
-          `Viewing Review ID ${sub.submissionId} in read-only mode. Sign in on the Saved tab to edit saved submissions.`,
-          'info',
-          4500
-        );
-      } else {
-        showBanner(
-          `Loaded Review ID ${sub.submissionId} for "${sub.roadName || 'Road'}" (Road #${sub.roadId || '—'}).`,
-          'info',
-          3500
-        );
+    function openInlineSubmissionInspector(savedIdOrSubId) {
+      const list = getOrderedSubmissionsForInspector();
+      if (list.length === 0) return;
+
+      const found = list.find(
+        item => item.savedId === savedIdOrSubId || item.submission?.submissionId === savedIdOrSubId
+      );
+      const target = found || list[0];
+
+      appMode = 'audit';
+      currentView = 'saved';
+      inlineInspectorOpen = true;
+      inlineInspectorSubmissionId = target.submission.submissionId;
+
+      syncModeAndViewVisibility();
+      renderInlineSubmissionInspector();
+
+      setTimeout(() => {
+        const drawer = document.getElementById('submissions-inline-audit-drawer');
+        if (drawer) drawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    }
+
+    function closeSubmissionsInlineInspector() {
+      inlineInspectorOpen = false;
+      inlineInspectorSubmissionId = null;
+      syncModeAndViewVisibility();
+    }
+
+    function stepInlineSubmissionInspector(delta) {
+      const list = getOrderedSubmissionsForInspector();
+      if (list.length === 0) return;
+      const currentIdx = list.findIndex(item => item.submission.submissionId === inlineInspectorSubmissionId);
+      const baseIdx = currentIdx >= 0 ? currentIdx : 0;
+      const nextIdx = Math.max(0, Math.min(list.length - 1, baseIdx + delta));
+      inlineInspectorSubmissionId = list[nextIdx].submission.submissionId;
+      renderInlineSubmissionInspector();
+    }
+
+    function renderInlineSubmissionInspector() {
+      const drawer = document.getElementById('submissions-inline-audit-drawer');
+      const titleEl = document.getElementById('inline-inspector-drawer-title');
+      const bodyEl = document.getElementById('submissions-inline-inspector-body');
+      const prevBtn = document.getElementById('inline-inspector-prev-btn');
+      const nextBtn = document.getElementById('inline-inspector-next-btn');
+
+      if (!drawer || !bodyEl) return;
+
+      const list = getOrderedSubmissionsForInspector();
+      if (!inlineInspectorOpen || list.length === 0) {
+        drawer.classList.add('hidden');
+        return;
       }
+
+      drawer.classList.remove('hidden');
+
+      let idx = list.findIndex(item => item.submission.submissionId === inlineInspectorSubmissionId);
+      if (idx < 0) {
+        idx = 0;
+        inlineInspectorSubmissionId = list[0].submission.submissionId;
+      }
+
+      const currentEntry = list[idx];
+      const s = normalizeSubmission(currentEntry.submission);
+      const score = computeSubmissionWeightedScore(s);
+      const reviewerName = getEffectiveReviewerName(s.reviewerName);
+      const scoreColor = scoreToColorHex(score);
+      const lenMeters = computePathLengthMeters(s.pathCoords);
+      const canDelete = isAuthorizedUser();
+      const matchingRoadSeg = allSegments.find(seg => Number(seg.roadId) === Number(s.roadId));
+
+      if (prevBtn) prevBtn.disabled = idx <= 0;
+      if (nextBtn) nextBtn.disabled = idx >= list.length - 1;
+
+      if (titleEl) {
+        titleEl.textContent = `${s.roadName || 'Unnamed Road'} · ${s.submissionId} (${idx + 1} of ${list.length})`;
+      }
+
+      const paramBreakdownHtml = PARAMETERS.map(p => {
+        const pScore = s.scores?.[p.id];
+        const hasSc = hasRecordedScore(pScore);
+        const wPts = hasSc ? (Number(pScore) * p.weight) / 100 : null;
+        const noteText = String(s.notes?.[p.id] || '').trim();
+        const levelObj = hasSc ? p.levels.find(l => l.score === Number(pScore)) : null;
+
+        return `
+          <div class="rounded-xl border border-audit-line bg-white p-3.5 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs sm:text-sm font-bold text-audit-ink">
+                ${escapeHtml(p.name)}
+                <span class="ml-1.5 text-[11px] font-mono font-semibold text-audit-muted">(Weight ${p.weight}%)</span>
+              </div>
+              <div class="text-xs sm:text-sm font-mono font-extrabold tabular-nums" style="color:${hasSc ? scoreToColorHex(pScore) : '#64748B'}">
+                ${hasSc ? `${Number(pScore)} / 100 (${Number(wPts).toFixed(1)} pts)` : 'Unrecorded'}
+              </div>
+            </div>
+            ${levelObj ? `<div class="text-xs text-audit-slate">${escapeHtml(levelObj.title)} — <span class="text-audit-muted">${escapeHtml(levelObj.criteria)}</span></div>` : ''}
+            ${noteText
+              ? `<div class="text-xs bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-audit-slate"><strong class="text-audit-ink">Note:</strong> ${escapeHtml(noteText)}</div>`
+              : `<div class="text-[11px] text-audit-muted italic">No observation note recorded.</div>`}
+          </div>
+        `;
+      }).join('');
+
+      bodyEl.innerHTML = `
+        <div class="bg-white rounded-2xl border border-audit-line p-4 sm:p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-audit-line pb-4">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="px-2.5 py-0.5 rounded-md bg-audit-ink text-audit-accent font-mono font-bold">${escapeHtml(s.submissionId)}</span>
+                ${s.roadId ? `<span class="px-2.5 py-0.5 rounded-md bg-gray-100 text-audit-ink font-mono font-bold">Road #${escapeHtml(s.roadId)}</span>` : ''}
+                <span class="px-2.5 py-0.5 rounded-md bg-audit-accentSoft text-audit-ink font-bold uppercase">${escapeHtml(s.timingSlot)}</span>
+              </div>
+              <h4 class="text-lg font-extrabold text-audit-ink pt-1">${escapeHtml(s.roadName || 'Unnamed Road')}</h4>
+              <div class="text-xs text-audit-muted">
+                Locality: <strong class="text-audit-slate">${escapeHtml(s.locality || 'Mumbai')}</strong> ·
+                Reviewer: <strong class="text-audit-slate">${escapeHtml(reviewerName)}</strong> ·
+                Date: <strong class="font-mono text-audit-slate">${escapeHtml(s.auditDate || '—')}</strong>
+              </div>
+              ${s.stretchNotes ? `<div class="text-xs text-audit-slate pt-0.5">Stretch: ${escapeHtml(s.stretchNotes)}</div>` : ''}
+            </div>
+
+            <div class="sm:text-right shrink-0 rounded-xl bg-gray-50 border border-audit-line px-4 py-2.5">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Submission Score</div>
+              <div class="text-2xl font-mono font-extrabold tabular-nums" style="color:${scoreColor}">
+                ${hasRecordedScore(score) ? `${Number(score).toFixed(1)} <span class="text-xs font-sans text-audit-muted">/ 100</span>` : '—'}
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Waypoints</span>
+              <span class="font-mono font-bold text-audit-ink tabular-nums">${s.pathCoords.length} pt(s)</span>
+            </div>
+            <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Route Length</span>
+              <span class="font-mono font-bold text-audit-ink tabular-nums">${lenMeters ? `${lenMeters} m` : '—'}</span>
+            </div>
+            <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
+              <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Road Median</span>
+              <span class="font-mono font-bold text-audit-ink tabular-nums">${matchingRoadSeg && hasRecordedScore(matchingRoadSeg.overallMedian) ? `${Number(matchingRoadSeg.overallMedian).toFixed(1)} / 100` : '—'}</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            ${matchingRoadSeg ? `
+              <button type="button" onclick="inspectRoadOnDashboard('${escapeAttr(matchingRoadSeg.id)}')"
+                class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-audit-ink text-audit-accent hover:bg-gray-800 transition">
+                View Road on Map
+              </button>
+            ` : ''}
+            ${canDelete ? `
+              <button type="button" onclick="deleteSavedSubmissionById('${escapeAttr(currentEntry.savedId)}')"
+                class="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
+                Delete Submission
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="text-xs font-extrabold uppercase tracking-wider text-audit-slate">7 Weighted Parameter Scores &amp; Notes</div>
+          <div class="space-y-2.5">${paramBreakdownHtml}</div>
+        </div>
+      `;
+    }
+
+    function loadSubmissionIntoForm(savedId) {
+      openInlineSubmissionInspector(savedId);
     }
 
     async function deleteSavedSubmissionById(savedId) {
@@ -4024,7 +4317,20 @@
         selectedSegmentId = allSegments.length > 0 ? allSegments[0].id : null;
       }
       applyFiltersAndRender();
+
+      if (inlineInspectorSubmissionId === reviewId) {
+        if (filtered.length > 0) {
+          inlineInspectorSubmissionId = filtered[0].submission.submissionId;
+          renderInlineSubmissionInspector();
+        } else {
+          closeSubmissionsInlineInspector();
+        }
+      } else if (inlineInspectorOpen) {
+        renderInlineSubmissionInspector();
+      }
+
       renderSavedRoadsView();
+      if (currentView === 'analytics') renderAnalyticsView();
       showBanner(`Deleted entry ${reviewId}.`, 'info', 3000);
     }
 
@@ -4044,9 +4350,11 @@
       writeSavedSubmissions([]);
       allSegments = [];
       selectedSegmentId = null;
+      closeSubmissionsInlineInspector();
       persistSegmentsToStorage([]);
       applyFiltersAndRender();
       renderSavedRoadsView();
+      if (currentView === 'analytics') renderAnalyticsView();
       showBanner('Cleared saved submissions.', 'info', 3000);
     }
 
@@ -4127,9 +4435,9 @@
           <div class="bg-white rounded-2xl border border-audit-line p-8 text-center space-y-3">
             <div class="text-base font-bold text-audit-ink">No saved submissions</div>
             <div class="pt-2 flex items-center justify-center gap-2.5">
-              <button type="button" onclick="switchView('audit')"
+              <button type="button" onclick="switchAppMode('audit')"
                 class="px-4 py-2 rounded-xl text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
-                Go to Audit Form
+                Go to Submit Audit
               </button>
             </div>
           </div>
@@ -4139,33 +4447,46 @@
 
       container.innerHTML = items.map(item => {
         const s = item.submission;
-        const reviewerLabel = getEffectiveReviewerName(s);
+        const reviewerDisplay = getEffectiveReviewerName(s.reviewerName);
+        const score = item.score;
+        const scoreColor = scoreToColorHex(score);
+        const isInspected = inlineInspectorOpen && inlineInspectorSubmissionId === s.submissionId;
+
         return `
-          <article id="saved-card-${escapeAttr(s.submissionId)}" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div class="space-y-1.5 min-w-0">
-              <div class="flex items-center gap-2 flex-wrap">
-                <h3 class="text-base sm:text-lg font-extrabold text-audit-ink">${escapeHtml(s.roadName || 'Unnamed Road')}</h3>
-                <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-audit-accentSoft text-audit-ink border border-audit-accent">Review ID: ${escapeHtml(s.submissionId)}</span>
-                <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-audit-ink text-audit-accent">Road #${escapeHtml(s.roadId || '—')}</span>
-                <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-audit-slate">${escapeHtml(s.locality || 'Mumbai')}</span>
-                <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-gray-100 text-audit-slate">${escapeHtml(s.timingSlot)} · ${escapeHtml(s.auditDate || '—')}</span>
+          <article id="saved-card-${escapeAttr(s.submissionId)}"
+            class="bg-white rounded-2xl border ${isInspected ? 'border-2 border-audit-accent ring-2 ring-audit-accent/30' : 'border-audit-line'} shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 transition">
+            <div class="space-y-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent font-mono font-bold">${escapeHtml(s.submissionId)}</span>
+                ${s.roadId ? `<span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-ink font-mono font-bold">Road #${escapeHtml(s.roadId)}</span>` : ''}
+                <span class="px-2 py-0.5 rounded-md bg-audit-accentSoft text-audit-ink font-bold uppercase">${escapeHtml(s.timingSlot)}</span>
+                <span class="text-audit-muted font-mono">${escapeHtml(s.auditDate || '')}</span>
               </div>
-              <p class="text-xs text-audit-slate">Reviewer: <strong>${escapeHtml(reviewerLabel)}</strong>${s.stretchNotes ? ` · ${escapeHtml(s.stretchNotes)}` : ''}</p>
-            </div>
-              <p class="text-xs text-audit-slate">Reviewer: <strong>${escapeHtml(s.reviewerName)}</strong>${s.stretchNotes ? ` · ${escapeHtml(s.stretchNotes)}` : ''}</p>
+              <h3 class="text-base font-extrabold text-audit-ink truncate">${escapeHtml(s.roadName || 'Unnamed Road')}</h3>
+              <div class="text-xs text-audit-muted truncate">
+                ${escapeHtml(s.locality || 'Mumbai')} · Reviewer: <strong class="text-audit-slate">${escapeHtml(reviewerDisplay)}</strong>
+                ${s.stretchNotes ? ` · ${escapeHtml(s.stretchNotes)}` : ''}
+              </div>
             </div>
 
-            <div class="flex flex-wrap items-center justify-between lg:justify-end gap-4 pt-3 lg:pt-0 border-t lg:border-t-0 border-gray-100 shrink-0">
-              <div class="text-left lg:text-right">
-                <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Submission Score</div>
-                <div class="text-2xl font-mono font-extrabold text-audit-ink tabular-nums">
-                  ${formatScoreDisplay(item.score)}<span class="text-xs font-sans text-audit-muted">${hasRecordedScore(item.score) ? '/100' : ''}</span>
+            <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+              <div class="text-right">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Score</div>
+                <div class="text-xl font-mono font-extrabold tabular-nums" style="color:${scoreColor}">
+                  ${hasRecordedScore(score) ? `${Number(score).toFixed(1)}` : '—'}
                 </div>
               </div>
-              <div class="flex items-center gap-2 flex-wrap">
-                <button type="button" onclick="loadSubmissionIntoForm('${escapeAttr(item.savedId)}')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Inspect</button>
+
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="openInlineSubmissionInspector('${escapeAttr(item.savedId)}')"
+                  class="px-3 py-2 rounded-xl text-xs font-bold bg-audit-accent hover:bg-audit-accentHover text-audit-ink transition">
+                  Inspect
+                </button>
                 ${canDelete ? `
-                  <button type="button" onclick="deleteSavedSubmissionById('${escapeAttr(item.savedId)}')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">Delete</button>
+                  <button type="button" onclick="deleteSavedSubmissionById('${escapeAttr(item.savedId)}')"
+                    class="px-3 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
+                    Delete
+                  </button>
                 ` : ''}
               </div>
             </div>
@@ -4174,321 +4495,242 @@
       }).join('');
     }
 
-    function exportSavedJson() {
-      const saved = loadSavedSubmissions();
-      const payload = {
-        app: 'Mumbai State of Walking',
-        source: 'Walking Project Database',
-        exportedAt: new Date().toISOString(),
-        segmentsByRoadId: allSegments,
-        submissions: saved
-      };
-      triggerDownload('mumbai-walking-audit.json', JSON.stringify(payload, null, 2), 'application/json;charset=utf-8;');
-      showBanner('Exported JSON.', 'success', 3000);
-    }
-
-    function exportSavedCsv() {
-      const saved = loadSavedSubmissions();
-      const scoreHeaders = PARAMETERS.map(p => `${p.name}_Score`);
-      const noteHeaders = PARAMETERS.map(p => `${p.name}_Notes`);
-      const headers = [
-        'ReviewId', 'RoadId', 'SavedAt', 'AuditDate', 'RoadName', 'Locality',
-        'TimingSlot', 'Reviewer', 'WeightedScore', 'PathWaypoints', 'PathCoordsPipe',
-        ...scoreHeaders, 'StretchNotes', ...noteHeaders
-      ];
-
-      const lines = [headers.join(',')];
-      saved.forEach(item => {
-        const s = normalizeSubmission(item.submission);
-        const pts = normalizePathCoords(s.pathCoords, s.startCoord, s.stopCoord);
-        const row = [
-          csvEscape(s.submissionId),
-          csvEscape(s.roadId ?? ''),
-          csvEscape(item.savedAt),
-          csvEscape(s.auditDate),
-          csvEscape(s.roadName),
-          csvEscape(s.locality),
-          csvEscape(s.timingSlot),
-          csvEscape(s.reviewerName),
-          csvEscape(computeSubmissionWeightedScore(s) ?? ''),
-          csvEscape(pts.length),
-          csvEscape(formatPathAsPipeString(pts)),
-          ...PARAMETERS.map(p => csvEscape(hasRecordedScore(s.scores[p.id]) ? Number(s.scores[p.id]) : '')),
-          csvEscape(s.stretchNotes),
-          ...PARAMETERS.map(p => csvEscape(String(s.notes[p.id] || '').trim()))
-        ];
-        lines.push(row.join(','));
-      });
-
-      triggerDownload('mumbai-walking-audit.csv', lines.join('\n'), 'text/csv;charset=utf-8;');
-      showBanner('Exported CSV.', 'success', 3000);
-    }
-
-    function triggerDownload(filename, content, mimeType) {
+    function triggerFileDownload(filename, content, mimeType) {
       const blob = new Blob([content], { type: mimeType });
       const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 500);
-    }
-
-    function escapeHtml(str) {
-      return String(str ?? '')
-        .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-    }
-
-    function escapeAttr(str) {
-      return String(str ?? '').replaceAll("'", "\\'").replaceAll('"', '&quot;');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function csvEscape(val) {
       const str = String(val ?? '');
-      return /[",\n\r]/.test(str) ? '"' + str.replaceAll('"', '""') + '"' : str;
+      if (/[",\n\r]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    }
+
+    function exportSavedJson() {
+      const savedList = loadSavedSubmissions();
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        scope: 'full_database',
+        totalSubmissions: savedList.length,
+        totalRoadSegments: allSegments.length,
+        submissions: savedList.map(item => ({
+          savedId: item.savedId,
+          savedAt: item.savedAt,
+          weightedScore: computeSubmissionWeightedScore(item.submission),
+          submission: item.submission
+        })),
+        aggregatedRoadSegments: allSegments
+      };
+      triggerFileDownload(
+        `mumbai-walking-audit-submissions-${getTodayIsoDate()}.json`,
+        JSON.stringify(payload, null, 2),
+        'application/json'
+      );
+      showBanner('Exported full submissions database as JSON.', 'success', 3000);
+    }
+
+    function exportSavedCsv() {
+      const savedList = loadSavedSubmissions();
+      const headers = [
+        'review_id',
+        'road_id',
+        'road_name',
+        'locality',
+        'audit_date',
+        'timing_slot',
+        'reviewer_name',
+        'stretch_notes',
+        'weighted_score',
+        'waypoints_count',
+        'route_length_m',
+        ...PARAMETERS.map(p => `${p.id}_score`),
+        ...PARAMETERS.map(p => `${p.id}_note`)
+      ];
+
+      const rows = [headers.map(csvEscape).join(',')];
+      savedList.forEach(item => {
+        const s = normalizeSubmission(item.submission);
+        const wScore = computeSubmissionWeightedScore(s);
+        const lenM = computePathLengthMeters(s.pathCoords);
+        const rowVals = [
+          s.submissionId,
+          s.roadId ?? '',
+          s.roadName,
+          s.locality,
+          s.auditDate,
+          s.timingSlot,
+          getEffectiveReviewerName(s.reviewerName),
+          s.stretchNotes,
+          hasRecordedScore(wScore) ? Number(wScore).toFixed(1) : '',
+          s.pathCoords.length,
+          lenM ?? '',
+          ...PARAMETERS.map(p => (hasRecordedScore(s.scores?.[p.id]) ? s.scores[p.id] : '')),
+          ...PARAMETERS.map(p => s.notes?.[p.id] || '')
+        ];
+        rows.push(rowVals.map(csvEscape).join(','));
+      });
+
+      triggerFileDownload(
+        `mumbai-walking-audit-submissions-${getTodayIsoDate()}.csv`,
+        rows.join('\n'),
+        'text/csv;charset=utf-8;'
+      );
+      showBanner('Exported full submissions database as CSV.', 'success', 3000);
     }
 
     // =======================================================================
-    // 9B. MOBILE PHONE UI PULL-DOWN-TO-RELOAD (EXEMPTING MAP & CONTROLS)
+    // 11. MOBILE PULL-DOWN-TO-RELOAD GESTURE (SAFE NON-MAP EXCLUSIONS)
     // =======================================================================
 
-    const MOBILE_PULL_RELOAD_THRESHOLD = 95;
-    const MOBILE_PULL_MAX_VISUAL_OFFSET = 72;
-
-    let mobilePullState = {
-      active: false,
-      tracking: false,
-      startX: 0,
-      startY: 0,
-      pullDistance: 0,
-      readyToReload: false,
-      scrollContainer: null
-    };
-
-    function isMobilePhonePullContext() {
-      const hasTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0);
-      const narrowViewport = window.matchMedia
-        ? window.matchMedia('(max-width: 767.98px)').matches
-        : window.innerWidth < 768;
-      return Boolean(hasTouch && narrowViewport);
+    function isPullToReloadExcludedTarget(target) {
+      if (!target || typeof target.closest !== 'function') return false;
+      return Boolean(
+        target.closest('#road-audit-map') ||
+        target.closest('#audit-line-map') ||
+        target.closest('.leaflet-container') ||
+        target.closest('.leaflet-control-container') ||
+        target.closest('.leaflet-popup') ||
+        target.closest('input, textarea, select, option, button, a') ||
+        target.closest('#weights-info-panel:not(.hidden)') ||
+        target.closest('#confirm-action-modal:not(.hidden)')
+      );
     }
 
-    function isMapOrExemptTarget(target) {
-      if (!target || !(target instanceof Element)) return true;
-
-      // Explicitly exempt map containers, Leaflet layers/controls, and map basemap pill
-      if (
-        target.closest(
-          '#road-audit-map, #audit-line-map, .leaflet-container, .leaflet-pane, .leaflet-control-container, .leaflet-control, .leaflet-popup, #map-basemap-pill'
-        )
-      ) {
-        return true;
+    function hasScrolledAncestorBelowTop(target) {
+      let node = target;
+      while (node && node !== document.body && node !== document.documentElement) {
+        if (node.scrollTop > 0) return true;
+        node = node.parentElement;
       }
-
-      // Exempt open modals/dialogs and interactive form fields/selects
-      if (
-        target.closest(
-          '#weights-info-panel:not(.hidden), #confirm-action-modal:not(.hidden), input, textarea, select, option, button, a'
-        )
-      ) {
-        return true;
-      }
-
       return false;
     }
 
-    function findScrollableAncestorAtTop(target) {
-      let el = target instanceof Element ? target : null;
-      while (el && el !== document.body && el !== document.documentElement) {
-        const style = window.getComputedStyle(el);
-        const overflowY = style.overflowY;
-        const canScrollY = (overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1;
-        if (canScrollY) {
-          return {
-            element: el,
-            isAtTop: el.scrollTop <= 1
-          };
-        }
-        el = el.parentElement;
-      }
-
-      const docScrollTop = Math.max(
-        window.scrollY || 0,
-        document.documentElement ? document.documentElement.scrollTop : 0,
-        document.body ? document.body.scrollTop : 0
-      );
-      return {
-        element: document.scrollingElement || document.documentElement,
-        isAtTop: docScrollTop <= 1
-      };
-    }
-
-    function updateMobilePullIndicator(distance, ready) {
-      const bar = document.getElementById('mobile-pull-reload-bar');
-      const icon = document.getElementById('mobile-pull-reload-icon');
-      const label = document.getElementById('mobile-pull-reload-label');
-      if (!bar) return;
-
-      if (distance <= 4) {
-        bar.classList.remove('is-visible');
-        bar.style.transform = 'translate(-50%, -120%)';
-        bar.style.opacity = '0';
-        return;
-      }
-
-      const clampedOffset = Math.min(MOBILE_PULL_MAX_VISUAL_OFFSET, Math.round(distance * 0.55));
-      bar.classList.add('is-visible');
-      bar.style.opacity = String(Math.min(1, distance / 45));
-      bar.style.transform = `translate(-50%, ${clampedOffset}px)`;
-
-      if (icon) {
-        icon.style.transform = ready ? 'rotate(180deg)' : 'rotate(0deg)';
-      }
-      if (label) {
-        label.textContent = ready ? 'Release to reload' : 'Pull down to reload';
-      }
-    }
-
-    function resetMobilePullState() {
-      mobilePullState.active = false;
-      mobilePullState.tracking = false;
-      mobilePullState.startX = 0;
-      mobilePullState.startY = 0;
-      mobilePullState.pullDistance = 0;
-      mobilePullState.readyToReload = false;
-      mobilePullState.scrollContainer = null;
-      updateMobilePullIndicator(0, false);
-    }
-
     function initMobilePullToReload() {
-      document.addEventListener(
-        'touchstart',
-        event => {
-          if (!event.touches || event.touches.length !== 1) {
-            resetMobilePullState();
-            return;
-          }
-          if (!isMobilePhonePullContext()) {
-            resetMobilePullState();
-            return;
-          }
-          if (isMapOrExemptTarget(event.target)) {
-            resetMobilePullState();
-            return;
-          }
+      const indicator = document.getElementById('mobile-ptr-indicator');
+      const labelEl = document.getElementById('mobile-ptr-label');
+      if (!indicator) return;
 
-          const scrollInfo = findScrollableAncestorAtTop(event.target);
-          if (!scrollInfo.isAtTop) {
-            resetMobilePullState();
-            return;
-          }
+      let startY = 0;
+      let startX = 0;
+      let tracking = false;
+      let triggered = false;
+      const THRESHOLD = 85;
 
-          mobilePullState.tracking = true;
-          mobilePullState.active = false;
-          mobilePullState.startX = event.touches[0].clientX;
-          mobilePullState.startY = event.touches[0].clientY;
-          mobilePullState.pullDistance = 0;
-          mobilePullState.readyToReload = false;
-          mobilePullState.scrollContainer = scrollInfo.element;
-        },
-        { passive: true }
-      );
-
-      document.addEventListener(
-        'touchmove',
-        event => {
-          if (!mobilePullState.tracking || !event.touches || event.touches.length !== 1) return;
-          if (!isMobilePhonePullContext() || isMapOrExemptTarget(event.target)) {
-            resetMobilePullState();
-            return;
-          }
-
-          const currentScrollTop = mobilePullState.scrollContainer && mobilePullState.scrollContainer !== document.scrollingElement && mobilePullState.scrollContainer !== document.documentElement
-            ? mobilePullState.scrollContainer.scrollTop
-            : Math.max(
-                window.scrollY || 0,
-                document.documentElement ? document.documentElement.scrollTop : 0,
-                document.body ? document.body.scrollTop : 0
-              );
-
-          if (currentScrollTop > 1) {
-            resetMobilePullState();
-            return;
-          }
-
-          const dx = event.touches[0].clientX - mobilePullState.startX;
-          const dy = event.touches[0].clientY - mobilePullState.startY;
-
-          // Ignore horizontal swipes or upward drags
-          if (dy <= 0 || Math.abs(dx) > Math.abs(dy) * 1.15) {
-            if (mobilePullState.active) {
-              mobilePullState.active = false;
-              mobilePullState.pullDistance = 0;
-              mobilePullState.readyToReload = false;
-              updateMobilePullIndicator(0, false);
-            }
-            return;
-          }
-
-          mobilePullState.active = true;
-          mobilePullState.pullDistance = dy;
-          mobilePullState.readyToReload = dy >= MOBILE_PULL_RELOAD_THRESHOLD;
-          updateMobilePullIndicator(dy, mobilePullState.readyToReload);
-        },
-        { passive: true }
-      );
-
-      const finishPullGesture = () => {
-        if (!mobilePullState.tracking) return;
-        const shouldReload = Boolean(mobilePullState.active && mobilePullState.readyToReload && isMobilePhonePullContext());
-        resetMobilePullState();
-        if (shouldReload) {
-          window.location.reload();
+      function setIndicatorOffset(dy, readyText) {
+        const clamped = Math.max(0, Math.min(110, dy));
+        if (clamped <= 0) {
+          indicator.style.transform = 'translate(-50%, -3.5rem)';
+          if (labelEl) labelEl.textContent = 'Pull down to reload';
+          return;
         }
-      };
+        const yPx = Math.round(clamped * 0.55) - 24;
+        indicator.style.transform = `translate(-50%, ${yPx}px)`;
+        if (labelEl) {
+          labelEl.textContent = readyText || (clamped >= THRESHOLD ? 'Release to reload' : 'Pull down to reload');
+        }
+      }
 
-      document.addEventListener('touchend', finishPullGesture, { passive: true });
-      document.addEventListener('touchcancel', resetMobilePullState, { passive: true });
+      document.addEventListener('touchstart', e => {
+        if (window.innerWidth >= 640) return;
+        if (!e.touches || e.touches.length !== 1) return;
+        const target = e.target;
+        if (isPullToReloadExcludedTarget(target)) {
+          tracking = false;
+          return;
+        }
+        const docScrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+        if (docScrollTop > 0 || hasScrolledAncestorBelowTop(target)) {
+          tracking = false;
+          return;
+        }
+        startY = e.touches[0].clientY;
+        startX = e.touches[0].clientX;
+        tracking = true;
+        triggered = false;
+      }, { passive: true });
+
+      document.addEventListener('touchmove', e => {
+        if (!tracking || !e.touches || e.touches.length !== 1) return;
+        const dy = e.touches[0].clientY - startY;
+        const dx = Math.abs(e.touches[0].clientX - startX);
+        if (dy <= 0) {
+          setIndicatorOffset(0);
+          return;
+        }
+        if (dx > dy * 1.15) {
+          tracking = false;
+          setIndicatorOffset(0);
+          return;
+        }
+        setIndicatorOffset(dy);
+      }, { passive: true });
+
+      document.addEventListener('touchend', e => {
+        if (!tracking) return;
+        tracking = false;
+        const endY = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientY : startY;
+        const dy = endY - startY;
+        if (dy >= THRESHOLD && !triggered) {
+          triggered = true;
+          setIndicatorOffset(THRESHOLD, 'Reloading...');
+          setTimeout(() => {
+            window.location.reload();
+          }, 140);
+        } else {
+          setIndicatorOffset(0);
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchcancel', () => {
+        tracking = false;
+        setIndicatorOffset(0);
+      }, { passive: true });
     }
 
     // =======================================================================
-    // 10. BOOTSTRAP
+    // 12. INITIALIZATION & AUTH LISTENER
     // =======================================================================
 
-    window.addEventListener('DOMContentLoaded', async () => {
-      try {
-        initMobilePullToReload();
-        updateSupabaseStatusDisplay('checking', 'Checking connection...');
-        const initialLocal = loadSavedSubmissions();
-        allSegments = rebuildSegmentsFromSubmissions(initialLocal);
-        filteredSegments = [...allSegments];
-        selectedSegmentId = allSegments.length > 0 ? allSegments[0].id : null;
+    document.addEventListener('DOMContentLoaded', () => {
+      updateSupabaseStatusDisplay('checking');
+      syncModeAndViewVisibility();
+      initDashboardMap();
+      updateSavedCountBadge();
+      initMobilePullToReload();
 
-        if (isSupabaseReady() && supabaseClient.auth?.onAuthStateChange) {
+      if (isSupabaseReady() && supabaseClient.auth && typeof supabaseClient.auth.onAuthStateChange === 'function') {
+        try {
           supabaseClient.auth.onAuthStateChange((_event, session) => {
             currentAuthSession = session || null;
             renderAuthUiState();
           });
-        }
-
-        await verifyActiveAuthSession();
-        updateSavedCountBadge();
-        initDashboardMap();
-        switchAppMode('dashboard');
-        applyFiltersAndRender();
-        if (allSegments.length > 0) {
-          fitMapToAllSegments();
-        }
-
-        await refreshFromCloud(false);
-      } catch (bootErr) {
-        console.error('App initialization note:', bootErr);
-        updateSupabaseStatusDisplay('error', 'Connection failed');
-        applyFiltersAndRender();
+        } catch (_) {}
       }
+
+      verifyActiveAuthSession();
+      refreshFromCloud(false);
+
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          const panel = document.getElementById('weights-info-panel');
+          if (panel && !panel.classList.contains('hidden')) {
+            toggleWeightsInfo();
+          }
+          const confirmModal = document.getElementById('confirm-action-modal');
+          if (confirmModal && !confirmModal.classList.contains('hidden')) {
+            document.getElementById('confirm-modal-cancel-btn')?.click();
+          }
+        }
+      });
     });
   </script>
 </body>
