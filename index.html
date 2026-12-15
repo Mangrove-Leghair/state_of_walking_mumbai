@@ -5434,8 +5434,12 @@
 
     function closeSubmissionsInlineInspector() {
       inlineInspectorOpen = false;
+      inlineInspectorSubmissionId = null;
       inlineInspectorDraft = null;
       syncModeAndViewVisibility();
+      if (currentView === 'saved') {
+        renderSavedRoadsView();
+      }
     }
 
     function stepInlineSubmissionInspector(delta) {
@@ -5763,6 +5767,7 @@
         const slotObj = TIMING_SLOTS.find(s => s.id === sub.timingSlot) || TIMING_SLOTS[2];
         const isCurrentlyInspected = inlineInspectorOpen && inlineInspectorSubmissionId === sub.submissionId;
 
+        // Parameter scores & notes stay hidden in the list until Inspect opens the inline drawer.
         return `
           <article id="saved-entry-${escapeAttr(sub.submissionId)}"
             class="bg-white rounded-2xl border ${isCurrentlyInspected ? 'border-2 border-audit-accent' : 'border-audit-line'} shadow-xs p-4 sm:p-5 space-y-4">
