@@ -79,7 +79,11 @@
       z-index: 1;
       background: #E5E7EB;
     }
-
+    /* 75% grayscale on the dashboard map tiles while keeping road audit lines & UI crisp */
+    #road-audit-map .leaflet-tile-pane {
+      filter: grayscale(50%);
+      -webkit-filter: grayscale(50%);
+    }
     #road-audit-map .leaflet-container {
       font-family: 'Inter', system-ui, sans-serif;
       z-index: 1;
