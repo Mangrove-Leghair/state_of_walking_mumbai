@@ -225,6 +225,21 @@
       transition: box-shadow 0.3s ease, outline-color 0.3s ease;
     }
 
+    /* Mobile UI pull-to-reload indicator bar (non-map UI gestures only) */
+    #mobile-pull-reload-bar {
+      position: fixed;
+      top: 0;
+      left: 50%;
+      z-index: 60;
+      transform: translate(-50%, -120%);
+      transition: transform 0.16s ease-out, opacity 0.16s ease-out;
+      pointer-events: none;
+    }
+
+    #mobile-pull-reload-bar.is-visible {
+      opacity: 1;
+    }
+
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
@@ -246,6 +261,12 @@
   </style>
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
+  <!-- Subtle Top Pull-to-Reload Pill (Shown on Mobile Non-Map Pull Gestures) -->
+  <div id="mobile-pull-reload-bar" aria-hidden="true"
+    class="opacity-0 px-3.5 py-1.5 rounded-full bg-audit-ink text-audit-accent border border-audit-accent/60 shadow-xl flex items-center gap-2 text-[11px] font-extrabold tracking-wide">
+    <span id="mobile-pull-reload-icon" class="inline-block transition-transform duration-150">↓</span>
+    <span id="mobile-pull-reload-label">Pull down to reload</span>
+  </div>
 
   <!-- Top Header Bar -->
   <header id="top-bar" class="h-[68px] min-h-[68px] bg-audit-ink text-white border-b border-white/10 px-2.5 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 z-40 relative">
@@ -4231,11 +4252,215 @@
     }
 
     // =======================================================================
+    // 9B. MOBILE PHONE UI PULL-DOWN-TO-RELOAD (EXEMPTING MAP & CONTROLS)
+    // =======================================================================
+
+    const MOBILE_PULL_RELOAD_THRESHOLD = 95;
+    const MOBILE_PULL_MAX_VISUAL_OFFSET = 72;
+
+    let mobilePullState = {
+      active: false,
+      tracking: false,
+      startX: 0,
+      startY: 0,
+      pullDistance: 0,
+      readyToReload: false,
+      scrollContainer: null
+    };
+
+    function isMobilePhonePullContext() {
+      const hasTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0);
+      const narrowViewport = window.matchMedia
+        ? window.matchMedia('(max-width: 767.98px)').matches
+        : window.innerWidth < 768;
+      return Boolean(hasTouch && narrowViewport);
+    }
+
+    function isMapOrExemptTarget(target) {
+      if (!target || !(target instanceof Element)) return true;
+
+      // Explicitly exempt map containers, Leaflet layers/controls, and map basemap pill
+      if (
+        target.closest(
+          '#road-audit-map, #audit-line-map, .leaflet-container, .leaflet-pane, .leaflet-control-container, .leaflet-control, .leaflet-popup, #map-basemap-pill'
+        )
+      ) {
+        return true;
+      }
+
+      // Exempt open modals/dialogs and interactive form fields/selects
+      if (
+        target.closest(
+          '#weights-info-panel:not(.hidden), #confirm-action-modal:not(.hidden), input, textarea, select, option, button, a'
+        )
+      ) {
+        return true;
+      }
+
+      return false;
+    }
+
+    function findScrollableAncestorAtTop(target) {
+      let el = target instanceof Element ? target : null;
+      while (el && el !== document.body && el !== document.documentElement) {
+        const style = window.getComputedStyle(el);
+        const overflowY = style.overflowY;
+        const canScrollY = (overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+        if (canScrollY) {
+          return {
+            element: el,
+            isAtTop: el.scrollTop <= 1
+          };
+        }
+        el = el.parentElement;
+      }
+
+      const docScrollTop = Math.max(
+        window.scrollY || 0,
+        document.documentElement ? document.documentElement.scrollTop : 0,
+        document.body ? document.body.scrollTop : 0
+      );
+      return {
+        element: document.scrollingElement || document.documentElement,
+        isAtTop: docScrollTop <= 1
+      };
+    }
+
+    function updateMobilePullIndicator(distance, ready) {
+      const bar = document.getElementById('mobile-pull-reload-bar');
+      const icon = document.getElementById('mobile-pull-reload-icon');
+      const label = document.getElementById('mobile-pull-reload-label');
+      if (!bar) return;
+
+      if (distance <= 4) {
+        bar.classList.remove('is-visible');
+        bar.style.transform = 'translate(-50%, -120%)';
+        bar.style.opacity = '0';
+        return;
+      }
+
+      const clampedOffset = Math.min(MOBILE_PULL_MAX_VISUAL_OFFSET, Math.round(distance * 0.55));
+      bar.classList.add('is-visible');
+      bar.style.opacity = String(Math.min(1, distance / 45));
+      bar.style.transform = `translate(-50%, ${clampedOffset}px)`;
+
+      if (icon) {
+        icon.style.transform = ready ? 'rotate(180deg)' : 'rotate(0deg)';
+      }
+      if (label) {
+        label.textContent = ready ? 'Release to reload' : 'Pull down to reload';
+      }
+    }
+
+    function resetMobilePullState() {
+      mobilePullState.active = false;
+      mobilePullState.tracking = false;
+      mobilePullState.startX = 0;
+      mobilePullState.startY = 0;
+      mobilePullState.pullDistance = 0;
+      mobilePullState.readyToReload = false;
+      mobilePullState.scrollContainer = null;
+      updateMobilePullIndicator(0, false);
+    }
+
+    function initMobilePullToReload() {
+      document.addEventListener(
+        'touchstart',
+        event => {
+          if (!event.touches || event.touches.length !== 1) {
+            resetMobilePullState();
+            return;
+          }
+          if (!isMobilePhonePullContext()) {
+            resetMobilePullState();
+            return;
+          }
+          if (isMapOrExemptTarget(event.target)) {
+            resetMobilePullState();
+            return;
+          }
+
+          const scrollInfo = findScrollableAncestorAtTop(event.target);
+          if (!scrollInfo.isAtTop) {
+            resetMobilePullState();
+            return;
+          }
+
+          mobilePullState.tracking = true;
+          mobilePullState.active = false;
+          mobilePullState.startX = event.touches[0].clientX;
+          mobilePullState.startY = event.touches[0].clientY;
+          mobilePullState.pullDistance = 0;
+          mobilePullState.readyToReload = false;
+          mobilePullState.scrollContainer = scrollInfo.element;
+        },
+        { passive: true }
+      );
+
+      document.addEventListener(
+        'touchmove',
+        event => {
+          if (!mobilePullState.tracking || !event.touches || event.touches.length !== 1) return;
+          if (!isMobilePhonePullContext() || isMapOrExemptTarget(event.target)) {
+            resetMobilePullState();
+            return;
+          }
+
+          const currentScrollTop = mobilePullState.scrollContainer && mobilePullState.scrollContainer !== document.scrollingElement && mobilePullState.scrollContainer !== document.documentElement
+            ? mobilePullState.scrollContainer.scrollTop
+            : Math.max(
+                window.scrollY || 0,
+                document.documentElement ? document.documentElement.scrollTop : 0,
+                document.body ? document.body.scrollTop : 0
+              );
+
+          if (currentScrollTop > 1) {
+            resetMobilePullState();
+            return;
+          }
+
+          const dx = event.touches[0].clientX - mobilePullState.startX;
+          const dy = event.touches[0].clientY - mobilePullState.startY;
+
+          // Ignore horizontal swipes or upward drags
+          if (dy <= 0 || Math.abs(dx) > Math.abs(dy) * 1.15) {
+            if (mobilePullState.active) {
+              mobilePullState.active = false;
+              mobilePullState.pullDistance = 0;
+              mobilePullState.readyToReload = false;
+              updateMobilePullIndicator(0, false);
+            }
+            return;
+          }
+
+          mobilePullState.active = true;
+          mobilePullState.pullDistance = dy;
+          mobilePullState.readyToReload = dy >= MOBILE_PULL_RELOAD_THRESHOLD;
+          updateMobilePullIndicator(dy, mobilePullState.readyToReload);
+        },
+        { passive: true }
+      );
+
+      const finishPullGesture = () => {
+        if (!mobilePullState.tracking) return;
+        const shouldReload = Boolean(mobilePullState.active && mobilePullState.readyToReload && isMobilePhonePullContext());
+        resetMobilePullState();
+        if (shouldReload) {
+          window.location.reload();
+        }
+      };
+
+      document.addEventListener('touchend', finishPullGesture, { passive: true });
+      document.addEventListener('touchcancel', resetMobilePullState, { passive: true });
+    }
+
+    // =======================================================================
     // 10. BOOTSTRAP
     // =======================================================================
 
     window.addEventListener('DOMContentLoaded', async () => {
       try {
+        initMobilePullToReload();
         updateSupabaseStatusDisplay('checking', 'Checking connection...');
         const initialLocal = loadSavedSubmissions();
         allSegments = rebuildSegmentsFromSubmissions(initialLocal);
