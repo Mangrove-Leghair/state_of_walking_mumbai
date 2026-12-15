@@ -589,15 +589,15 @@
 
     <!-- Top-Level Navigation: Overview / Map | Submit Audit | Submissions -->
     <nav id="primary-nav" class="inline-flex items-center rounded-xl bg-white/10 p-0.5 sm:p-1 border border-white/15 shrink-0" role="navigation" aria-label="Primary Navigation">
-      <button id="mode-btn-dashboard" type="button" onclick="switchAppMode('dashboard')"
+      <button id="mode-btn-dashboard" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))"
         class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap">
         Overview / Map
       </button>
-      <button id="mode-btn-audit" type="button" onclick="switchAppMode('audit')"
+      <button id="mode-btn-audit" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('audit'), !!(currentSession && currentSession.isEditingSavedEntry))"
         class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap">
         Submit Audit
       </button>
-      <button id="mode-btn-saved" type="button" onclick="openSavedTabFromHeader()"
+      <button id="mode-btn-saved" type="button" onclick="guardLeaveAuditForm(() => openSavedTabFromHeader())"
         class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap inline-flex items-center gap-1">
         <span>Submissions</span>
         <span id="header-saved-badge" class="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-white/15 text-white tabular-nums">0</span>
@@ -613,7 +613,7 @@
     <div id="dashboard-header-controls" class="flex items-center gap-1.5 sm:gap-2 shrink-0">
       <div class="relative hidden lg:block">
         <input id="search-road-input" type="text" placeholder="Filter road, ward, zoning..."
-          oninput="applyFiltersAndRender()"
+          oninput="syncSearchInputs(this)"
           class="w-44 focus:w-56 transition-all rounded-lg bg-white/10 border border-white/15 px-2.5 py-1.5 text-xs text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:bg-white/15" />
       </div>
 
@@ -621,13 +621,20 @@
       <div id="filter-menu-wrap">
         <button id="filter-menu-btn" type="button" onclick="toggleFilterMenu()"
           aria-label="Open filters menu" title="Filters" aria-haspopup="true" aria-expanded="false" aria-controls="filter-menu-panel"
-          class="rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition inline-flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-audit-accent">
+          class="relative rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition inline-flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-audit-accent">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
             <path d="M4 6h16M4 12h16M4 18h16"></path>
           </svg>
+          <span id="filter-active-dot" class="hidden absolute -top-1 -right-1 w-3 h-3 rounded-full bg-audit-accent border-2 border-audit-ink" aria-hidden="true"></span>
         </button>
 
-        <div id="filter-menu-panel" class="hidden bg-audit-ink text-white space-y-3">
+        <div id="filter-menu-panel" role="group" aria-label="Filters" class="hidden bg-audit-ink text-white space-y-3">
+          <div class="lg:hidden">
+            <label for="search-road-input-menu" class="block text-[10px] font-extrabold uppercase tracking-wider text-audit-accent mb-1">Search Roads</label>
+            <input id="search-road-input-menu" type="text" placeholder="Filter road, ward, zoning..."
+              oninput="syncSearchInputs(this)"
+              class="w-full rounded-lg bg-white/10 border border-white/15 px-2.5 py-2 text-xs text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+          </div>
           <div>
             <label for="timing-filter-select" class="block text-[10px] font-extrabold uppercase tracking-wider text-audit-accent mb-1">Timing Slot</label>
             <select id="timing-filter-select" aria-label="Filter by Timing Slot"
@@ -667,12 +674,11 @@
 
     <!-- Submissions Sub-Navigation inside Submissions: Submissions | Analysis -->
     <nav id="audit-header-controls" class="hidden items-center gap-1 bg-white/10 p-0.5 sm:p-1 rounded-xl border border-white/10 shrink-0" aria-label="Submissions Sub-Views">
-      <button id="tab-btn-saved" type="button" onclick="switchView('saved')"
+      <button id="tab-btn-saved" type="button" onclick="guardLeaveAuditForm(() => switchView('saved'))"
         class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 flex items-center gap-1 whitespace-nowrap">
         <span>Submissions</span>
-        <span id="saved-count-badge" class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-audit-accent text-audit-ink tabular-nums">0</span>
       </button>
-      <button id="tab-btn-analytics" type="button" onclick="switchView('analytics')"
+      <button id="tab-btn-analytics" type="button" onclick="guardLeaveAuditForm(() => switchView('analytics'))"
         class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap">
         Analysis
       </button>
@@ -809,44 +815,48 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button type="button" onclick="switchAppMode('dashboard')"
+            <button type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))"
               class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-gray-100 text-audit-ink border border-gray-200 hover:bg-gray-200 transition">
               ← Back to Overview / Map
             </button>
-            <button id="reset-blank-btn" type="button" onclick="resetFreshBlankSession()"
+            <button id="reset-blank-btn" type="button" onclick="guardLeaveAuditForm(() => resetFreshBlankSession())"
               class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-gray-100 text-audit-slate border border-audit-line hover:bg-gray-200 transition disabled:opacity-50 disabled:cursor-not-allowed">
               Reset Blank
             </button>
           </div>
         </div>
 
-        <!-- Signed-Out Existing Road Edit Lock Notice -->
-        <div id="readonly-inspection-notice" class="hidden rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3.5 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs">
-          <div>
-            <strong class="font-extrabold">Signed Out — Editing Existing Records Blocked:</strong>
-            <span>You can submit a new road audit or select an existing road to view its data, but editing existing road entries or modifying existing records requires signing in.</span>
-          </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <button type="button" onclick="toggleAuditAuthForm(true)"
-              class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition">
-              Sign In
+        <!-- Editing a saved submission (opened from Submissions) -->
+        <div id="editing-entry-bar" class="hidden rounded-2xl bg-audit-accentSoft border border-audit-accent px-4 py-3 text-xs sm:text-sm text-audit-ink space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <strong class="font-extrabold">Editing Submission</strong>
+              <span id="editing-entry-label" class="ml-1.5 text-audit-slate tabular-nums"></span>
+            </div>
+            <button type="button" onclick="guardLeaveAuditForm(() => cancelEditingSavedEntry())"
+              class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition self-start sm:self-auto">
+              ← Back to Submissions
             </button>
+          </div>
+          <div id="editing-entry-siblings" class="hidden">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-slate mb-1.5">All entries on this road</div>
+            <div id="editing-entry-siblings-list" class="flex flex-wrap gap-1.5"></div>
           </div>
         </div>
 
         <!-- Existing Road vs. New Road Toggle -->
-        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
+        <div id="road-source-card" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <span class="text-xs font-extrabold uppercase tracking-wider text-audit-muted block">Road Selection Mode</span>
-              <span id="road-source-mode-hint" class="text-xs text-audit-slate">Submit a new road audit or select an existing road to view its recorded details.</span>
+              <span id="road-source-mode-hint" class="text-xs text-audit-slate">Submit a new road audit, or select an existing road to add a new rating for it.</span>
             </div>
             <div class="inline-flex rounded-xl bg-gray-100 p-1 border border-audit-line self-start sm:self-auto" role="group" aria-label="New Road or Existing Road">
-              <button id="source-btn-new" type="button" onclick="selectRoadSourceMode('new')"
+              <button id="source-btn-new" type="button" onclick="guardLeaveAuditForm(() => selectRoadSourceMode('new'))"
                 class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition">
                 New Road
               </button>
-              <button id="source-btn-existing" type="button" onclick="selectRoadSourceMode('existing')"
+              <button id="source-btn-existing" type="button" onclick="guardLeaveAuditForm(() => selectRoadSourceMode('existing'))"
                 class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition">
                 Existing Road
               </button>
@@ -855,7 +865,7 @@
 
           <div id="existing-road-picker-panel" class="hidden pt-3 border-t border-audit-line space-y-3">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div class="text-xs font-bold text-audit-ink">Select an Existing Road to View Data</div>
+              <div class="text-xs font-bold text-audit-ink">Select an Existing Road to Rate</div>
               <input id="existing-road-filter-input" type="text" placeholder="Search existing roads..."
                 oninput="renderExistingRoadPickerList()"
                 class="w-full sm:w-64 rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
@@ -874,7 +884,7 @@
                     <strong id="locked-road-badge-title">Existing Road Selected · Data View</strong>
                     <span id="locked-road-id-label" class="ml-1.5 text-[11px] text-audit-slate tabular-nums"></span>
                   </div>
-                  <button type="button" onclick="returnToExistingRoadList()" class="underline font-bold text-audit-ink">
+                  <button type="button" onclick="guardLeaveAuditForm(() => returnToExistingRoadList())" class="underline font-bold text-audit-ink">
                     Change Road
                   </button>
                 </div>
@@ -1071,7 +1081,7 @@
 
             <div id="submit-feedback-card" class="hidden rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
               <span id="submit-feedback-text"></span>
-              <button type="button" onclick="switchAppMode('dashboard')"
+              <button type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))"
                 class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition shrink-0">
                 View on Map →
               </button>
@@ -1092,21 +1102,6 @@
             </div>
           </div>
         </div>
-
-        <!-- Sign-In Status Bar at Bottom of Submit Audit Tab -->
-        <div id="audit-bottom-auth" class="pt-2 pb-1 text-xs text-audit-muted">
-          <span id="audit-auth-status"></span>
-          <a id="audit-auth-link" href="#audit-auth" onclick="handleAuthLinkClick(event)" class="underline text-audit-ink hover:text-audit-slate">Sign in</a>
-          <div id="audit-auth-inline-form" class="hidden mt-2 flex flex-wrap items-center gap-2">
-            <input id="audit-auth-email" type="email" autocomplete="email" placeholder="Email"
-              class="rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs text-audit-ink focus:outline-none focus:ring-1 focus:ring-audit-ink" />
-            <input id="audit-auth-password" type="password" autocomplete="current-password" placeholder="Password"
-              onkeydown="if (event.key === 'Enter') submitAuditAuthSignIn(event)"
-              class="rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs text-audit-ink focus:outline-none focus:ring-1 focus:ring-audit-ink" />
-            <a href="#submit-audit-signin" onclick="submitAuditAuthSignIn(event)" class="underline font-semibold text-audit-ink">Submit</a>
-            <a href="#cancel-audit-signin" onclick="toggleAuditAuthForm(false, event)" class="underline text-audit-muted">Cancel</a>
-          </div>
-        </div>
       </div>
 
       <!-- SUB-VIEW 2: ANALYSIS INSIDE SUBMISSIONS -->
@@ -1118,7 +1113,7 @@
             </div>
             <h2 class="text-base sm:text-lg font-bold text-audit-ink">Submissions Analysis</h2>
           </div>
-          <button type="button" onclick="switchView('saved')"
+          <button type="button" onclick="guardLeaveAuditForm(() => switchView('saved'))"
             class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-gray-100 text-audit-ink border border-gray-200 hover:bg-gray-200 transition self-start sm:self-auto">
             ← Back to Submissions List
           </button>
@@ -1475,6 +1470,44 @@
 
     let currentAuthSession = null;
 
+    // ---- Unsaved-changes guard for the Submit Audit / Edit form ----
+    let trackedAuditSession = null;
+    let auditFormDirty = false;
+
+    function markAuditFormDirty() {
+      if (currentSession && trackedAuditSession === currentSession) auditFormDirty = true;
+    }
+
+    function hasUnsavedAuditChanges() {
+      return appMode === 'audit' && currentView === 'audit' && auditFormDirty &&
+        !isSubmittingAudit && trackedAuditSession === currentSession;
+    }
+
+    // Runs `action` straight away, or after the user confirms discarding unsaved form changes.
+    function guardLeaveAuditForm(action, applies) {
+      if (applies === false || !hasUnsavedAuditChanges()) {
+        action();
+        return;
+      }
+      requestUserConfirmation(
+        'Discard unsaved changes?',
+        'You have unsaved changes in this form. If you leave now they will be lost.',
+        { confirmLabel: 'Discard changes', cancelLabel: 'Keep editing' }
+      ).then(ok => {
+        if (ok) {
+          auditFormDirty = false;
+          action();
+        }
+      });
+    }
+
+    window.addEventListener('beforeunload', (e) => {
+      if (hasUnsavedAuditChanges()) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+
     function isAuthorizedUser() {
       return Boolean(currentAuthSession && currentAuthSession.user);
     }
@@ -1525,12 +1558,18 @@
     function renderAuthUiState() {
       try {
         const signedIn = isAuthorizedUser();
+        if (!signedIn && currentSession?.isEditingSavedEntry) {
+          currentSession = createBlankSession();
+          roadSourceMode = 'new';
+          showExistingPicker = false;
+          if (appMode === 'audit' && currentView === 'audit') {
+            currentView = 'saved';
+            syncModeAndViewVisibility();
+          }
+        }
         const statusEl = byId('saved-auth-status');
         const linkEl = byId('saved-auth-link');
         const formEl = byId('saved-auth-inline-form');
-        const auditStatusEl = byId('audit-auth-status');
-        const auditLinkEl = byId('audit-auth-link');
-        const auditFormEl = byId('audit-auth-inline-form');
         const clearAllBtn = byId('clear-all-saved-btn');
 
         if (statusEl) {
@@ -1545,29 +1584,11 @@
           formEl.classList.add('hidden');
         }
 
-        if (auditStatusEl) {
-          auditStatusEl.textContent = signedIn
-            ? `Signed in as ${currentAuthSession.user.email || 'authorized user'}. `
-            : 'Signed out — you can submit new road audits or view existing roads; sign in below to edit existing entries. ';
-        }
-        if (auditLinkEl) {
-          auditLinkEl.textContent = signedIn ? 'Sign out' : 'Sign in';
-        }
-        if (auditFormEl && signedIn) {
-          auditFormEl.classList.add('hidden');
-        }
-
         if (clearAllBtn) {
           clearAllBtn.classList.toggle('hidden', !signedIn);
         }
 
         renderSignedInJumpToReviewSlot();
-
-        if (!signedIn && roadSourceMode === 'existing' && currentSession?.isExistingRoad) {
-          currentSession.viewingExistingReadOnly = true;
-        } else if (signedIn && currentSession) {
-          currentSession.viewingExistingReadOnly = false;
-        }
 
         if (appMode === 'audit' && currentView === 'audit') {
           renderFieldAuditView();
@@ -1598,20 +1619,6 @@
       }
     }
 
-    function toggleAuditAuthForm(show, event) {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
-      const formEl = byId('audit-auth-inline-form');
-      if (!formEl) return;
-      if (typeof show === 'boolean') {
-        formEl.classList.toggle('hidden', !show);
-      } else {
-        formEl.classList.toggle('hidden');
-      }
-      if (!formEl.classList.contains('hidden')) {
-        byId('audit-auth-email')?.focus?.();
-      }
-    }
-
     async function handleAuthLinkClick(event) {
       if (event && typeof event.preventDefault === 'function') event.preventDefault();
       if (!isSupabaseReady()) {
@@ -1627,11 +1634,7 @@
         showBanner('Signed out.', 'info', 3000);
         return;
       }
-      if (appMode === 'audit' && currentView === 'audit') {
-        toggleAuditAuthForm();
-      } else {
-        toggleSavedAuthForm();
-      }
+      toggleSavedAuthForm();
     }
 
     async function performEmailPasswordSignIn(email, password, formToggleFn, passInputId) {
@@ -1669,14 +1672,7 @@
       await performEmailPasswordSignIn(email, password, toggleSavedAuthForm, 'saved-auth-password');
     }
 
-    async function submitAuditAuthSignIn(event) {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
-      const email = String(byId('audit-auth-email')?.value || '').trim();
-      const password = String(byId('audit-auth-password')?.value || '');
-      await performEmailPasswordSignIn(email, password, toggleAuditAuthForm, 'audit-auth-password');
-    }
-
-    function requestUserConfirmation(title, message) {
+    function requestUserConfirmation(title, message, opts = {}) {
       return new Promise(resolve => {
         const modal = byId('confirm-action-modal');
         const titleEl = byId('confirm-modal-title');
@@ -1689,6 +1685,8 @@
           return;
         }
 
+        confirmBtn.textContent = (opts && opts.confirmLabel) || 'Delete';
+        cancelBtn.textContent = (opts && opts.cancelLabel) || 'Cancel';
         if (titleEl) titleEl.textContent = title || 'Confirm Deletion';
         if (msgEl) msgEl.textContent = message || 'Are you sure you want to delete this item?';
 
@@ -2472,7 +2470,8 @@
         submissionId: primaryId,
         roadId: Number.isFinite(Number(opts.roadId)) ? Number(opts.roadId) : null,
         isExistingRoad: Boolean(opts.isExistingRoad),
-        viewingExistingReadOnly: Boolean(opts.viewingExistingReadOnly),
+        isRatingExistingRoad: Boolean(opts.isRatingExistingRoad),
+        isEditingSavedEntry: Boolean(opts.isEditingSavedEntry),
         bypassExistingPicker: Boolean(opts.bypassExistingPicker),
         auditDate: typeof opts.auditDate === 'string' && opts.auditDate.trim() ? opts.auditDate.trim() : getTodayIsoDate(),
         roadName: typeof opts.roadName === 'string' ? opts.roadName : '',
@@ -2562,7 +2561,6 @@
         submissionId: preservedId,
         roadId: Number.isFinite(Number(raw.roadId)) ? Number(raw.roadId) : null,
         isExistingRoad: Boolean(raw.isExistingRoad),
-        viewingExistingReadOnly: false,
         bypassExistingPicker: Boolean(raw.bypassExistingPicker),
         auditDate: typeof raw.auditDate === 'string' && raw.auditDate.trim() ? raw.auditDate.trim() : base.auditDate,
         roadName: typeof raw.roadName === 'string' ? raw.roadName : (typeof raw.road_name === 'string' ? raw.road_name : ''),
@@ -2629,7 +2627,6 @@
     function updateSavedCountBadge() {
       try {
         const count = String(loadSavedSubmissions().length);
-        setElText('saved-count-badge', count);
         setElText('header-saved-badge', count);
       } catch (_) {}
     }
@@ -2969,7 +2966,8 @@
         const savedHeaderBtn = byId('mode-btn-saved');
 
         const isDashboard = appMode === 'dashboard';
-        const isSubmissionsCluster = !isDashboard && (currentView === 'saved' || currentView === 'analytics');
+        const isEditingEntry = !isDashboard && currentView === 'audit' && Boolean(currentSession?.isEditingSavedEntry);
+        const isSubmissionsCluster = !isDashboard && (currentView === 'saved' || currentView === 'analytics' || isEditingEntry);
 
         if (dashSection) dashSection.classList.toggle('hidden', !isDashboard);
         if (auditSection) auditSection.classList.toggle('hidden', isDashboard);
@@ -2990,7 +2988,7 @@
             : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
         }
         if (auditBtn) {
-          auditBtn.className = (!isDashboard && currentView === 'audit')
+          auditBtn.className = (!isDashboard && currentView === 'audit' && !isEditingEntry)
             ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold bg-audit-accent text-audit-ink transition whitespace-nowrap'
             : 'px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-xs font-semibold text-gray-200 hover:bg-white/10 transition whitespace-nowrap';
         }
@@ -3019,7 +3017,7 @@
           const el = btnMap[subTab];
           if (!el) return;
           const extraClasses = subTab === 'saved' ? ' flex items-center gap-1' : '';
-          el.className = currentView === subTab
+          el.className = (currentView === subTab || (subTab === 'saved' && isEditingEntry))
             ? `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-audit-accent text-audit-ink whitespace-nowrap${extraClasses}`
             : `px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-gray-200 hover:bg-white/10 whitespace-nowrap${extraClasses}`;
         });
@@ -3037,6 +3035,11 @@
 
         if (!isDashboard) {
           currentView = 'audit';
+          if (currentSession?.isEditingSavedEntry) {
+            currentSession = createBlankSession();
+            roadSourceMode = 'new';
+            showExistingPicker = false;
+          }
         }
 
         syncModeAndViewVisibility();
@@ -3088,43 +3091,43 @@
       }
     }
 
+    // Blank rating session for an existing road: road details, location and route are pre-filled
+    // and locked; only timing slot, parameter scores/notes and reviewer name are editable.
+    function buildRatingSessionForSegment(seg, bypassPicker) {
+      return createBlankSession({
+        roadId: seg.roadId,
+        isExistingRoad: true,
+        isRatingExistingRoad: true,
+        bypassExistingPicker: Boolean(bypassPicker),
+        roadName: seg.roadName,
+        locality: seg.locality,
+        zoning: seg.zoning,
+        density: seg.density,
+        auditDate: getTodayIsoDate(),
+        stretchNotes: seg.stretchNotes || '',
+        pathCoords: seg.pathCoords,
+        reviewerName: ''
+      });
+    }
+
     function addRatingForRoadFromInspector(segId) {
       try {
         const seg = (allSegments || []).find(s => s.id === segId);
         if (!seg) return;
 
-        const latestSub = Array.isArray(seg.submissions) && seg.submissions.length > 0 ? seg.submissions[0] : null;
-        const signedIn = isAuthorizedUser();
-
+        // "Rate this road": blank rating form. Road details, location and map route are
+        // pre-filled and locked; only the timing slot, parameter scores/notes and reviewer are editable.
         waypointPlacementPaused = false;
         roadSourceMode = 'existing';
         showExistingPicker = false;
-        currentSession = createBlankSession({
-          roadId: seg.roadId,
-          isExistingRoad: true,
-          viewingExistingReadOnly: !signedIn,
-          bypassExistingPicker: true,
-          roadName: seg.roadName,
-          locality: seg.locality,
-          zoning: seg.zoning,
-          density: seg.density,
-          auditDate: seg.auditDate || getTodayIsoDate(),
-          stretchNotes: seg.stretchNotes || '',
-          pathCoords: seg.pathCoords,
-          timingSlot: latestSub?.slotId || currentSession?.timingSlot || 'evening',
-          reviewerName: signedIn ? '' : (latestSub?.reviewerName || ''),
-          scores: !signedIn && latestSub?.paramScores ? latestSub.paramScores : undefined,
-          notes: !signedIn && latestSub?.paramNotes ? latestSub.paramNotes : undefined
-        });
+        currentSession = buildRatingSessionForSegment(seg, true);
 
         hideSubmitFeedbackCard();
         appMode = 'audit';
         currentView = 'audit';
         syncModeAndViewVisibility();
         renderFieldAuditView();
-        if (!signedIn) {
-          showBanner(`Viewing existing road "${seg.roadName}" in read-only mode. Sign in at the bottom to edit existing entries.`, 'info', 4500);
-        }
+        showBanner(`Rating "${seg.roadName}". Road details and route are locked — set the audit date and timing slot, then score the parameters.`, 'info', 4500);
         setTimeout(() => {
           if (leafletMapInstance) {
             try { leafletMapInstance.invalidateSize(); } catch (_) {}
@@ -3336,8 +3339,36 @@
       return slotMed !== undefined && slotMed !== null ? slotMed : (seg.overallMedian ?? null);
     }
 
+    function syncSearchInputs(src) {
+      const main = byId('search-road-input');
+      const menu = byId('search-road-input-menu');
+      const v = src ? src.value : '';
+      if (main && main !== src) main.value = v;
+      if (menu && menu !== src) menu.value = v;
+      applyFiltersAndRender();
+    }
+
+    // Small dot on the hamburger when a hidden filter (slot / score, or search on small screens) is active
+    function updateFilterIndicator() {
+      const dot = byId('filter-active-dot');
+      const btn = byId('filter-menu-btn');
+      if (!dot || !btn) return;
+      const slot = byId('timing-filter-select')?.value || 'all';
+      const score = byId('score-filter-select')?.value || 'all';
+      const query = (byId('search-road-input')?.value || '').trim();
+      const narrow = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) < 1024;
+      const active = slot !== 'all' || score !== 'all' || (narrow && query.length > 0);
+      dot.classList.toggle('hidden', !active);
+      const open = btn.getAttribute('aria-expanded') === 'true';
+      const base = open ? 'Close filters menu' : 'Open filters menu';
+      btn.setAttribute('aria-label', active ? `${base} (filters active)` : base);
+      btn.title = active ? 'Filters (active)' : 'Filters';
+    }
+    window.addEventListener('resize', () => { try { updateFilterIndicator(); } catch (_) {} });
+
     function applyFiltersAndRender() {
       try {
+        updateFilterIndicator();
         const searchQuery = (byId('search-road-input')?.value || '').trim().toLowerCase();
         const slotFilter = byId('timing-filter-select')?.value || 'all';
         const scoreFilter = byId('score-filter-select')?.value || 'all';
@@ -3576,15 +3607,39 @@
       const open = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
       panel.classList.toggle('hidden', !open);
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      btn.setAttribute('aria-label', open ? 'Close filters menu' : 'Open filters menu');
+      updateFilterIndicator();
+      if (open) {
+        // move focus into the menu (first visible control)
+        const els = Array.from(panel.querySelectorAll('input, select'));
+        const target = els.find(el => el.getClientRects().length > 0) || els[0];
+        if (target && typeof target.focus === 'function') target.focus();
+      }
+    }
+
+    function isFilterMenuOpen() {
+      const panel = byId('filter-menu-panel');
+      return Boolean(panel && !panel.classList.contains('hidden'));
     }
 
     document.addEventListener('click', (e) => {
       const wrap = byId('filter-menu-wrap');
       if (wrap && !wrap.contains(e.target)) toggleFilterMenu(false);
     });
+    document.addEventListener('focusin', (e) => {
+      const wrap = byId('filter-menu-wrap');
+      if (wrap && isFilterMenuOpen() && !wrap.contains(e.target)) toggleFilterMenu(false);
+    });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') toggleFilterMenu(false);
+      if (e.key !== 'Escape') return;
+      if (isFilterMenuOpen()) {
+        toggleFilterMenu(false);
+        byId('filter-menu-btn')?.focus?.();
+        return;
+      }
+      if (isInspectorDrawerMode() && inspectorOpen && !isOverlayOpen()) {
+        inspectorOpen = false;
+        updateInspectorVisibility();
+      }
     });
 
     // Keep the map height in sync with the (responsive) navbar height
@@ -3596,6 +3651,39 @@
       window.addEventListener('resize', apply);
       if (typeof ResizeObserver !== 'undefined') new ResizeObserver(apply).observe(bar);
     })();
+
+    function isInspectorDrawerMode() {
+      return (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) < 640;
+    }
+
+    function isOverlayOpen() {
+      const ids = ['confirm-action-modal', 'weights-info-panel'];
+      return ids.some(id => {
+        const el = byId(id);
+        return Boolean(el && !el.classList.contains('hidden'));
+      });
+    }
+
+    // Keep Tab inside the open phone drawer
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab' || !isInspectorDrawerMode() || !inspectorOpen || isOverlayOpen()) return;
+      const sidebar = byId('inspector-sidebar');
+      if (!sidebar || !sidebar.contains(document.activeElement)) return;
+      const focusables = Array.from(sidebar.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+        .filter(el => !el.disabled && el.getClientRects().length > 0);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+
+    let lastInspectorOpenState = null;
 
     function toggleInspectorSidebar() {
       inspectorOpen = !inspectorOpen;
@@ -3611,6 +3699,28 @@
         toggleButton.setAttribute('aria-label', inspectorOpen ? 'Close road inspector menu' : 'Open road inspector menu');
       }
       const isMobile = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) < 640;
+      if (isMobile) {
+        sidebar.setAttribute('role', 'dialog');
+        sidebar.setAttribute('aria-modal', inspectorOpen ? 'true' : 'false');
+        sidebar.setAttribute('aria-label', 'Road inspector');
+      } else {
+        sidebar.removeAttribute('role');
+        sidebar.removeAttribute('aria-modal');
+        sidebar.removeAttribute('aria-label');
+      }
+      if (isMobile && lastInspectorOpenState !== null && lastInspectorOpenState !== inspectorOpen) {
+        if (inspectorOpen) {
+          // focus moves into the drawer (its close button)
+          setTimeout(() => {
+            const closeBtn = sidebar.querySelector('button[aria-label="Close inspector sidebar"]');
+            if (closeBtn && inspectorOpen) closeBtn.focus();
+          }, 30);
+        } else if (sidebar.contains(document.activeElement) || document.activeElement === document.body) {
+          // focus returns to the button that opened it
+          toggleButton?.focus?.();
+        }
+      }
+      lastInspectorOpenState = inspectorOpen;
       if (isMobile) {
         sidebar.classList.remove('translate-x-0', 'translate-x-full');
         sidebar.classList.toggle('mobile-inspector-collapsed', !inspectorOpen);
@@ -3772,7 +3882,7 @@
           <div class="flex items-center gap-2 pt-1">
             <button type="button" onclick="addRatingForRoadFromInspector('${escapeAttr(seg.id)}')"
               class="flex-1 py-2 px-3 rounded-xl bg-audit-accent hover:bg-audit-accentHover text-audit-ink text-xs font-extrabold transition">
-              ${canDelete ? 'Add rating for this road' : 'View road audit data'}
+              Rate this road
             </button>
             ${canDelete ? `
               <button type="button" onclick="deleteRoadGroupFromDashboard('${escapeAttr(seg.id)}')"
@@ -3918,17 +4028,18 @@
       if (card) card.classList.add('hidden');
     }
 
-    // Editing existing road entries or viewing an existing road while signed out is locked.
-    // Signed-out users CAN fill out and submit New Road audits.
+    // Anyone (signed in or not) can submit a new road or rate an existing road.
+    // Only editing a saved entry needs a signed-in user, so the form is read-only
+    // only if that session ends while an entry is open for editing.
     function isSessionReadOnly() {
-      if (isAuthorizedUser()) return false;
-      return Boolean(roadSourceMode === 'existing' || currentSession?.isExistingRoad || currentSession?.viewingExistingReadOnly);
+      return Boolean(currentSession?.isEditingSavedEntry && !isAuthorizedUser());
     }
 
     function requireSignedInForExistingEdit() {
       if (isAuthorizedUser()) return true;
-      toggleAuditAuthForm(true);
-      showBanner('Editing existing road entries is blocked while signed out. Sign in below to edit existing roads.', 'warn', 4500);
+      switchView('saved');
+      toggleSavedAuthForm(true);
+      showBanner('Sign in to edit saved submissions.', 'warn', 4500);
       return false;
     }
 
@@ -3969,7 +4080,7 @@
       } else {
         btn.disabled = false;
         spinner.classList.add('hidden');
-        label.textContent = 'Submit Audit';
+        label.textContent = currentSession?.isEditingSavedEntry ? 'Save Changes' : 'Submit Audit';
         btn.classList.remove('bg-emerald-600', 'text-white');
         btn.classList.add('bg-audit-accent', 'text-audit-ink');
       }
@@ -4001,7 +4112,6 @@
         showExistingPicker = false;
         currentSession = createBlankSession({
           isExistingRoad: false,
-          viewingExistingReadOnly: false,
           bypassExistingPicker: false
         });
         if (pickerPanel) pickerPanel.classList.add('hidden');
@@ -4011,7 +4121,7 @@
         showExistingPicker = true;
         currentSession = createBlankSession({
           isExistingRoad: true,
-          viewingExistingReadOnly: !isAuthorizedUser(),
+          isRatingExistingRoad: true,
           bypassExistingPicker: false
         });
         if (lockedNotice) lockedNotice.classList.add('hidden');
@@ -4026,34 +4136,14 @@
       const seg = (allSegments || []).find(s => s.id === segId);
       if (!seg) return;
 
-      const latestSub = Array.isArray(seg.submissions) && seg.submissions.length > 0 ? seg.submissions[0] : null;
-      const signedIn = isAuthorizedUser();
-
+      // Same as the sidebar's "Rate this road": blank new entry on the selected road.
       waypointPlacementPaused = false;
       roadSourceMode = 'existing';
       showExistingPicker = false;
-      currentSession = createBlankSession({
-        roadId: seg.roadId,
-        isExistingRoad: true,
-        viewingExistingReadOnly: !signedIn,
-        bypassExistingPicker: false,
-        roadName: seg.roadName,
-        locality: seg.locality,
-        zoning: seg.zoning,
-        density: seg.density,
-        auditDate: seg.auditDate || getTodayIsoDate(),
-        stretchNotes: seg.stretchNotes || '',
-        pathCoords: seg.pathCoords,
-        timingSlot: latestSub?.slotId || currentSession?.timingSlot || 'evening',
-        reviewerName: signedIn ? (currentSession?.reviewerName || '') : (latestSub?.reviewerName || ''),
-        scores: !signedIn && latestSub?.paramScores ? latestSub.paramScores : undefined,
-        notes: !signedIn && latestSub?.paramNotes ? latestSub.paramNotes : undefined
-      });
+      currentSession = buildRatingSessionForSegment(seg, false);
 
       renderFieldAuditView();
-      if (!signedIn) {
-        showBanner(`Viewing existing road "${seg.roadName}" in read-only mode. Editing is blocked while signed out.`, 'info', 4000);
-      }
+      showBanner(`Rating "${seg.roadName}". Road details and route are locked — set the audit date and timing slot, then score the parameters.`, 'info', 4500);
     }
 
     function returnToExistingRoadList() {
@@ -4062,7 +4152,7 @@
       showExistingPicker = true;
       currentSession = createBlankSession({
         isExistingRoad: true,
-        viewingExistingReadOnly: !isAuthorizedUser(),
+        isRatingExistingRoad: true,
         bypassExistingPicker: false
       });
       renderFieldAuditView();
@@ -4084,7 +4174,7 @@
           currentSession = createBlankSession({
             roadId: seg.roadId,
             isExistingRoad: true,
-            viewingExistingReadOnly: false,
+            isRatingExistingRoad: Boolean(currentSession.isRatingExistingRoad),
             bypassExistingPicker: currentSession.bypassExistingPicker,
             roadName: seg.roadName,
             locality: seg.locality,
@@ -4206,6 +4296,7 @@
         return;
       }
       pts.push(clicked);
+      markAuditFormDirty();
       currentSession.pathCoords = pts;
       currentSession.startCoord = pts[0];
       currentSession.stopCoord = pts.length > 1 ? pts[pts.length - 1] : null;
@@ -4217,6 +4308,7 @@
       const pts = getCurrentPathPoints();
       if (pts.length === 0) return;
       pts.pop();
+      markAuditFormDirty();
       currentSession.pathCoords = pts;
       currentSession.startCoord = pts.length > 0 ? pts[0] : null;
       currentSession.stopCoord = pts.length > 1 ? pts[pts.length - 1] : null;
@@ -4225,6 +4317,7 @@
 
     function clearAuditLine() {
       if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+      markAuditFormDirty();
       currentSession.pathCoords = [];
       currentSession.startCoord = null;
       currentSession.stopCoord = null;
@@ -4513,8 +4606,10 @@
     }
 
     function updateRoadMeta(field, value) {
-      if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+      if (isSessionReadOnly()) return;
+      if (currentSession?.isExistingRoad && field !== 'auditDate') return;
       if (!['roadName', 'locality', 'stretchNotes', 'auditDate', 'zoning', 'density'].includes(field)) return;
+      markAuditFormDirty();
 
       if (field === 'zoning') {
         currentSession.zoning = normalizeZoningValue(value);
@@ -4543,6 +4638,7 @@
 
     function updateSessionReviewerName(val) {
       if (isSessionReadOnly() || !currentSession) return;
+      markAuditFormDirty();
       currentSession.reviewerName = String(val ?? '');
       const inputEl = byId('reviewer-name-input');
       if (inputEl) {
@@ -4560,6 +4656,7 @@
     function setTimingSlot(slotId) {
       if (isSessionReadOnly() || !currentSession) return;
       if (!TIMING_SLOTS.some(s => s.id === slotId)) return;
+      markAuditFormDirty();
       currentSession.timingSlot = slotId;
       renderTimingSlotButtons();
       renderLiveScoreSummary();
@@ -4569,6 +4666,7 @@
       if (isSessionReadOnly() || !currentSession) return;
       const paramDef = PARAMETERS.find(p => p.id === paramId);
       if (!paramDef) return;
+      markAuditFormDirty();
 
       if (rawVal === '' || rawVal === null || rawVal === undefined) {
         currentSession.scores[paramId] = null;
@@ -4596,6 +4694,7 @@
     function updateParameterNote(paramId, noteText) {
       if (isSessionReadOnly() || !currentSession) return;
       if (!PARAMETERS.some(p => p.id === paramId)) return;
+      markAuditFormDirty();
       currentSession.notes[paramId] = String(noteText ?? '');
       updateParameterCardHeaderOnly(paramId);
     }
@@ -4618,6 +4717,10 @@
     function renderFieldAuditView() {
       try {
         if (!currentSession) currentSession = createBlankSession();
+        if (trackedAuditSession !== currentSession) {
+          trackedAuditSession = currentSession;
+          auditFormDirty = false;
+        }
         const readOnly = isSessionReadOnly();
         const btnNew = byId('source-btn-new');
         const btnExisting = byId('source-btn-existing');
@@ -4626,24 +4729,34 @@
         const formContainer = byId('audit-rating-form-container');
         const lockedNotice = byId('existing-road-locked-notice');
         const lockedIdLabel = byId('locked-road-id-label');
-        const readOnlyNotice = byId('readonly-inspection-notice');
         const slotBadge = byId('timing-slot-mode-badge');
         const footerHelper = byId('footer-form-helper');
 
-        if (readOnlyNotice) {
-          readOnlyNotice.classList.toggle('hidden', !readOnly);
-        }
         if (slotBadge) {
           slotBadge.textContent = readOnly ? 'Read-Only' : 'Editable';
         }
         if (footerHelper) {
           footerHelper.textContent = readOnly
-            ? 'Viewing existing road data in read-only mode. Sign in at the bottom to edit existing records.'
+            ? 'Your session has ended. Sign in under Submissions to save changes to this entry.'
             : `Scores for all ${PARAMETERS.length} parameters marked with * are required; notes are optional.`;
         }
 
+        const isEditingEntry = Boolean(currentSession.isEditingSavedEntry);
+        const editingBar = byId('editing-entry-bar');
+        const editingLabel = byId('editing-entry-label');
+        const roadSourceCard = byId('road-source-card');
+        if (editingBar) editingBar.classList.toggle('hidden', !isEditingEntry);
+        if (editingLabel) {
+          editingLabel.textContent = isEditingEntry
+            ? `${currentSession.submissionId || ''} · ${currentSession.roadName || 'Road'}`
+            : '';
+        }
+        if (roadSourceCard) roadSourceCard.classList.toggle('hidden', isEditingEntry);
+        renderEditingSiblings();
+
         if (resetBlankBtn) {
           resetBlankBtn.disabled = readOnly;
+          resetBlankBtn.classList.toggle('hidden', isEditingEntry);
         }
 
         if (roadSourceMode === 'new') {
@@ -4652,7 +4765,6 @@
             currentSession.isExistingRoad = false;
             currentSession.roadId = null;
           }
-          currentSession.viewingExistingReadOnly = false;
         } else if (!currentSession.roadName && !currentSession.bypassExistingPicker) {
           showExistingPicker = true;
         }
@@ -4683,7 +4795,13 @@
         if (formContainer) formContainer.classList.remove('hidden');
 
         const isLockedExisting = roadSourceMode === 'existing' && Boolean(currentSession.isExistingRoad && currentSession.roadName);
-        if (lockedNotice) lockedNotice.classList.toggle('hidden', !isLockedExisting);
+        if (lockedNotice) lockedNotice.classList.toggle('hidden', !isLockedExisting || isEditingEntry);
+        const lockedTitleEl = byId('locked-road-badge-title');
+        if (lockedTitleEl) {
+          lockedTitleEl.textContent = currentSession.isRatingExistingRoad
+            ? 'Rating This Road · Road Details Locked'
+            : 'Existing Road Selected · Data View';
+        }
         if (lockedIdLabel && isLockedExisting && currentSession.roadId) {
           lockedIdLabel.textContent = `(Road #${currentSession.roadId}${readOnly ? ' · Read-Only' : ''})`;
         }
@@ -4704,7 +4822,8 @@
         }
         if (dateInput) {
           dateInput.value = currentSession.auditDate || getTodayIsoDate();
-          dateInput.disabled = lockMeta;
+          dateInput.max = getTodayIsoDate();
+          dateInput.disabled = readOnly;
         }
         if (locInput) {
           locInput.value = currentSession.locality || '';
@@ -5354,6 +5473,7 @@
           return;
         }
         if (isSubmittingAudit) return;
+        const wasEditingSavedEntry = Boolean(currentSession?.isEditingSavedEntry);
 
         const roadNameInput = byId('input-road-name');
         const dateInput = byId('input-audit-date');
@@ -5365,6 +5485,10 @@
 
         if (roadNameInput) currentSession.roadName = roadNameInput.value;
         if (dateInput && dateInput.value) currentSession.auditDate = dateInput.value;
+        if (currentSession.auditDate > getTodayIsoDate()) {
+          showBanner('Audit date cannot be in the future.', 'warn');
+          return;
+        }
         if (locInput) currentSession.locality = locInput.value;
         if (stretchInput) currentSession.stretchNotes = stretchInput.value;
         if (zoningSelect) currentSession.zoning = normalizeZoningValue(zoningSelect.value);
@@ -5455,10 +5579,15 @@
 
         waypointPlacementPaused = false;
         currentSession = createBlankSession();
+        if (wasEditingSavedEntry) {
+          roadSourceMode = 'new';
+          showExistingPicker = false;
+        }
 
         isSubmittingAudit = false;
         setSubmitButtonVisualState('submitted');
         renderFieldAuditView();
+        if (wasEditingSavedEntry) switchView('saved');
 
         const scoreVal = computeSubmissionWeightedScore(finalizedSub);
         const scoreLabel = hasRecordedScore(scoreVal) ? `${Number(scoreVal).toFixed(1)} / 100` : '—';
@@ -5871,11 +6000,58 @@
       showExistingPicker = false;
       currentSession = normalizeSubmission({
         ...found.submission,
-        viewingExistingReadOnly: false
       });
+      currentSession.isEditingSavedEntry = true;
       hideSubmitFeedbackCard();
-      switchView('audit');
+      appMode = 'audit';
+      currentView = 'audit';
+      syncModeAndViewVisibility();
+      renderFieldAuditView();
       showBanner(`Loaded ${submissionId} (${currentSession.roadName || 'Road'}) for editing.`, 'info', 3500);
+      setTimeout(() => {
+        if (leafletMapInstance) {
+          try { leafletMapInstance.invalidateSize(); } catch (_) {}
+        }
+      }, 50);
+    }
+
+    function renderEditingSiblings() {
+      const wrapEl = byId('editing-entry-siblings');
+      const listEl = byId('editing-entry-siblings-list');
+      if (!wrapEl || !listEl) return;
+      const roadId = Number(currentSession?.roadId);
+      if (!currentSession?.isEditingSavedEntry || !Number.isFinite(roadId)) {
+        wrapEl.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+      }
+      const entries = loadSavedSubmissions()
+        .map(item => item.submission)
+        .filter(sub => sub && Number(sub.roadId) === roadId)
+        .sort((a, b) => String(b.auditDate || '').localeCompare(String(a.auditDate || '')));
+      if (entries.length < 2) {
+        wrapEl.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+      }
+      wrapEl.classList.remove('hidden');
+      listEl.innerHTML = entries.map(sub => {
+        const id = String(sub.submissionId || '');
+        const isCurrent = id === currentSession.submissionId;
+        const slotLabel = TIMING_SLOTS.find(sl => sl.id === sub.timingSlot)?.label || sub.timingSlot || '';
+        const text = `${id} · ${sub.auditDate || ''} · ${slotLabel} · ${getEffectiveReviewerName(sub.reviewerName)}`;
+        return isCurrent
+          ? `<span aria-current="true" class="px-2.5 py-1 rounded-lg bg-audit-ink text-audit-accent text-[11px] font-bold tabular-nums">${escapeHtml(text)} (editing)</span>`
+          : `<button type="button" onclick="guardLeaveAuditForm(() => loadSavedRoadForEditing('${escapeAttr(id)}'))" class="px-2.5 py-1 rounded-lg bg-white border border-audit-line text-audit-ink text-[11px] font-semibold tabular-nums hover:bg-gray-50 transition">${escapeHtml(text)}</button>`;
+      }).join('');
+    }
+
+    function cancelEditingSavedEntry() {
+      waypointPlacementPaused = false;
+      currentSession = createBlankSession();
+      roadSourceMode = 'new';
+      showExistingPicker = false;
+      switchView('saved');
     }
 
     async function deleteSavedRoad(submissionId) {
