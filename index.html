@@ -975,28 +975,44 @@
 
     let supabaseSyncState = {
       status: 'checking',
-      message: 'Checking Supabase connection...'
+      message: 'Checking connection...'
     };
 
     function updateSupabaseStatusDisplay(status, message) {
-      supabaseSyncState = { status, message };
+      const isConnected = status === 'connected';
+      const isChecking = status === 'checking';
+      const normalizedStatus = isConnected ? 'connected' : (isChecking ? 'checking' : 'error');
+      const label = isConnected
+        ? 'Connected'
+        : (isChecking ? 'Checking connection...' : 'Connection failed');
+      const detailMessage = typeof message === 'string' && message.trim()
+        ? message.trim()
+        : label;
+
+      supabaseSyncState = {
+        status: normalizedStatus,
+        message: detailMessage
+      };
+
       const pillText = document.getElementById('dashboard-db-text');
       const pillDot = document.getElementById('dashboard-db-dot');
       const footerText = document.getElementById('audit-footer-db-text');
       const footerDot = document.getElementById('audit-footer-db-dot');
+      const dashFooterStatus = document.getElementById('dashboard-footer-supabase-status');
+      const dashFooterDot = document.getElementById('dashboard-footer-dot');
 
-      const dotClass = status === 'connected'
+      const dotClass = isConnected
         ? 'bg-emerald-500'
-        : (status === 'error' ? 'bg-rose-500' : 'bg-amber-400');
-      const shortLabel = status === 'connected'
-        ? 'Supabase · connected'
-        : (status === 'error' ? 'Supabase · error (local)' : 'Supabase · local fallback');
+        : (isChecking ? 'bg-amber-400' : 'bg-rose-500');
 
       if (pillDot) pillDot.className = `w-1.5 h-1.5 rounded-full ${dotClass}`;
-      if (pillText) pillText.textContent = status === 'connected' ? 'Cloud · synced' : (status === 'error' ? 'Cloud · error' : 'Cloud · local');
+      if (pillText) pillText.textContent = label;
 
       if (footerDot) footerDot.className = `w-2 h-2 rounded-full ${dotClass}`;
-      if (footerText) footerText.textContent = shortLabel;
+      if (footerText) footerText.textContent = label;
+
+      if (dashFooterDot) dashFooterDot.className = `w-2 h-2 rounded-full ${dotClass} shrink-0`;
+      if (dashFooterStatus) dashFooterStatus.textContent = label;
     }
 
     function hasValidSupabaseConfig() {
@@ -1012,7 +1028,14 @@
       if (window.supabase && typeof window.supabase.createClient === 'function' && hasValidSupabaseConfig()) {
         supabaseClient = window.supabase.createClient(
           SUPABASE_URL.trim().replace(/\/+$/, ''),
-          SUPABASE_PUBLISHABLE_KEY.trim()
+          SUPABASE_PUBLISHABLE_KEY.trim(),
+          {
+            auth: {
+              persistSession: true,
+              autoRefreshToken: true,
+              detectSessionInUrl: false
+            }
+          }
         );
       }
     } catch (initErr) {
@@ -2005,7 +2028,7 @@
           updateSupabaseStatusDisplay('error', friendly);
           return { ok: false, error, detail: friendly };
         }
-        updateSupabaseStatusDisplay('connected', `Synced submission ${subWithReviewer.submissionId} with Supabase.`);
+        updateSupabaseStatusDisplay('connected', 'Connected');
         return { ok: true };
       } catch (err) {
         const friendly = describeSupabaseError(err);
@@ -2033,8 +2056,10 @@
     }
 
     async function refreshFromCloud(showFeedback = false) {
+      updateSupabaseStatusDisplay('checking', 'Checking connection...');
+
       if (!isSupabaseReady()) {
-        updateSupabaseStatusDisplay('local-only', 'Supabase JS or config not ready. Using local storage.');
+        updateSupabaseStatusDisplay('error', 'Connection failed');
         const localOnly = loadSavedSubmissions();
         allSegments = rebuildSegmentsFromSubmissions(localOnly);
         persistSegmentsToStorage(allSegments);
@@ -2042,7 +2067,7 @@
           selectedSegmentId = allSegments[0].id;
         }
         applyFiltersAndRender();
-        if (showFeedback) showToast('Using local storage (Supabase not configured).', 'info');
+        if (showFeedback) showToast('Connection failed', 'warn');
         return false;
       }
 
@@ -2087,10 +2112,7 @@
         allSegments = rebuildSegmentsFromSubmissions(cloudList);
         persistSegmentsToStorage(allSegments);
 
-        updateSupabaseStatusDisplay(
-          'connected',
-          `Connected to Supabase. Loaded ${cloudList.length} cloud submission(s), ${allSegments.length} road segment(s).`
-        );
+        updateSupabaseStatusDisplay('connected', 'Connected');
 
         if (allSegments.length > 0) {
           if (!selectedSegmentId || !allSegments.some(s => s.id === selectedSegmentId)) {
@@ -2098,11 +2120,11 @@
           }
           applyFiltersAndRender();
           fitMapToAllSegments();
-          if (showFeedback) showToast(`Synced ${allSegments.length} road segment(s) from Supabase.`, 'success');
+          if (showFeedback) showToast('Connected', 'success');
         } else {
           selectedSegmentId = null;
           applyFiltersAndRender();
-          if (showFeedback) showToast('Connected to Supabase (0 submitted rows in cloud).', 'info');
+          if (showFeedback) showToast('Connected', 'info');
         }
 
         if (currentView === 'saved') renderSavedRoadsView();
@@ -2123,8 +2145,8 @@
         applyFiltersAndRender();
         if (currentView === 'saved') renderSavedRoadsView();
         if (showFeedback) {
-          showToast(friendly, 'warn');
-          showBanner(friendly, 'warn');
+          showToast('Connection failed', 'warn');
+          showBanner('Connection failed', 'warn');
         }
         return false;
       }
@@ -4214,6 +4236,7 @@
 
     window.addEventListener('DOMContentLoaded', async () => {
       try {
+        updateSupabaseStatusDisplay('checking', 'Checking connection...');
         const initialLocal = loadSavedSubmissions();
         allSegments = rebuildSegmentsFromSubmissions(initialLocal);
         filteredSegments = [...allSegments];
@@ -4238,6 +4261,7 @@
         await refreshFromCloud(false);
       } catch (bootErr) {
         console.error('App initialization note:', bootErr);
+        updateSupabaseStatusDisplay('error', 'Connection failed');
         applyFiltersAndRender();
       }
     });
