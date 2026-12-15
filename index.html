@@ -15,10 +15,10 @@
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
 
-  <!-- Typography: Inter & JetBrains Mono -->
+  <!-- Typography: Open Sans (weights 400, 500, 600, 700, 800) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <script>
     try {
@@ -27,9 +27,9 @@
           theme: {
             extend: {
               fontFamily: {
-                sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
-                futura: ['Futura', "'Century Gothic'", 'Inter', 'system-ui', 'sans-serif'],
-                mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+                sans: ["'Open Sans'", 'system-ui', '-apple-system', 'BlinkMacSystemFont', "'Segoe UI'", 'Roboto', 'sans-serif'],
+                futura: ["'Open Sans'", 'system-ui', '-apple-system', 'BlinkMacSystemFont', "'Segoe UI'", 'Roboto', 'sans-serif'],
+                mono: ["'Open Sans'", 'system-ui', '-apple-system', 'BlinkMacSystemFont', "'Segoe UI'", 'Roboto', 'sans-serif']
               },
               colors: {
                 audit: {
@@ -65,24 +65,33 @@
       --audit-surface: #FFFFFF;
       --audit-canvas: #F6F7F9;
       --audit-line: #E5E7EB;
+      --audit-font: 'Open Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
 
     *, *::before, *::after {
       box-sizing: border-box;
+      font-family: var(--audit-font) !important;
+    }
+
+    html, body, input, select, textarea, button, table, th, td, label, h1, h2, h3, h4, h5, h6, p, span, div, a {
+      margin: 0;
+      padding: 0;
+      font-family: var(--audit-font) !important;
     }
 
     html, body {
       margin: 0;
       padding: 0;
-      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-family: var(--audit-font) !important;
     }
 
     .tabular-nums {
+      font-family: var(--audit-font) !important;
       font-variant-numeric: tabular-nums;
     }
 
     .font-futura-bold {
-      font-family: Futura, 'Century Gothic', 'Inter', system-ui, sans-serif;
+      font-family: var(--audit-font) !important;
       font-weight: 700;
     }
 
@@ -144,6 +153,7 @@
     #road-audit-map .leaflet-bottom,
     #road-audit-map .leaflet-control {
       z-index: 10 !important;
+      font-family: var(--audit-font);
     }
 
     #road-audit-map .leaflet-popup-pane {
@@ -156,7 +166,7 @@
     }
 
     #road-audit-map .leaflet-container {
-      font-family: 'Inter', system-ui, sans-serif;
+      font-family: var(--audit-font);
       z-index: 1;
     }
 
@@ -166,12 +176,14 @@
       box-shadow: 0 12px 30px -6px rgba(20, 24, 31, 0.25);
       border: 1px solid #E5E7EB;
       overflow: hidden;
+      font-family: var(--audit-font);
     }
 
     #road-audit-map .leaflet-popup-content {
       margin: 0;
       min-width: 240px;
       max-width: 300px;
+      font-family: var(--audit-font);
     }
 
     body.info-overlay-active #road-audit-map,
@@ -181,7 +193,8 @@
     }
 
     #weights-info-panel,
-    #confirm-action-modal {
+    #confirm-action-modal,
+    #submission-drawer-modal {
       z-index: 4000 !important;
     }
 
@@ -231,7 +244,7 @@
       width: 100%;
       height: 100%;
       z-index: 1;
-      font-family: 'Inter', system-ui, sans-serif;
+      font-family: var(--audit-font);
       touch-action: none;
     }
 
@@ -240,6 +253,7 @@
     #audit-line-map .leaflet-bottom,
     #audit-line-map .leaflet-control {
       z-index: 10 !important;
+      font-family: var(--audit-font);
     }
 
     @keyframes submitPulseFlash {
@@ -384,12 +398,12 @@
         <div class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-lg flex items-center gap-2.5 sm:gap-3 text-xs">
           <div>
             <span class="text-[10px] font-bold uppercase tracking-wider text-audit-muted block">Visible Segments</span>
-            <span id="visible-segments-count" class="text-sm sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">0</span>
+            <span id="visible-segments-count" class="text-sm sm:text-base font-extrabold text-audit-ink tabular-nums">0</span>
           </div>
           <div class="h-7 w-px bg-audit-line"></div>
           <div>
             <span class="text-[10px] font-bold uppercase tracking-wider text-audit-muted block">City Median Score</span>
-            <span id="city-median-score" class="text-sm sm:text-base font-mono font-extrabold text-audit-ink tabular-nums">—</span>
+            <span id="city-median-score" class="text-sm sm:text-base font-extrabold text-audit-ink tabular-nums">—</span>
           </div>
           <div class="hidden sm:block h-7 w-px bg-audit-line"></div>
           <div class="hidden sm:block text-[11px] text-audit-slate leading-snug">
@@ -400,7 +414,7 @@
         <div id="dashboard-segment-list-card" class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl p-2.5 shadow-lg max-h-36 sm:max-h-44 overflow-y-auto">
           <div class="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-gray-100">
             <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Road Segments</span>
-            <span id="segment-list-count-label" class="text-[10px] font-mono font-bold text-audit-ink tabular-nums">0</span>
+            <span id="segment-list-count-label" class="text-[10px] font-bold text-audit-ink tabular-nums">0</span>
           </div>
           <div id="dashboard-segment-list" class="space-y-1 text-xs">
             <div class="text-[11px] text-audit-muted px-1.5 py-1">Loading road segments...</div>
@@ -418,9 +432,9 @@
         <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2.5 shadow-lg w-72 sm:w-84 flex flex-col justify-between">
           <div class="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-audit-ink mb-1.5">
             <span>Walkability Rating</span>
-            <span class="font-mono text-[10px] text-audit-muted">0–100</span>
+            <span class="text-[10px] text-audit-muted">0–100</span>
           </div>
-          <div class="flex items-center gap-1.5 text-[10px] font-mono font-bold text-audit-slate tabular-nums">
+          <div class="flex items-center gap-1.5 text-[10px] font-bold text-audit-slate tabular-nums">
             <span class="shrink-0 text-audit-ink">Bad</span>
             <div class="flex-1 min-w-0">
               <div class="h-2.5 w-full rounded-full border border-black/10"
@@ -438,7 +452,7 @@
           </div>
           <div class="mt-1.5 pt-1 border-t border-gray-100 text-[10px] text-audit-muted flex items-center justify-between gap-2">
             <span>Source: Walking Project Database</span>
-            <span id="dashboard-footer-status-pill" class="inline-flex items-center gap-1.5 font-mono font-semibold text-audit-slate shrink-0">
+            <span id="dashboard-footer-status-pill" class="inline-flex items-center gap-1.5 font-semibold text-audit-slate shrink-0">
               <span id="dashboard-footer-status-dot" data-supabase-status-dot class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
               <span id="dashboard-footer-status-label" data-supabase-status-label>Checking connection...</span>
             </span>
@@ -571,7 +585,7 @@
                 <div id="existing-road-locked-notice" class="hidden rounded-xl bg-audit-accentSoft border border-audit-accent px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-audit-ink">
                   <div>
                     <strong id="locked-road-badge-title">Existing Road Locked · Timing Slot Editable</strong>
-                    <span id="locked-road-id-label" class="font-mono ml-1.5 text-[11px] text-audit-slate"></span>
+                    <span id="locked-road-id-label" class="ml-1.5 text-[11px] text-audit-slate tabular-nums"></span>
                   </div>
                   <button type="button" onclick="returnToExistingRoadList()" class="underline font-bold text-audit-ink">
                     Change Road
@@ -595,7 +609,7 @@
                     </label>
                     <input id="input-audit-date" type="date"
                       oninput="updateRoadMeta('auditDate', this.value)"
-                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-mono font-medium text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-audit-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
                   </div>
                 </div>
 
@@ -721,11 +735,11 @@
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                     <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
                       <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">End / Waypoints (Max 50)</span>
-                      <span id="stop-coord-display" class="font-mono font-semibold text-audit-ink tabular-nums">—</span>
+                      <span id="stop-coord-display" class="font-semibold text-audit-ink tabular-nums">—</span>
                     </div>
                     <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
                       <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audited Route Length</span>
-                      <span id="line-length-display" class="font-mono font-semibold text-audit-ink tabular-nums">—</span>
+                      <span id="line-length-display" class="font-semibold text-audit-ink tabular-nums">—</span>
                     </div>
                   </div>
                 </div>
@@ -748,7 +762,7 @@
 
                 <div class="pt-3 border-t border-audit-line flex items-center justify-between text-xs text-audit-muted">
                   <span>Parameter Weights &amp; Method</span>
-                  <button type="button" onclick="toggleWeightsInfo()" class="font-mono font-bold text-audit-ink underline">
+                  <button type="button" onclick="toggleWeightsInfo()" class="font-bold text-audit-ink underline">
                     i
                   </button>
                 </div>
@@ -859,7 +873,7 @@
           <div class="flex items-center justify-between gap-2">
             <button id="toggle-export-panel-btn" type="button" onclick="toggleExportDataPanel()" aria-expanded="false" aria-controls="saved-export-bar"
               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-audit-ink border border-audit-line hover:bg-gray-50 shadow-2xs transition">
-              <span id="export-panel-chevron" class="font-mono text-xs transition-transform">▸</span>
+              <span id="export-panel-chevron" class="text-xs transition-transform">▸</span>
               <span>Export Data</span>
             </button>
           </div>
@@ -906,7 +920,7 @@
       <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div class="flex flex-wrap items-center gap-3">
           <span>Mumbai State of Walking · Walking Project Database</span>
-          <span class="inline-flex items-center gap-1.5 font-mono text-[11px] text-audit-slate">
+          <span class="inline-flex items-center gap-1.5 text-[11px] text-audit-slate">
             <span id="audit-footer-status-dot" data-supabase-status-dot class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
             <span id="audit-footer-status-label" data-supabase-status-label>Checking connection...</span>
           </span>
@@ -984,8 +998,8 @@
           <p class="text-xs text-audit-slate">
             All 8 parameters are scored from <strong>0 to 100</strong> and weighted as follows:
           </p>
-          <div id="weights-modal-breakdown" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs font-mono text-audit-ink tabular-nums bg-white/85 rounded-lg p-3 border border-audit-accent/60"></div>
-          <div class="font-mono text-xs bg-audit-ink text-audit-accent rounded-lg px-3 py-2 font-semibold">
+          <div id="weights-modal-breakdown" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs text-audit-ink tabular-nums bg-white/85 rounded-lg p-3 border border-audit-accent/60"></div>
+          <div class="text-xs bg-audit-ink text-audit-accent rounded-lg px-3 py-2 font-semibold">
             Submission Score = Σ (Parameter Score × Parameter Weight) ÷ 100 &nbsp;(0–100 scale)
           </div>
         </div>
@@ -1114,12 +1128,12 @@
       message: 'Checking connection...'
     };
 
-    function updateSupabaseStatusDisplay(status) {
+      function updateSupabaseStatusDisplay(status) {
       try {
         const normalized = status === 'connected' ? 'connected' : (status === 'error' ? 'error' : 'checking');
         const displayText = normalized === 'connected'
           ? 'Connected'
-          : (normalized === 'error' ? 'Sample / Offline' : 'Checking connection...');
+          : (normalized === 'error' ? 'Disconnected' : 'Checking connection...');
         supabaseSyncState = { status: normalized, message: displayText };
 
         document.querySelectorAll('[data-supabase-status-dot]').forEach(dot => {
@@ -1800,207 +1814,6 @@
     const STORAGE_SAVED_KEY = 'mumbai_road_audit_saved_v3';
     const STORAGE_SEGMENTS_KEY = 'mumbai_road_audit_dashboard_segments_v2';
 
-    const SAMPLE_SEED_SUBMISSIONS = [
-      {
-        submissionId: 'REV-SAMPLE-BANDRA-01',
-        roadId: 1,
-        auditDate: '2026-12-10',
-        roadName: 'Linking Road (Bandra West)',
-        locality: 'H/West Ward (Bandra West / Khar)',
-        stretchNotes: 'National College Junction to Linking Road & 16th Road',
-        zoning: 'Commercial',
-        density: 'High Density',
-        widthBandCode: '2_0_to_3_0',
-        pathCoords: [
-          { lat: 19.0648, lng: 72.8364 },
-          { lat: 19.0612, lng: 72.8352 },
-          { lat: 19.0569, lng: 72.8339 }
-        ],
-        timingSlot: 'evening',
-        reviewerName: 'Aarav Kulkarni',
-        scores: {
-          footpath: 50,
-          continuity: 80,
-          surface: 80,
-          intersection: 60,
-          shade: 60,
-          cleanliness: 80,
-          noise: 40,
-          personal_safety: 80
-        },
-        notes: {
-          footpath: '2.4 m total footpath on commercial side; occasional display stands near shops.',
-          continuity: 'Ramps present at main junctions though steep in one spot.',
-          intersection: 'Zebra crossing faded near 16th Road junction.'
-        },
-        createdAt: '2026-12-10T18:20:00.000Z'
-      },
-      {
-        submissionId: 'REV-SAMPLE-MARINE-02',
-        roadId: 2,
-        auditDate: '2026-12-11',
-        roadName: 'Marine Drive Promenade',
-        locality: 'C Ward (Marine Lines / Bhuleshwar)',
-        stretchNotes: 'Princess Street Flyover to Nariman Point',
-        zoning: 'Civic',
-        density: 'Medium Density',
-        widthBandCode: '5_0_to_7_0',
-        pathCoords: [
-          { lat: 18.9442, lng: 72.8234 },
-          { lat: 18.9368, lng: 72.8239 },
-          { lat: 18.9287, lng: 72.8228 }
-        ],
-        timingSlot: 'morning',
-        reviewerName: 'Meera Deshmukh',
-        scores: {
-          footpath: 95,
-          continuity: 100,
-          surface: 100,
-          intersection: 80,
-          shade: 80,
-          cleanliness: 100,
-          noise: 60,
-          personal_safety: 100
-        },
-        notes: {
-          footpath: 'Wide continuous sea-facing walkway with strong natural surveillance.',
-          cleanliness: 'Well maintained morning stretch with litter bins.'
-        },
-        createdAt: '2026-12-11T07:45:00.000Z'
-      },
-      {
-        submissionId: 'REV-SAMPLE-DADAR-03',
-        roadId: 3,
-        auditDate: '2026-12-12',
-        roadName: 'Ranade Road & Station Approach',
-        locality: 'G/North Ward (Dadar / Mahim)',
-        stretchNotes: 'Dadar West Station East-West Connector to Shivaji Park',
-        zoning: 'Transport Hub',
-        density: 'High Density',
-        widthBandCode: '1_2_to_2_0',
-        pathCoords: [
-          { lat: 19.0185, lng: 72.8432 },
-          { lat: 19.0218, lng: 72.8386 },
-          { lat: 19.0254, lng: 72.8344 }
-        ],
-        timingSlot: 'evening',
-        reviewerName: 'Rohan Sawant',
-        scores: {
-          footpath: 30,
-          continuity: 40,
-          surface: 40,
-          intersection: 40,
-          shade: 60,
-          cleanliness: 40,
-          noise: 20,
-          personal_safety: 80
-        },
-        notes: {
-          footpath: 'Heavy commuter spill onto edge during evening rush.',
-          noise: 'High traffic and horn noise near station approach.'
-        },
-        createdAt: '2026-12-12T19:05:00.000Z'
-      },
-      {
-        submissionId: 'REV-SAMPLE-POWAI-04',
-        roadId: 4,
-        auditDate: '2026-12-13',
-        roadName: 'Central Avenue (Hiranandani Gardens)',
-        locality: 'S Ward (Bhandup / Powai)',
-        stretchNotes: 'Powai Lake Edge to Galleria Loop',
-        zoning: 'Residential',
-        density: 'Low Density',
-        widthBandCode: '3_0_to_5_0',
-        pathCoords: [
-          { lat: 19.1188, lng: 72.9078 },
-          { lat: 19.1165, lng: 72.9114 },
-          { lat: 19.1139, lng: 72.9142 }
-        ],
-        timingSlot: 'afternoon',
-        reviewerName: 'Neha Joshi',
-        scores: {
-          footpath: 95,
-          continuity: 80,
-          surface: 100,
-          intersection: 80,
-          shade: 80,
-          cleanliness: 100,
-          noise: 80,
-          personal_safety: 80
-        },
-        notes: {
-          footpath: 'Tree-lined residential walkway with smooth paving.'
-        },
-        createdAt: '2026-12-13T14:15:00.000Z'
-      },
-      {
-        submissionId: 'REV-SAMPLE-SVROAD-05',
-        roadId: 5,
-        auditDate: '2026-12-14',
-        roadName: 'SV Road (Santacruz & H/West)',
-        locality: 'H/West Ward (Bandra West / Khar)',
-        stretchNotes: 'Santacruz Station Junction toward Khar & Bandra stretch',
-        zoning: 'Mixed use',
-        density: 'High Density',
-        widthBandCode: '2_0_to_3_0',
-        pathCoords: [
-          { lat: 19.0825, lng: 72.8414 },
-          { lat: 19.0764, lng: 72.8397 },
-          { lat: 19.0698, lng: 72.8379 }
-        ],
-        timingSlot: 'morning',
-        reviewerName: 'Siddharth Naik',
-        scores: {
-          footpath: 50,
-          continuity: 60,
-          surface: 60,
-          intersection: 60,
-          shade: 60,
-          cleanliness: 60,
-          noise: 40,
-          personal_safety: 80
-        },
-        notes: {
-          footpath: 'Active mixed-use edge with commuter flow and shopfront buffers.',
-          shade: 'Periodic tree cover and building awnings along the corridor.'
-        },
-        createdAt: '2026-12-14T08:30:00.000Z'
-      },
-      {
-        submissionId: 'REV-SAMPLE-LBSMARG-06',
-        roadId: 6,
-        auditDate: '2026-12-15',
-        roadName: 'LBS Marg (Kurla to Ghatkopar)',
-        locality: 'N Ward (Ghatkopar / Vidyavihar)',
-        stretchNotes: 'Kurla Depot & Station Approach toward Ghatkopar Junction',
-        zoning: 'Commercial',
-        density: 'High Density',
-        widthBandCode: '1_2_to_2_0',
-        pathCoords: [
-          { lat: 19.0726, lng: 72.8825 },
-          { lat: 19.0798, lng: 72.8912 },
-          { lat: 19.0866, lng: 72.9024 }
-        ],
-        timingSlot: 'evening',
-        reviewerName: 'Priya Menon',
-        scores: {
-          footpath: 30,
-          continuity: 40,
-          surface: 40,
-          intersection: 40,
-          shade: 40,
-          cleanliness: 40,
-          noise: 20,
-          personal_safety: 60
-        },
-        notes: {
-          footpath: 'Heavy arterial traffic and commercial activity constrain clear width.',
-          shade: 'Limited canopy along busy stretches; exposed during daytime.'
-        },
-        createdAt: '2026-12-15T17:50:00.000Z'
-      }
-    ];
-
     function populateWeightsModalBreakdown() {
       const box = byId('weights-modal-breakdown');
       if (box) {
@@ -2026,9 +1839,9 @@
           return `
             <tr class="hover:bg-gray-50/80">
               <td class="py-2 px-3 font-bold text-audit-ink">${escapeHtml(band.label)}</td>
-              <td class="py-2 px-3 font-mono font-extrabold" style="color:${scoreToColorHex(sLow)}">${sLow}</td>
-              <td class="py-2 px-3 font-mono font-extrabold" style="color:${scoreToColorHex(sMed)}">${sMed}</td>
-              <td class="py-2 px-3 font-mono font-extrabold" style="color:${scoreToColorHex(sHigh)}">${sHigh}</td>
+              <td class="py-2 px-3 font-extrabold" style="color:${scoreToColorHex(sLow)}">${sLow}</td>
+              <td class="py-2 px-3 font-extrabold" style="color:${scoreToColorHex(sMed)}">${sMed}</td>
+              <td class="py-2 px-3 font-extrabold" style="color:${scoreToColorHex(sHigh)}">${sHigh}</td>
             </tr>
           `;
         }).join('');
@@ -2454,7 +2267,7 @@
           }
         } catch (_) {}
       }
-      return getSeededSubmissionsList();
+      return [];
     }
 
     function writeSavedSubmissions(list) {
@@ -2606,15 +2419,15 @@
     function describeSupabaseError(err) {
       const msg = String(err?.message || err || 'Unknown error');
       if (/invalid api key|jwt|apikey/i.test(msg)) {
-        return 'Supabase key invalid; using local sample data.';
+        return 'Supabase key invalid; no entries loaded.';
       }
       if (/does not exist|relation .* road_audits|schema cache/i.test(msg)) {
-        return 'Supabase table "road_audits" not found; using local sample data.';
+        return 'Supabase table "road_audits" not found; no entries loaded.';
       }
       if (/permission denied|row-level security|rls/i.test(msg)) {
-        return 'Supabase RLS restricted write; saved locally.';
+        return 'Supabase RLS restricted access; no entries loaded.';
       }
-      return 'Supabase unreachable; using local sample data.';
+      return 'Supabase unreachable; no entries loaded.';
     }
 
     async function upsertSubmissionToSupabase(sub, medianRating) {
@@ -2687,14 +2500,16 @@
     async function refreshFromCloud(showFeedback = false) {
       if (!isSupabaseReady()) {
         updateSupabaseStatusDisplay('error');
-        const localOnly = loadSavedSubmissions();
-        allSegments = rebuildSegmentsFromSubmissions(localOnly);
-        persistSegmentsToStorage(allSegments);
-        if (allSegments.length > 0 && !selectedSegmentId) {
-          selectedSegmentId = allSegments[0].id;
-        }
+        allSegments = [];
+        selectedSegmentId = null;
+        persistSegmentsToStorage([]);
         applyFiltersAndRender();
-        if (showFeedback) showToast('Sample / Local mode active', 'info');
+        if (currentView === 'saved') renderSavedRoadsView();
+        if (currentView === 'analytics') renderAnalyticsView();
+        if (roadSourceMode === 'existing' && showExistingPicker) {
+          renderExistingRoadPickerList();
+        }
+        if (showFeedback) showToast('Supabase not connected; map and submissions are empty.', 'info');
         return false;
       }
 
@@ -2743,13 +2558,8 @@
         });
 
         const cloudList = Array.from(cloudById.values());
-        if (cloudList.length > 0) {
-          writeSavedSubmissions(cloudList);
-          allSegments = rebuildSegmentsFromSubmissions(cloudList);
-        } else {
-          const localOrSeed = loadSavedSubmissions();
-          allSegments = rebuildSegmentsFromSubmissions(localOrSeed);
-        }
+        writeSavedSubmissions(cloudList);
+        allSegments = rebuildSegmentsFromSubmissions(cloudList);
         persistSegmentsToStorage(allSegments);
 
         updateSupabaseStatusDisplay('connected');
@@ -2764,7 +2574,7 @@
         } else {
           selectedSegmentId = null;
           applyFiltersAndRender();
-          if (showFeedback) showToast('Connected', 'info');
+          if (showFeedback) showToast('Connected (0 rows)', 'info');
         }
 
         if (currentView === 'saved') renderSavedRoadsView();
@@ -2777,14 +2587,15 @@
         const friendly = describeSupabaseError(err);
         updateSupabaseStatusDisplay('error');
 
-        const localFallback = loadSavedSubmissions();
-        allSegments = rebuildSegmentsFromSubmissions(localFallback);
-        if (allSegments.length > 0 && !selectedSegmentId) {
-          selectedSegmentId = allSegments[0].id;
-        }
+        allSegments = [];
+        selectedSegmentId = null;
+        persistSegmentsToStorage([]);
         applyFiltersAndRender();
         if (currentView === 'saved') renderSavedRoadsView();
         if (currentView === 'analytics') renderAnalyticsView();
+        if (roadSourceMode === 'existing' && showExistingPicker) {
+          renderExistingRoadPickerList();
+        }
         if (showFeedback) {
           showToast(friendly, 'info');
         }
@@ -3263,7 +3074,7 @@
                 : 'hover:bg-gray-100 text-audit-slate border border-transparent'
             }">
             <span class="truncate text-xs">${escapeHtml(seg.roadName)}</span>
-            <span class="font-mono font-extrabold text-[11px] tabular-nums shrink-0" style="color:${color}">
+            <span class="font-extrabold text-[11px] tabular-nums shrink-0" style="color:${color}">
               ${score !== null ? score.toFixed(1) : '—'}
             </span>
           </button>
@@ -3351,10 +3162,10 @@
 
           <div class="flex items-center justify-between rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
             <span class="text-[11px] font-semibold text-audit-slate">Median Walkability Score</span>
-            <span class="text-sm font-mono font-extrabold tabular-nums" style="color:${color}">${formattedScore}</span>
+            <span class="text-sm font-extrabold tabular-nums" style="color:${color}">${formattedScore}</span>
           </div>
 
-          <div class="flex items-center justify-between text-[11px] text-audit-muted">
+          <div class="flex items-center justify-between text-[11px] text-audit-muted tabular-nums">
             <span>${seg.submissionCount} submission(s)</span>
             <span>${seg.lengthMeters ? `${seg.lengthMeters} m` : 'Segment'}</span>
           </div>
@@ -3508,7 +3319,7 @@
         return `
           <div class="rounded-xl border border-audit-line/80 bg-white/80 p-2.5">
             <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${escapeHtml(slot.label)}</div>
-            <div class="text-sm font-mono font-extrabold tabular-nums mt-0.5" style="color:${sColor}">
+            <div class="text-sm font-extrabold tabular-nums mt-0.5" style="color:${sColor}">
               ${hasVal ? sMed.toFixed(1) : '—'}
             </div>
           </div>
@@ -3524,9 +3335,9 @@
           <div class="py-2 flex items-center justify-between gap-3">
             <div class="min-w-0 flex items-baseline gap-1.5">
               <span class="text-xs font-semibold text-audit-ink truncate">${escapeHtml(p.name)}</span>
-              <span title="weightage" aria-label="weightage" class="text-[11px] font-mono text-audit-muted shrink-0 cursor-help">${p.weight}%</span>
+              <span title="weightage" aria-label="weightage" class="text-[11px] text-audit-muted tabular-nums shrink-0 cursor-help">${p.weight}%</span>
             </div>
-            <span class="text-xs font-mono font-extrabold tabular-nums shrink-0" style="color:${pColor}">
+            <span class="text-xs font-extrabold tabular-nums shrink-0" style="color:${pColor}">
               ${hasVal ? `${pMed.toFixed(1)} / 100` : '—'}
             </span>
           </div>
@@ -3547,7 +3358,7 @@
               <div class="font-bold text-audit-ink">${escapeHtml(sub.reviewerName)}</div>
               <div class="text-[10px] uppercase font-semibold text-audit-muted">${escapeHtml(sub.slotId)}</div>
             </div>
-            <div class="font-mono font-extrabold text-sm tabular-nums" style="color:${rColor}">
+            <div class="font-extrabold text-sm tabular-nums" style="color:${rColor}">
               ${rScore !== null ? `${rScore.toFixed(1)}` : '—'}
             </div>
           </div>
@@ -3556,7 +3367,7 @@
 
       contentEl.innerHTML = `
         <div class="pb-3 border-b border-audit-line/70 space-y-2.5">
-          <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted tabular-nums">
             ${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}
           </div>
 
@@ -3573,8 +3384,8 @@
             <span class="text-xs font-semibold text-audit-slate">
               ${slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} Median Score` : 'Median Walkability Score'}
             </span>
-            <span class="text-2xl font-mono font-extrabold tabular-nums" style="color:${barColor}">
-              ${activeScore !== null ? `${activeScore.toFixed(1)} <span class="text-xs text-audit-muted font-sans">/ 100</span>` : 'Unscored'}
+            <span class="text-2xl font-extrabold tabular-nums" style="color:${barColor}">
+              ${activeScore !== null ? `${activeScore.toFixed(1)} <span class="text-xs text-audit-muted">/ 100</span>` : 'Unscored'}
             </span>
           </div>
 
@@ -3582,11 +3393,11 @@
             <div class="h-full rounded-full transition-all" style="width:${activeScore !== null ? Math.max(0, Math.min(100, activeScore)) : 0}%; background-color:${barColor}"></div>
           </div>
 
-          <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-audit-slate">
-            <div><span class="text-audit-muted">Road ID:</span> <strong class="font-mono">#${escapeHtml(seg.roadId)}</strong></div>
-            <div><span class="text-audit-muted">Audited Route Length:</span> <strong class="font-mono">${seg.lengthMeters ? `${seg.lengthMeters} m` : '—'}</strong></div>
-            <div><span class="text-audit-muted">Waypoints:</span> <strong class="font-mono">${safePathCoords.length}</strong></div>
-            <div><span class="text-audit-muted">Submissions:</span> <strong class="font-mono">${seg.submissionCount}</strong></div>
+          <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-audit-slate tabular-nums">
+            <div><span class="text-audit-muted">Road ID:</span> <strong>#${escapeHtml(seg.roadId)}</strong></div>
+            <div><span class="text-audit-muted">Audited Route Length:</span> <strong>${seg.lengthMeters ? `${seg.lengthMeters} m` : '—'}</strong></div>
+            <div><span class="text-audit-muted">Waypoints:</span> <strong>${safePathCoords.length}</strong></div>
+            <div><span class="text-audit-muted">Submissions:</span> <strong>${seg.submissionCount}</strong></div>
           </div>
 
           ${seg.stretchNotes ? `
@@ -3937,10 +3748,10 @@
             class="text-left rounded-xl border border-audit-line hover:border-audit-accent bg-gray-50 hover:bg-audit-accentSoft/60 p-3 transition flex items-center justify-between gap-3">
             <div class="min-w-0">
               <div class="text-xs font-extrabold text-audit-ink truncate">${escapeHtml(seg.roadName)}</div>
-              <div class="text-[11px] text-audit-muted truncate">${escapeHtml(seg.locality)} · ${escapeHtml(seg.zoning)} · ${escapeHtml(seg.density)} · Road #${escapeHtml(seg.roadId)}</div>
+              <div class="text-[11px] text-audit-muted truncate tabular-nums">${escapeHtml(seg.locality)} · ${escapeHtml(seg.zoning)} · ${escapeHtml(seg.density)} · Road #${escapeHtml(seg.roadId)}</div>
             </div>
             <div class="text-right shrink-0">
-              <div class="text-xs font-mono font-extrabold text-audit-ink tabular-nums">${medText}</div>
+              <div class="text-xs font-extrabold text-audit-ink tabular-nums">${medText}</div>
               <div class="text-[10px] text-audit-muted tabular-nums">${seg.submissionCount} entry(s)</div>
             </div>
           </button>
@@ -4572,9 +4383,9 @@
         <div class="flex items-center justify-between gap-2 p-3 rounded-xl border bg-audit-accentSoft/70 border-audit-accent">
           <div class="flex items-center gap-2 min-w-0">
             <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[11px] font-bold shrink-0">Review ID</span>
-            <span class="text-xs font-mono font-semibold text-audit-ink truncate">${escapeHtml(currentSession.submissionId)}</span>
+            <span class="text-xs font-semibold text-audit-ink truncate tabular-nums">${escapeHtml(currentSession.submissionId)}</span>
           </div>
-          <span class="text-xs font-mono font-bold text-audit-ink tabular-nums shrink-0">${formatScoreDisplay(subScore)}</span>
+          <span class="text-xs font-bold text-audit-ink tabular-nums shrink-0">${formatScoreDisplay(subScore)}</span>
         </div>
       `;
     }
@@ -4602,20 +4413,20 @@
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 flex items-center justify-between gap-3">
           <div>
             <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">This Submission (${escapeHtml(activeSlotObj.label)})</div>
-            <div class="text-2xl font-mono font-extrabold text-audit-ink tabular-nums mt-0.5">
-              ${formatScoreDisplay(subScore)} <span class="text-xs font-sans font-semibold text-audit-muted">${hasRecordedScore(subScore) ? '/ 100' : 'Unrecorded'}</span>
+            <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-0.5">
+              ${formatScoreDisplay(subScore)} <span class="text-xs font-semibold text-audit-muted">${hasRecordedScore(subScore) ? '/ 100' : 'Unrecorded'}</span>
             </div>
-            <div class="text-[11px] text-audit-muted mt-0.5">${recordedCount} / ${PARAMETERS.length} parameters scored</div>
+            <div class="text-[11px] text-audit-muted mt-0.5 tabular-nums">${recordedCount} / ${PARAMETERS.length} parameters scored</div>
           </div>
         </div>
 
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 flex items-center justify-between gap-3">
           <div>
             <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Current Road Median Score</div>
-            <div class="text-2xl font-mono font-extrabold text-audit-ink tabular-nums mt-0.5">
-              ${formatScoreDisplay(existingMedian)} <span class="text-xs font-sans font-semibold text-audit-muted">${hasRecordedScore(existingMedian) ? '/ 100' : 'New Road'}</span>
+            <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-0.5">
+              ${formatScoreDisplay(existingMedian)} <span class="text-xs font-semibold text-audit-muted">${hasRecordedScore(existingMedian) ? '/ 100' : 'New Road'}</span>
             </div>
-            <div class="text-[11px] text-audit-muted mt-0.5">${existingSeg ? `${existingSeg.submissionCount} recorded submission(s)` : 'Will assign next Road ID'}</div>
+            <div class="text-[11px] text-audit-muted mt-0.5 tabular-nums">${existingSeg ? `${existingSeg.submissionCount} recorded submission(s)` : 'Will assign next Road ID'}</div>
           </div>
         </div>
 
@@ -4625,7 +4436,7 @@
             <div class="text-base font-extrabold text-audit-ink mt-1">
               ${escapeHtml(normalizeZoningValue(currentSession.zoning))} · ${escapeHtml(normalizeDensityValue(currentSession.density))}
             </div>
-            <div class="text-[11px] text-audit-muted mt-0.5">${activeSlotObj.label} · ${currentSession.auditDate || getTodayIsoDate()}</div>
+            <div class="text-[11px] text-audit-muted mt-0.5 tabular-nums">${activeSlotObj.label} · ${currentSession.auditDate || getTodayIsoDate()}</div>
           </div>
         </div>
       `;
@@ -4675,7 +4486,7 @@
           `;
 
         const widthMatrixSummaryBox = isWidthParam && activeBandCode
-          ? `<div class="mt-2 rounded-lg bg-audit-accentSoft/70 border border-audit-accent/80 px-3 py-2 text-[11px] text-audit-ink">
+          ? `<div class="mt-2 rounded-lg bg-audit-accentSoft/70 border border-audit-accent/80 px-3 py-2 text-[11px] text-audit-ink tabular-nums">
               <strong>Matrix Score (${Number(rawScore)}/100):</strong> ${escapeHtml(describeMatrixWidthScore(activeBandCode, activeDensity))}
             </div>`
           : '';
@@ -4683,32 +4494,32 @@
         const headerDesc = isWidthParam
           ? (activeBandCode
             ? describeMatrixWidthScore(activeBandCode, activeDensity)
-            : `Select total footpath width against ${activeDensity} (0–100 matrix score).`)
-          : (selectedLevelObj
-            ? selectedLevelObj.criteria
-            : 'Select a rubric level for this parameter.');
+            : '')
+          : (selectedLevelObj ? selectedLevelObj.criteria : '');
 
         const helperTextHtml = isWidthParam
           ? ''
-          : `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj ? selectedLevelObj.criteria : 'Choose a clear option that matches what you see on the street.')}</p>`;
+          : (selectedLevelObj
+            ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj.criteria)}</p>`
+            : '');
 
         return `
           <article class="bg-white rounded-2xl border ${!hasScore && !readOnly ? 'border-rose-200' : 'border-audit-line'} shadow-xs overflow-hidden">
             <div class="p-4 sm:p-5 bg-gray-50/80 border-b border-audit-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div class="flex items-start gap-3">
-                <span class="w-8 h-8 rounded-xl bg-audit-accent text-audit-ink text-xs font-mono font-extrabold flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
+                <span class="w-8 h-8 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
                 <div>
                   <div class="flex items-center gap-2 flex-wrap">
                     <h3 class="text-base font-bold text-audit-ink">${escapeHtml(paramDef.name)}${!readOnly ? '<span class="text-rose-600">*</span>' : ''}</h3>
-                    <span class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-audit-ink text-audit-accent tabular-nums">Weight ${paramDef.weight}%</span>
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-audit-ink text-audit-accent tabular-nums">Weight ${paramDef.weight}%</span>
                   </div>
-                  <p class="text-xs text-audit-muted mt-1">${escapeHtml(headerDesc)}</p>
+                  ${headerDesc ? `<p class="text-xs text-audit-muted mt-1">${escapeHtml(headerDesc)}</p>` : ''}
                 </div>
               </div>
 
               <div class="sm:text-right shrink-0">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Score &amp; Weighted Pts</div>
-                <div id="param-active-score-${paramDef.id}" class="text-base font-mono font-extrabold text-audit-ink tabular-nums">
+                <div id="param-active-score-${paramDef.id}" class="text-base font-extrabold text-audit-ink tabular-nums">
                   ${hasScore ? `${Number(rawScore)} / 100 (${Number(weightedPts).toFixed(1)} pts)` : 'Unrecorded'}
                 </div>
               </div>
@@ -4911,15 +4722,15 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
               <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Citywide Walkability Median</div>
-              <div class="text-2xl font-mono font-extrabold tabular-nums mt-1" style="color:${scoreToColorHex(overallMedian)}">
-                ${hasRecordedScore(overallMedian) ? `${Number(overallMedian).toFixed(1)} <span class="text-xs font-sans text-audit-muted">/ 100</span>` : '—'}
+              <div class="text-2xl font-extrabold tabular-nums mt-1" style="color:${scoreToColorHex(overallMedian)}">
+                ${hasRecordedScore(overallMedian) ? `${Number(overallMedian).toFixed(1)} <span class="text-xs font-semibold text-audit-muted">/ 100</span>` : '—'}
               </div>
               <div class="text-[11px] text-audit-muted mt-1 tabular-nums">Across ${totalSubmissions} submission(s)</div>
             </div>
 
             <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
               <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Audited Roads</div>
-              <div class="text-2xl font-mono font-extrabold text-audit-ink tabular-nums mt-1">
+              <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-1">
                 ${auditedRoadsCount}
               </div>
               <div class="text-[11px] text-audit-muted mt-1 tabular-nums">${lengthDisplay} total route length</div>
@@ -4927,18 +4738,18 @@
 
             <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
               <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Walkable Roads (70+)</div>
-              <div class="text-2xl font-mono font-extrabold text-emerald-700 tabular-nums mt-1">
-                ${goodRoadsCount} <span class="text-xs font-sans font-semibold text-audit-muted">/ ${auditedRoadsCount || 0}</span>
+              <div class="text-2xl font-extrabold text-emerald-700 tabular-nums mt-1">
+                ${goodRoadsCount} <span class="text-xs font-semibold text-audit-muted">/ ${auditedRoadsCount || 0}</span>
               </div>
               <div class="text-[11px] text-audit-muted mt-1 tabular-nums">${moderateRoadsCount} moderate · ${poorRoadsCount} poor (&lt; 40)</div>
             </div>
 
             <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
               <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Submissions Logged</div>
-              <div class="text-2xl font-mono font-extrabold text-audit-ink tabular-nums mt-1">
+              <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-1">
                 ${totalSubmissions}
               </div>
-              <div class="text-[11px] text-audit-muted mt-1">8 weighted parameters (100%)</div>
+              <div class="text-[11px] text-audit-muted mt-1 tabular-nums">8 weighted parameters (100%)</div>
             </div>
           </div>
         `;
@@ -4952,9 +4763,9 @@
               <div class="flex items-center justify-between gap-2 text-xs">
                 <div class="flex items-center gap-2 min-w-0">
                   <span class="font-bold text-audit-ink truncate">${escapeHtml(p.name)}</span>
-                  <span class="px-2 py-0.5 rounded-full font-mono text-[10px] font-bold bg-gray-100 text-audit-slate shrink-0">${p.weight}%</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-audit-slate tabular-nums shrink-0">${p.weight}%</span>
                 </div>
-                <div class="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+                <div class="flex items-center gap-3 shrink-0 tabular-nums">
                   <span class="text-[11px] text-audit-muted">Mean ${hasRecordedScore(p.mean) ? Number(p.mean).toFixed(1) : '—'}</span>
                   <span class="font-extrabold text-sm" style="color:${color}">${hasMed ? Number(p.median).toFixed(1) : '—'}</span>
                 </div>
@@ -4972,7 +4783,7 @@
           return `
             <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3 space-y-1">
               <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">${escapeHtml(s.label)}</div>
-              <div class="text-xl font-mono font-extrabold tabular-nums" style="color:${color}">
+              <div class="text-xl font-extrabold tabular-nums" style="color:${color}">
                 ${hasMed ? Number(s.median).toFixed(1) : '—'}
               </div>
               <div class="text-[11px] text-audit-muted tabular-nums">${s.count} submission(s)</div>
@@ -4989,7 +4800,7 @@
                 <span class="font-bold text-audit-ink">${escapeHtml(z.zoning)}</span>
                 <span class="text-[11px] text-audit-muted ml-1.5 tabular-nums">(${z.count} road${z.count === 1 ? '' : 's'})</span>
               </div>
-              <span class="font-mono font-extrabold tabular-nums" style="color:${color}">
+              <span class="font-extrabold tabular-nums" style="color:${color}">
                 ${hasMed ? `${Number(z.median).toFixed(1)} / 100` : '—'}
               </span>
             </div>
@@ -5005,7 +4816,7 @@
                 <span class="font-bold text-audit-ink">${escapeHtml(d.density)}</span>
                 <span class="text-[11px] text-audit-muted ml-1.5 tabular-nums">(${d.count} road${d.count === 1 ? '' : 's'})</span>
               </div>
-              <span class="font-mono font-extrabold tabular-nums" style="color:${color}">
+              <span class="font-extrabold tabular-nums" style="color:${color}">
                 ${hasMed ? `${Number(d.median).toFixed(1)} / 100` : '—'}
               </span>
             </div>
@@ -5053,7 +4864,7 @@
                     const color = scoreToColorHex(sc);
                     return `
                       <tr class="hover:bg-gray-50/80 transition">
-                        <td class="py-3 px-3 font-mono font-bold text-audit-muted">#${idx + 1}</td>
+                        <td class="py-3 px-3 font-bold text-audit-muted">#${idx + 1}</td>
                         <td class="py-3 px-3">
                           <div class="font-bold text-audit-ink">${escapeHtml(seg.roadName)}</div>
                           <div class="text-[11px] text-audit-muted">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</div>
@@ -5061,10 +4872,10 @@
                         <td class="py-3 px-3 text-audit-slate">
                           ${escapeHtml(seg.zoning)} · ${escapeHtml(seg.density)}
                         </td>
-                        <td class="py-3 px-3 font-mono font-semibold text-audit-ink">
+                        <td class="py-3 px-3 font-semibold text-audit-ink">
                           ${seg.submissionCount}
                         </td>
-                        <td class="py-3 px-3 text-right font-mono font-extrabold text-sm" style="color:${color}">
+                        <td class="py-3 px-3 text-right font-extrabold text-sm" style="color:${color}">
                           ${sc !== null ? `${sc.toFixed(1)} / 100` : '—'}
                         </td>
                       </tr>
@@ -5085,7 +4896,7 @@
                   <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Parameter Breakdown</span>
                   <h3 class="text-sm sm:text-base font-bold text-audit-ink">Median &amp; Mean Scores Across All 8 Parameters</h3>
                 </div>
-                <span class="text-xs font-mono font-bold text-audit-muted">0–100</span>
+                <span class="text-xs font-bold text-audit-muted tabular-nums">0–100</span>
               </div>
               <div class="space-y-3.5">${paramRowsHtml}</div>
             </div>
@@ -5281,67 +5092,70 @@
         : (distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km (${distMeters} m)` : `${distMeters} m`);
       const widthBandObj = s.widthBandCode ? getWidthBandByCode(s.widthBandCode) : null;
 
-      const paramRowsHtml = PARAMETERS.map((p, idx) => {
+      // Build clean route metadata for the "See on map" action without listing raw coordinate lines
+      const routeSummaryLabel = pts.length > 0
+        ? `${escapeHtml(routeLenText)} · ${pts.length}/${MAX_WAYPOINTS} waypoint${pts.length === 1 ? '' : 's'}`
+        : 'No route waypoints plotted';
+
+      // Render each parameter inside one consolidated tile with clear visual separation and horizontal score bars
+      const consolidatedParamRowsHtml = PARAMETERS.map((p, idx) => {
         const rawSc = s.scores?.[p.id];
         const hasSc = hasRecordedScore(rawSc);
         const scNum = hasSc ? Number(rawSc) : null;
         const wPts = hasSc ? (scNum * p.weight) / 100 : null;
         const noteText = (s.notes?.[p.id] || '').trim();
+        const barColor = hasSc ? scoreToColorHex(scNum) : '#CBD5E1';
+        const barWidthPct = hasSc ? Math.max(0, Math.min(100, scNum)) : 0;
 
         let levelLabel = 'Not recorded';
         if (p.id === 'footpath') {
           if (widthBandObj) {
-            levelLabel = `${widthBandObj.fullLabel} (${scNum}/100 at ${s.density})`;
+            levelLabel = `${widthBandObj.label} (${s.density})`;
           } else if (hasSc) {
-            levelLabel = `${scNum}/100`;
+            levelLabel = `${scNum} / 100`;
           }
         } else if (hasSc) {
           const matchedLevel = (p.levels || []).find(l => Number(l.score) === scNum);
-          levelLabel = matchedLevel ? matchedLevel.title : `${scNum}/100`;
+          levelLabel = matchedLevel ? matchedLevel.title : `${scNum} / 100`;
         }
 
         return `
-          <div class="rounded-xl border border-gray-200 bg-white p-3.5 space-y-2">
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="w-6 h-6 rounded-lg bg-gray-100 text-audit-ink text-[11px] font-mono font-extrabold flex items-center justify-center tabular-nums">${idx + 1}</span>
-                <span class="text-xs sm:text-sm font-bold text-audit-ink">${escapeHtml(p.name)}</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-gray-100 text-audit-slate">Weight ${p.weight}%</span>
+          <div class="py-3.5 first:pt-1.5 last:pb-1.5 space-y-2 border-b border-gray-200 last:border-b-0">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div class="flex items-center gap-2 flex-wrap min-w-0">
+                <span class="w-6 h-6 rounded-lg bg-audit-ink text-audit-accent text-[11px] font-extrabold flex items-center justify-center tabular-nums shrink-0">${idx + 1}</span>
+                <span class="text-xs sm:text-sm font-bold text-audit-ink truncate">${escapeHtml(p.name)}</span>
+                <span title="weightage (${p.weight}%)" aria-label="weightage ${p.weight}%" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-audit-slate tabular-nums shrink-0 cursor-help">${p.weight}%</span>
+                <span class="text-[11px] font-semibold text-audit-slate truncate">· ${escapeHtml(levelLabel)}</span>
               </div>
-              <div class="text-xs font-mono font-extrabold tabular-nums" style="color:${hasSc ? scoreToColorHex(scNum) : '#6B7280'}">
-                ${hasSc ? `${scNum} / 100 (${Number(wPts).toFixed(1)} pts)` : 'Unrecorded'}
+
+              <div class="flex items-center gap-2.5 shrink-0 tabular-nums">
+                <div class="w-24 sm:w-28 h-2 rounded-full bg-gray-100 border border-gray-200/80 overflow-hidden" aria-hidden="true">
+                  <div class="h-full rounded-full transition-all" style="width:${barWidthPct}%; background-color:${barColor}"></div>
+                </div>
+                <span class="text-xs font-extrabold whitespace-nowrap" style="color:${hasSc ? barColor : '#6B7280'}">
+                  ${hasSc ? `${scNum} / 100` : '—'}
+                </span>
+                ${hasSc ? `<span class="text-[11px] font-semibold text-audit-muted whitespace-nowrap">(${Number(wPts).toFixed(1)} pts)</span>` : ''}
               </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs">
-              <div class="md:col-span-6 rounded-lg bg-gray-50 border border-gray-200/80 px-3 py-2">
-                <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted mb-0.5">Selected Rubric / Width</span>
-                <span class="font-semibold text-audit-ink">${escapeHtml(levelLabel)}</span>
-              </div>
-              <div class="md:col-span-6 rounded-lg bg-gray-50 border border-gray-200/80 px-3 py-2">
-                <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted mb-0.5">Field Notes</span>
-                <span class="text-audit-slate ${noteText ? '' : 'italic text-audit-muted'}">${noteText ? escapeHtml(noteText) : 'No notes recorded'}</span>
-              </div>
+            <div class="pl-0 sm:pl-8 text-xs text-audit-slate leading-snug">
+              <span class="font-bold text-audit-ink">Note:</span>
+              <span class="${noteText ? '' : 'italic text-audit-muted'}">${noteText ? escapeHtml(noteText) : 'No field note'}</span>
             </div>
           </div>
         `;
       }).join('');
-
-      const waypointsHtml = pts.length > 0
-        ? pts.map((pt, idx) => {
-          const tag = idx === 0 ? 'Start' : (idx === pts.length - 1 && pts.length > 1 ? 'Stop' : `Pt ${idx + 1}`);
-          return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-gray-200 font-mono text-[11px] text-audit-ink tabular-nums"><strong>${tag}:</strong> ${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</span>`;
-        }).join(' ')
-        : `<span class="text-xs text-audit-muted italic">No waypoints recorded</span>`;
 
       return `
         <div class="mt-3 pt-3 border-t border-gray-200 bg-gray-50/90 rounded-xl p-3.5 sm:p-4 space-y-4 select-text" data-readonly-submission-form="true">
           <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[10px] font-extrabold uppercase tracking-wider">Read-Only Submission Form</span>
-              <span class="text-xs font-mono font-bold text-audit-slate">${escapeHtml(s.submissionId)}</span>
+              <span class="text-xs font-bold text-audit-slate tabular-nums">${escapeHtml(s.submissionId)}</span>
             </div>
-            <div class="text-xs font-mono font-extrabold text-audit-ink tabular-nums">
+            <div class="text-xs font-extrabold text-audit-ink tabular-nums">
               Weighted Score: ${formatScoreDisplay(weightedScore)} / 100
             </div>
           </div>
@@ -5354,7 +5168,7 @@
             </div>
             <div class="rounded-xl bg-white border border-gray-200 p-2.5">
               <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audit Date &amp; Slot</span>
-              <span class="font-mono font-semibold text-audit-ink block mt-0.5">${escapeHtml(s.auditDate || '—')} · ${escapeHtml(slotLabel)}</span>
+              <span class="font-semibold text-audit-ink block mt-0.5 tabular-nums">${escapeHtml(s.auditDate || '—')} · ${escapeHtml(slotLabel)}</span>
             </div>
             <div class="rounded-xl bg-white border border-gray-200 p-2.5">
               <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Ward / Area</span>
@@ -5373,7 +5187,7 @@
             </div>
             <div class="rounded-xl bg-white border border-gray-200 p-2.5">
               <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Route Length &amp; Waypoints</span>
-              <span class="font-mono font-semibold text-audit-ink block mt-0.5 tabular-nums">${escapeHtml(routeLenText)} (${pts.length}/${MAX_WAYPOINTS} pts)</span>
+              <span class="font-semibold text-audit-ink block mt-0.5 tabular-nums">${escapeHtml(routeLenText)} (${pts.length}/${MAX_WAYPOINTS} pts)</span>
             </div>
             <div class="rounded-xl bg-white border border-gray-200 p-2.5">
               <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audited Stretch Notes</span>
@@ -5381,18 +5195,97 @@
             </div>
           </div>
 
-          <div class="rounded-xl bg-white border border-gray-200 p-2.5 space-y-1.5">
-            <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Recorded Route Coordinates</span>
-            <div class="flex flex-wrap gap-1.5">${waypointsHtml}</div>
+          <!-- Map Action Bar replacing Recorded Route Coordinates -->
+          <div class="rounded-xl bg-white border border-gray-200 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div class="text-xs text-audit-slate tabular-nums">
+              <span class="font-bold text-audit-ink">Audited Route:</span> ${routeSummaryLabel}
+            </div>
+            <button type="button" onclick="seeSubmissionOnMap('${escapeAttr(s.submissionId)}')"
+              class="px-3.5 py-1.5 rounded-xl bg-audit-accent hover:bg-audit-accentHover text-audit-ink text-xs font-extrabold transition shrink-0 self-start sm:self-auto">
+              See on map
+            </button>
           </div>
 
-          <!-- All 8 Parameters Read-Only Breakdown -->
-          <div class="space-y-2">
-            <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Parameter Scores &amp; Notes</div>
-            <div class="space-y-2">${paramRowsHtml}</div>
+          <!-- Single Consolidated Tile with Distinct Row Spacing & Dividers for Each Parameter -->
+          <div class="rounded-2xl border border-gray-200 bg-white p-3.5 sm:p-4 space-y-1">
+            <div class="flex items-center justify-between gap-2 pb-2 mb-1 border-b border-gray-200">
+              <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">All 8 Parameters · Scores &amp; Notes</div>
+              <span class="text-[11px] font-bold text-audit-muted tabular-nums">8 Parameters</span>
+            </div>
+            <div>${consolidatedParamRowsHtml}</div>
+          </div>
+
+          <!-- Bottom Close Action for Easy Collapsing After Scrolling -->
+          <div class="pt-2 border-t border-gray-200 flex justify-end">
+            <button type="button" onclick="toggleSubmissionInlineInspect('${escapeAttr(s.submissionId)}')"
+              class="px-3.5 py-1.5 rounded-xl bg-audit-ink text-audit-accent hover:bg-gray-800 text-xs font-extrabold transition">
+              Close
+            </button>
           </div>
         </div>
       `;
+    }
+
+    // Switch to Overview / Map, open the inspector for the submission's road segment, and fit/center on its route
+    function seeSubmissionOnMap(submissionId) {
+      try {
+        const idStr = String(submissionId || '').trim();
+        const savedList = loadSavedSubmissions();
+        const found = savedList.find(item => item.submission?.submissionId === idStr);
+        const sub = found ? normalizeSubmission(found.submission) : null;
+
+        let targetSeg = null;
+        if (sub && Number.isFinite(Number(sub.roadId))) {
+          targetSeg = (allSegments || []).find(s => Number(s.roadId) === Number(sub.roadId)) || null;
+        }
+        if (!targetSeg && sub && sub.roadName) {
+          const targetKey = normalizeRoadKey(sub.roadName, sub.locality);
+          targetSeg = (allSegments || []).find(s => normalizeRoadKey(s.roadName, s.locality) === targetKey) || null;
+        }
+
+        const routePts = sub
+          ? normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord)
+          : (Array.isArray(targetSeg?.pathCoords) ? targetSeg.pathCoords : []);
+
+        appMode = 'dashboard';
+        syncModeAndViewVisibility();
+
+        inspectorOpen = true;
+        updateInspectorVisibility();
+
+        if (targetSeg) {
+          selectedSegmentId = targetSeg.id;
+        }
+
+        applyFiltersAndRender();
+
+        setTimeout(() => {
+          try {
+            if (leafletMap) {
+              leafletMap.invalidateSize();
+              if (window.L && Array.isArray(routePts) && routePts.length >= 2) {
+                const bounds = window.L.latLngBounds(routePts.map(p => [p.lat, p.lng]));
+                leafletMap.fitBounds(bounds, { padding: [55, 55], maxZoom: 16 });
+              } else if (window.L && Array.isArray(routePts) && routePts.length === 1) {
+                leafletMap.setView([routePts[0].lat, routePts[0].lng], 15);
+              } else if (targetSeg && Array.isArray(targetSeg.pathCoords) && targetSeg.pathCoords.length >= 2 && window.L) {
+                const segBounds = window.L.latLngBounds(targetSeg.pathCoords.map(p => [p.lat, p.lng]));
+                leafletMap.fitBounds(segBounds, { padding: [55, 55], maxZoom: 16 });
+              }
+            } else {
+              renderDashboardFallbackCanvas();
+            }
+
+            if (!targetSeg && sub) {
+              showToast(`Switched to map for "${sub.roadName || 'submission'}" (${routePts.length} route waypoint(s)).`, 'info');
+            }
+          } catch (mapErr) {
+            surfaceRuntimeError('See on Map Viewport', mapErr);
+          }
+        }, 70);
+      } catch (err) {
+        surfaceRuntimeError('See on Map', err);
+      }
     }
 
     function renderSavedRoadsView() {
@@ -5448,9 +5341,9 @@
               <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div class="min-w-0 space-y-1">
                   <div class="flex items-center gap-2 flex-wrap">
-                    <span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-ink font-mono text-[11px] font-bold">${escapeHtml(sub.submissionId)}</span>
-                    ${sub.roadId ? `<span class="px-2 py-0.5 rounded-md bg-audit-accentSoft text-audit-ink font-mono text-[11px] font-bold">Road #${escapeHtml(sub.roadId)}</span>` : ''}
-                    <span class="text-xs font-semibold text-audit-muted">${escapeHtml(slotLabel)} · ${escapeHtml(sub.auditDate || '')}</span>
+                    <span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-ink text-[11px] font-bold tabular-nums">${escapeHtml(sub.submissionId)}</span>
+                    ${sub.roadId ? `<span class="px-2 py-0.5 rounded-md bg-audit-accentSoft text-audit-ink text-[11px] font-bold tabular-nums">Road #${escapeHtml(sub.roadId)}</span>` : ''}
+                    <span class="text-xs font-semibold text-audit-muted tabular-nums">${escapeHtml(slotLabel)} · ${escapeHtml(sub.auditDate || '')}</span>
                   </div>
                   <h3 class="text-sm sm:text-base font-extrabold text-audit-ink truncate">${escapeHtml(sub.roadName || 'Unnamed Road')}</h3>
                   <div class="text-xs text-audit-slate truncate">
@@ -5461,8 +5354,8 @@
                 <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                   <div class="text-left sm:text-right">
                     <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Score</div>
-                    <div class="text-base sm:text-lg font-mono font-extrabold tabular-nums" style="color:${color}">
-                      ${formatScoreDisplay(score)} <span class="text-xs font-sans font-semibold text-audit-muted">${hasRecordedScore(score) ? '/ 100' : ''}</span>
+                    <div class="text-base sm:text-lg font-extrabold tabular-nums" style="color:${color}">
+                      ${formatScoreDisplay(score)} <span class="text-xs font-semibold text-audit-muted">${hasRecordedScore(score) ? '/ 100' : ''}</span>
                     </div>
                   </div>
 
@@ -5474,7 +5367,7 @@
                           ? 'bg-audit-ink text-audit-accent hover:bg-gray-800'
                           : 'bg-audit-accent text-audit-ink hover:bg-audit-accentHover'
                       }">
-                      ${isExpanded ? 'Hide Form' : 'Inspect'}
+                      ${isExpanded ? 'Close' : 'Inspect'}
                     </button>
 
                     ${signedIn ? `
@@ -5774,16 +5667,11 @@
         syncExportDataPanelState();
         initDashboardMap();
 
-        const initialSaved = loadSavedSubmissions();
-        allSegments = rebuildSegmentsFromSubmissions(initialSaved);
-        persistSegmentsToStorage(allSegments);
-
-        if (allSegments.length > 0 && !selectedSegmentId) {
-          selectedSegmentId = allSegments[0].id;
-        }
+        allSegments = [];
+        selectedSegmentId = null;
+        persistSegmentsToStorage([]);
 
         applyFiltersAndRender();
-        fitMapToAllSegments();
         updateInspectorVisibility();
         renderAuthUiState();
 
