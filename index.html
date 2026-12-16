@@ -2184,15 +2184,16 @@
         id: 'accessibility',
         name: 'Accessibility',
         weight: 10,
+        hint: 'Think: wheelchair, pram, walking stick, visually impaired.',
         textFieldLabel: 'Accessibility Notes',
-        textFieldPlaceholder: 'Note ramps, steps, gradients, tactile paving, audible signals, signage, and barriers for wheelchairs, prams or low-vision walkers...',
+        textFieldPlaceholder: 'e.g. no ramp at corner, 3 steps near station, no tactile paving...',
         levels: [
-          { score: 100, title: '100 · Fully Accessible for All', criteria: 'Step-free route with gentle ramps, wheelchair-width clear path, tactile paving, audible/accessible crossing signals and clear, legible signage.' },
-          { score: 80, title: '80 · Largely Accessible', criteria: 'Step-free and wheelchair-passable, with only minor gaps such as missing tactile paving, a worn ramp or limited signage.' },
-          { score: 60, title: '60 · Partly Accessible', criteria: 'Passable with care: a few steps, steep ramps or narrow points, and little or no tactile guidance or audible signals.' },
-          { score: 40, title: '40 · Difficult to Access', criteria: 'Repeated steps, steep gradients or obstructions; wheelchair or pram users must detour, and there is no guidance for low-vision walkers.' },
-          { score: 20, title: '20 · Mostly Inaccessible', criteria: 'Long stretches that wheelchairs, prams or walking aids cannot use; barriers or missing ramps at most crossings.' },
-          { score: 0, title: '0 · Not Accessible', criteria: 'No usable step-free path; route is blocked or unsafe for wheelchair, pram or low-vision users.' }
+          { score: 100, title: '100 · Works for everyone', criteria: 'No steps, ramps, wide path; tactile paving and beeping signals for the visually impaired.' },
+          { score: 80, title: '80 · Wheelchair & pram friendly', criteria: 'Step-free and wide, but no tactile paving or signals for the visually impaired.' },
+          { score: 60, title: '60 · Doable with effort', criteria: 'A few steps, steep ramps or narrow spots; little help for the visually impaired.' },
+          { score: 40, title: '40 · Hard for wheelchairs & prams', criteria: 'Repeated steps or high kerbs push wheelchairs and prams onto the road; no help for the visually impaired.' },
+          { score: 20, title: '20 · Only able walkers', criteria: 'Cannot be used with a wheelchair, pram or walking aid; unsafe for the visually impaired.' },
+          { score: 0, title: '0 · Not usable', criteria: 'No usable step-free path; blocked or unsafe for all users, including the visually impaired.' }
         ]
       }
     ];
@@ -5767,6 +5768,7 @@
                 <label for="rubric-select-${paramDef.id}" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                   ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : 'Observable Rubric Level (0–100)'}
                 </label>
+                ${paramDef.hint ? `<p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>` : ''}
                 <select id="rubric-select-${paramDef.id}" ${readOnly || (isWidthParam && !hasDensityChoice) ? 'disabled' : 'required'}
                   onchange="updateParameterScore('${paramDef.id}', this.value); renderParameterCards();"
                   class="w-full rounded-xl border ${!hasScore && !readOnly ? 'border-rose-300' : 'border-gray-300'} bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
