@@ -2145,16 +2145,16 @@
         id: 'personal_safety',
         name: 'Personal Safety, Eyes on Street & Lighting',
         weight: 12,
-        hint: 'Include street lighting. By day, judge from visible poles: missing or damaged lights count against it.',
+        hint: 'By day, judge from visible poles; pick "Can\'t tell" if unsure.',
         textFieldLabel: 'Personal Safety & Lighting Notes',
         textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
         levels: [
-          { score: 100, title: '100 · Active street, well lit', criteria: 'Active shops, windows and foot traffic (eyes on the street); even working lights.' },
-          { score: 80, title: '80 · Good eyes on street, mostly lit', criteria: 'Clear sightlines, windows or shops overlooking the street; lighting mostly even.' },
-          { score: 60, title: '60 · Some quiet or dim stretches', criteria: 'Fewer eyes on the street in places; some quiet or dim spots.' },
-          { score: 40, title: '40 · Few eyes on street, poorly lit', criteria: 'Blank walls, closed shutters or few people; poor or broken lighting.' },
-          { score: 20, title: '20 · Mostly deserted, dark patches', criteria: 'Largely deserted with no one watching; most lights missing or broken.' },
-          { score: 0, title: '0 · Isolated and unlit', criteria: 'Empty, cut-off corridor with no eyes on the street and no lighting.' }
+          { score: 100, title: '100 · Busy, lively frontages', criteria: 'Active shops, windows and steady foot traffic.' },
+          { score: 80, title: '80 · Good eyes on street', criteria: 'Clear sightlines; windows or shops overlook the street.' },
+          { score: 60, title: '60 · Some quiet stretches', criteria: 'Fewer eyes on the street in places.' },
+          { score: 40, title: '40 · Few eyes on street', criteria: 'Blank walls, closed shutters or few people.' },
+          { score: 20, title: '20 · Mostly deserted', criteria: 'Largely deserted with no one watching.' },
+          { score: 0, title: '0 · Isolated', criteria: 'Empty, cut-off corridor with no eyes on the street.' }
         ]
       },
       {
@@ -2180,6 +2180,37 @@
     PARAMETERS.sort((a, b) => PARAMETER_DISPLAY_ORDER.indexOf(a.id) - PARAMETER_DISPLAY_ORDER.indexOf(b.id));
 
     const TOTAL_WEIGHT = PARAMETERS.reduce((sum, p) => sum + p.weight, 0);
+
+    // Personal Safety = average of "eyes on street" (dropdown) and "lighting" (options above it).
+    const SAFETY_LIGHTING_OPTIONS = [
+      { id: 'well', label: 'Well lit', score: 100 },
+      { id: 'mostly', label: 'Mostly lit', score: 70 },
+      { id: 'patchy', label: 'Patchy / dim', score: 40 },
+      { id: 'unlit', label: 'Unlit or broken', score: 0 },
+      { id: 'na', label: "Can't tell", score: null }
+    ];
+
+    function normalizeSafetyDetail(raw, legacyScore) {
+      const d = { eyes: null, lighting: null };
+      if (raw && typeof raw === 'object') {
+        const e = raw.eyes;
+        if (e !== null && e !== undefined && e !== '' && Number.isFinite(Number(e)) && Number(e) >= 0 && Number(e) <= 100) d.eyes = Number(e);
+        if (SAFETY_LIGHTING_OPTIONS.some(o => o.id === raw.lighting)) d.lighting = raw.lighting;
+      } else if (legacyScore !== null && legacyScore !== undefined && legacyScore !== '' && Number.isFinite(Number(legacyScore))) {
+        // Audits saved before lighting was added: the single score was eyes-on-street only.
+        d.eyes = Number(legacyScore);
+        d.lighting = 'na';
+      }
+      return d;
+    }
+
+    function computeSafetyScore(d) {
+      if (!d || d.eyes === null || d.eyes === undefined) return null;
+      if (d.lighting === 'na') return Number(d.eyes);
+      const opt = SAFETY_LIGHTING_OPTIONS.find(o => o.id === d.lighting);
+      if (!opt || opt.score === null) return null;
+      return Math.round(((Number(d.eyes) + opt.score) / 2) * 10) / 10;
+    }
     const STORAGE_SAVED_KEY = 'mumbai_road_audit_saved_v3';
     const STORAGE_SEGMENTS_KEY = 'mumbai_road_audit_dashboard_segments_v2';
 
@@ -2474,6 +2505,11 @@
         });
       }
 
+      const safetyDetail = opts.safetyDetail && typeof opts.safetyDetail === 'object'
+        ? normalizeSafetyDetail(opts.safetyDetail)
+        : normalizeSafetyDetail(null, hasRecordedScore(opts.scores?.personal_safety) ? opts.scores.personal_safety : null);
+      if (safetyDetail.eyes !== null) mergedScores.personal_safety = computeSafetyScore(safetyDetail);
+
       return {
         submissionId: primaryId,
         roadId: Number.isFinite(Number(opts.roadId)) ? Number(opts.roadId) : null,
@@ -2494,6 +2530,7 @@
         timingSlot: TIMING_SLOTS.some(s => s.id === opts.timingSlot) ? opts.timingSlot : 'evening',
         reviewerName: typeof opts.reviewerName === 'string' ? opts.reviewerName : '',
         scores: mergedScores,
+        safetyDetail,
         notes: mergedNotes,
         createdAt: new Date().toISOString()
       };
@@ -2544,9 +2581,16 @@
 
       const scores = {};
       const notes = {};
+      let safetyDetail = { eyes: null, lighting: null };
       PARAMETERS.forEach(p => {
         if (p.id === 'footpath') {
           scores.footpath = inferredBand ? computeMatrixWidthScore(inferredBand, density) : null;
+        } else if (p.id === 'personal_safety') {
+          const legacyRaw = raw.scores?.personal_safety ?? raw.params?.personal_safety?.score;
+          safetyDetail = raw.safetyDetail && typeof raw.safetyDetail === 'object'
+            ? normalizeSafetyDetail(raw.safetyDetail)
+            : normalizeSafetyDetail(null, legacyRaw);
+          scores.personal_safety = computeSafetyScore(safetyDetail);
         } else {
           const validScores = getParameterLevels(p, density).map(l => l.score);
           const rawScore = raw.scores?.[p.id] ?? raw.params?.[p.id]?.score;
@@ -2585,6 +2629,7 @@
           : (TIMING_SLOTS.some(s => s.id === raw.timing_slot) ? raw.timing_slot : 'evening'),
         reviewerName: rawRev || sessionAnonymousReviewerName,
         scores,
+        safetyDetail,
         notes,
         createdAt: typeof raw.createdAt === 'string' && raw.createdAt
           ? raw.createdAt
@@ -2790,6 +2835,8 @@
           density: sub.density,
           personal_safety: hasRecordedScore(sub.scores?.personal_safety) ? Number(sub.scores.personal_safety) : null,
           accessibility: hasRecordedScore(sub.scores?.accessibility) ? Number(sub.scores.accessibility) : null,
+          safety_eyes: sub.safetyDetail && sub.safetyDetail.eyes !== null && sub.safetyDetail.eyes !== undefined ? Number(sub.safetyDetail.eyes) : null,
+          safety_lighting: sub.safetyDetail && sub.safetyDetail.lighting ? String(sub.safetyDetail.lighting) : null,
           audit_date: sub.auditDate || null,
           timing_slot: sub.timingSlot,
           overall_median: medianRating,
@@ -2868,9 +2915,9 @@
       try {
         let { data, error } = await supabaseClient
           .from('road_audits')
-          .select('id, road_id, road_name, locality, zoning, density, personal_safety, accessibility, audit_date, timing_slot, audit_json, updated_at')
+          .select('id, road_id, road_name, locality, zoning, density, personal_safety, accessibility, safety_eyes, safety_lighting, audit_date, timing_slot, audit_json, updated_at')
           .order('updated_at', { ascending: false });
-        if (error && /column|schema cache|updated_at|zoning|density|personal_safety|accessibility/i.test(String(error.message || ''))) {
+        if (error && /column|schema cache|updated_at|zoning|density|personal_safety|accessibility|safety_eyes|safety_lighting/i.test(String(error.message || ''))) {
           const fallbackQuery = await supabaseClient
             .from('road_audits')
             .select('*');
@@ -2892,8 +2939,14 @@
           if (hasRecordedScore(row.accessibility) && !hasRecordedScore(mergedScores.accessibility)) {
             mergedScores.accessibility = Number(row.accessibility);
           }
+          const cloudSafetyDetail = rawJson.safetyDetail && typeof rawJson.safetyDetail === 'object'
+            ? rawJson.safetyDetail
+            : (hasRecordedScore(row.safety_eyes) || row.safety_lighting
+              ? { eyes: hasRecordedScore(row.safety_eyes) ? Number(row.safety_eyes) : null, lighting: row.safety_lighting || null }
+              : undefined);
           const sub = normalizeSubmission({
             ...rawJson,
+            ...(cloudSafetyDetail ? { safetyDetail: cloudSafetyDetail } : {}),
             scores: mergedScores,
             id: primaryId,
             submissionId: primaryId,
@@ -4554,13 +4607,14 @@
         const rgb = has ? hexToRgbArray(scoreToColorHex(Number(val))) : C.muted;
         let criteria = '';
         if (has && p.id !== 'footpath') {
-          criteria = getParameterLevels(p, density).find(l => Number(l.score) === Number(val))?.criteria || '';
+          const critScore = p.id === 'personal_safety' && sub.safetyDetail && sub.safetyDetail.eyes !== null ? sub.safetyDetail.eyes : val;
+          criteria = getParameterLevels(p, density).find(l => Number(l.score) === Number(critScore))?.criteria || '';
         }
         const noteText = (sub.notes?.[p.id] || '').trim();
         const textX = M + PAD + 2 * AV + 4;
         const textW = M + CW - PAD - rightW - 3 - textX;
         const nameLines = wrap(p.name, textW, 11.5, 'bold');
-        const levelLines = wrap(getParamLevelLabel(p, val, density), textW, 9.5, 'normal');
+        const levelLines = wrap(getParamLevelLabel(p, val, density, sub.safetyDetail), textW, 9.5, 'normal');
         const critLines = criteria ? wrap(criteria, textW, 9, 'normal') : [];
         const stackH = nameLines.length * lh(11.5) + levelLines.length * lh(9.5) + critLines.length * lh(9);
         const noteLines = noteText ? wrap(`Notes: ${noteText}`, CW - 2 * PAD - 9, 9.5, 'normal') : [];
@@ -5371,10 +5425,34 @@
       renderLiveScoreSummary();
     }
 
+    function updateSafetyDetail(field, value) {
+      if (isSessionReadOnly() || !currentSession) return;
+      markAuditFormDirty();
+      if (!currentSession.safetyDetail) currentSession.safetyDetail = { eyes: null, lighting: null };
+      const d = currentSession.safetyDetail;
+      if (field === 'eyes') {
+        const n = Number(value);
+        const valid = (PARAMETERS.find(p => p.id === 'personal_safety')?.levels || []).map(l => l.score);
+        d.eyes = value !== '' && value !== null && valid.includes(n) ? n : null;
+      } else if (field === 'lighting') {
+        d.lighting = SAFETY_LIGHTING_OPTIONS.some(o => o.id === value) ? value : null;
+      }
+      currentSession.scores.personal_safety = computeSafetyScore(d);
+      renderLiveScoreSummary();
+      renderParameterCards();
+    }
+
     function updateParameterScore(paramId, rawVal) {
       if (isSessionReadOnly() || !currentSession) return;
       const paramDef = PARAMETERS.find(p => p.id === paramId);
       if (!paramDef) return;
+      if (paramId === 'personal_safety') {
+        // Programmatic path: set eyes-on-street; keep any lighting choice already made.
+        if (!currentSession.safetyDetail) currentSession.safetyDetail = { eyes: null, lighting: null };
+        if (currentSession.safetyDetail.lighting === null) currentSession.safetyDetail.lighting = 'na';
+        updateSafetyDetail('eyes', rawVal);
+        return;
+      }
       markAuditFormDirty();
 
       if (rawVal === '' || rawVal === null || rawVal === undefined) {
@@ -5686,6 +5764,21 @@
           ? (levels.find(l => l.score === Number(rawScore)) || null)
           : null;
 
+        const isSafetyParam = paramDef.id === 'personal_safety';
+        const safetyDetail = isSafetyParam ? (currentSession.safetyDetail || { eyes: null, lighting: null }) : null;
+        const safetyEyes = isSafetyParam ? safetyDetail.eyes : null;
+        const safetyLightingHtml = isSafetyParam ? `
+          <div class="text-xs font-bold uppercase tracking-wider text-audit-slate mb-1">Lighting</div>
+          <p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>
+          <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-1.5 mb-3">
+            ${SAFETY_LIGHTING_OPTIONS.map(o => {
+              const on = safetyDetail.lighting === o.id;
+              return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${readOnly ? 'disabled' : ''}
+                onclick="updateSafetyDetail('lighting', '${o.id}')"
+                class="rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}">${escapeHtml(o.label)}</button>`;
+            }).join('')}
+          </div>` : '';
+
         const levelOptionsHtml = isWidthParam
           ? `
             <option value="" ${!activeBandCode ? 'selected' : ''} disabled>${hasDensityChoice ? '— Choose footpath width —' : '— Select density above first —'}</option>
@@ -5700,9 +5793,9 @@
             }).join('')}
           `
           : `
-            <option value="" ${!hasScore ? 'selected' : ''} disabled>— Choose how easy it is to walk —</option>
+            <option value="" ${(isSafetyParam ? safetyEyes === null : !hasScore) ? 'selected' : ''} disabled>${isSafetyParam ? '— Choose eyes on street —' : '— Choose how easy it is to walk —'}</option>
             ${levels.map(lvl => `
-              <option value="${lvl.score}" ${hasScore && Number(rawScore) === lvl.score ? 'selected' : ''}>
+              <option value="${lvl.score}" ${(isSafetyParam ? safetyEyes === lvl.score : (hasScore && Number(rawScore) === lvl.score)) ? 'selected' : ''}>
                 ${escapeHtml(lvl.title)}
               </option>
             `).join('')}
@@ -5717,9 +5810,21 @@
         // The selected option's explanation is shown once, under the dropdown (helper text / matrix box).
         const headerDesc = '';
 
-        const helperTextHtml = !isWidthParam && selectedLevelObj
-          ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj.criteria)}</p>`
-          : '';
+        let safetySummaryText = '';
+        if (isSafetyParam) {
+          const eyesLevel = levels.find(l => l.score === safetyEyes) || null;
+          const lightOpt = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting) || null;
+          if (safetyEyes === null && !lightOpt) safetySummaryText = 'Pick a lighting option and an eyes-on-street level. The score is the average of the two.';
+          else if (safetyEyes === null) safetySummaryText = 'Now choose an eyes-on-street level.';
+          else if (!lightOpt) safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Now choose a lighting option.`;
+          else if (lightOpt.id === 'na') safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Lighting not assessed, so the score is eyes on street alone (${safetyEyes}).`;
+          else safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Eyes on street ${safetyEyes} + lighting ${lightOpt.score} (${lightOpt.label}) → average ${Number(rawScore)}.`;
+        }
+        const helperTextHtml = isSafetyParam
+          ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(safetySummaryText)}</p>`
+          : (!isWidthParam && selectedLevelObj
+            ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj.criteria)}</p>`
+            : '');
 
         return `
           <article class="bg-white rounded-2xl border ${!hasScore && !readOnly ? 'border-rose-200' : 'border-audit-line'} shadow-xs overflow-hidden">
@@ -5745,12 +5850,13 @@
 
             <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div class="lg:col-span-5">
-                <label for="rubric-select-${paramDef.id}" class="${isWidthParam ? 'block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5' : 'sr-only'}">
-                  ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : 'Observable Rubric Level (0–100)'}
+                ${safetyLightingHtml}
+                <label for="rubric-select-${paramDef.id}" class="${isWidthParam || isSafetyParam ? 'block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5' : 'sr-only'}">
+                  ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : (isSafetyParam ? 'Eyes on street' : 'Observable Rubric Level (0–100)')}
                 </label>
-                ${paramDef.hint ? `<p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>` : ''}
+                ${paramDef.hint && !isSafetyParam ? `<p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>` : ''}
                 <select id="rubric-select-${paramDef.id}" ${readOnly || (isWidthParam && !hasDensityChoice) ? 'disabled' : 'required'}
-                  onchange="updateParameterScore('${paramDef.id}', this.value); renderParameterCards();"
+                  onchange="${isSafetyParam ? "updateSafetyDetail('eyes', this.value)" : `updateParameterScore('${paramDef.id}', this.value); renderParameterCards();`}"
                   class="w-full rounded-xl border ${!hasScore && !readOnly ? 'border-rose-300' : 'border-gray-300'} bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
                   ${levelOptionsHtml}
                 </select>
@@ -6396,8 +6502,14 @@
       }
     }
 
-    function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density') {
+    function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safetyDetail = null) {
       if (!hasRecordedScore(scoreVal)) return 'Unrecorded';
+      if (paramDef.id === 'personal_safety' && safetyDetail && safetyDetail.eyes !== null && safetyDetail.eyes !== undefined) {
+        const eyesLvl = paramDef.levels.find(l => Number(l.score) === Number(safetyDetail.eyes));
+        const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
+        const lightTxt = !light || light.id === 'na' ? 'not assessed' : `${light.label} (${light.score})`;
+        return `Eyes on street: ${eyesLvl ? eyesLvl.title : safetyDetail.eyes} | Lighting: ${lightTxt}`;
+      }
       if (paramDef.id === 'footpath') {
         const bandCode = inferWidthBandCodeFromScore(Number(scoreVal), density);
         const band = getWidthBandByCode(bandCode);
@@ -6427,7 +6539,7 @@
         const barColor = hasSc ? scoreToColorHex(numericScore) : '#94A3B8';
         const barWidth = hasSc ? Math.max(0, Math.min(100, numericScore)) : 0;
         const weightedPts = hasSc ? (numericScore * p.weight) / 100 : 0;
-        const levelLabel = getParamLevelLabel(p, rawScore, density);
+        const levelLabel = getParamLevelLabel(p, rawScore, density, sub.safetyDetail);
         const noteText = String(sub.notes?.[p.id] || '').trim();
         const weightTooltip = `Parameter weight: ${p.weight}%`;
 
