@@ -5733,9 +5733,8 @@
             </div>`
           : '';
 
-        const headerDesc = isWidthParam
-          ? (activeBandCode ? describeMatrixWidthScore(activeBandCode, activeDensity) : '')
-          : (selectedLevelObj ? selectedLevelObj.criteria : '');
+        // The selected option's explanation is shown once, under the dropdown (helper text / matrix box).
+        const headerDesc = '';
 
         const helperTextHtml = !isWidthParam && selectedLevelObj
           ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj.criteria)}</p>`
