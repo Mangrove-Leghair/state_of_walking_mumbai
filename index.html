@@ -1098,7 +1098,7 @@
             <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div class="text-xs sm:text-sm font-semibold text-audit-slate">
                 Road: <strong id="footer-road-label" class="text-audit-ink">this road</strong>
-                <span id="footer-form-helper" class="block sm:inline sm:ml-2 text-xs text-audit-muted">Scores for all 8 parameters marked with * are required; notes are optional.</span>
+                <span id="footer-form-helper" class="block sm:inline sm:ml-2 text-xs text-audit-muted">Scores for all 9 parameters marked with * are required; notes are optional.</span>
               </div>
               <div class="flex flex-wrap items-center gap-2.5">
                 <button id="submit-audit-btn" type="button" onclick="submitCurrentRoadAudit()"
@@ -1263,7 +1263,7 @@
             1. State of Walking Database &amp; Public Dashboard
           </div>
           <p class="text-xs sm:text-[13px] text-audit-slate">
-            Developed by the <strong>Walking Project</strong>, this tool scores street walkability across <strong>8 fixed parameters</strong> (totalling <strong>100%</strong>) and displays median road scores across the Mumbai Metropolitan Region (MMR).
+            Developed by the <strong>Walking Project</strong>, this tool scores street walkability across <strong>9 fixed parameters</strong> (totalling <strong>100%</strong>) and displays median road scores across the Mumbai Metropolitan Region (MMR).
           </p>
         </div>
 
@@ -1273,7 +1273,7 @@
             2. Footpath Width Scoring Matrix (Width Band × Density Level)
           </div>
           <p class="text-xs sm:text-[13px] text-audit-slate">
-            <strong>Footpath width (21% weight)</strong> is scored directly from a lookup matrix comparing the <strong>total footpath width</strong> against the street&apos;s <strong>Density Level</strong> (<strong>Low Density</strong>, <strong>Medium Density</strong>, or <strong>High Density</strong>). Higher pedestrian density requires wider clear space to earn top marks.
+            <strong>Footpath width (17% weight)</strong> is scored directly from a lookup matrix comparing the <strong>total footpath width</strong> against the street&apos;s <strong>Density Level</strong> (<strong>Low Density</strong>, <strong>Medium Density</strong>, or <strong>High Density</strong>). Higher pedestrian density requires wider clear space to earn top marks.
           </p>
 
           <div class="rounded-xl bg-audit-accentSoft/45 border border-audit-accent/80 p-3 text-xs text-audit-ink">
@@ -1298,10 +1298,10 @@
         <!-- 8 Parameters -->
         <div class="rounded-xl bg-audit-accentSoft/70 border border-audit-accent p-3.5 space-y-2">
           <div class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">
-            3. The 8 Audit Parameters &amp; Weights (Total = 100%)
+            3. The 9 Audit Parameters &amp; Weights (Total = 100%)
           </div>
           <p class="text-xs text-audit-slate">
-            All 8 parameters are scored from <strong>0 to 100</strong> and weighted as follows:
+            All 9 parameters are scored from <strong>0 to 100</strong> and weighted as follows:
           </p>
           <div id="weights-modal-breakdown" class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs text-audit-ink tabular-nums bg-white/85 rounded-lg p-3 border border-audit-accent/60"></div>
           <div class="text-xs bg-audit-ink text-audit-accent rounded-lg px-3 py-2 font-semibold">
@@ -2045,7 +2045,7 @@
       {
         id: 'footpath',
         name: 'Footpath width',
-        weight: 21,
+        weight: 17,
         textFieldLabel: 'Footpath width Notes',
         textFieldPlaceholder: 'Describe total footpath width or any obstacles on the edge...',
         levels: getWidthLevelsForDensity('Medium Density')
@@ -2053,7 +2053,7 @@
       {
         id: 'continuity',
         name: 'Continuity & Kerb Ramps',
-        weight: 17,
+        weight: 13,
         textFieldLabel: 'Continuity & Kerb Ramps Notes',
         textFieldPlaceholder: 'Note footpath continuity, kerb ramps, missing links, or abrupt level changes...',
         levels: [
@@ -2068,7 +2068,7 @@
       {
         id: 'surface',
         name: 'Surface & Obstacles',
-        weight: 10,
+        weight: 8,
         textFieldLabel: 'Surface & Obstacles Notes',
         textFieldPlaceholder: 'Describe paving condition, potholes/cracks, parked vehicles, poles, or obstacles...',
         levels: [
@@ -2178,6 +2178,21 @@
             title: '0 · Completely Isolated & Unmonitored',
             criteria: 'Empty, cut-off, or blind-edged corridor with no eyes on the street and high feeling of isolation.'
           }
+        ]
+      },
+      {
+        id: 'accessibility',
+        name: 'Accessibility',
+        weight: 10,
+        textFieldLabel: 'Accessibility Notes',
+        textFieldPlaceholder: 'Note ramps, steps, gradients, tactile paving, audible signals, signage, and barriers for wheelchairs, prams or low-vision walkers...',
+        levels: [
+          { score: 100, title: '100 · Fully Accessible for All', criteria: 'Step-free route with gentle ramps, wheelchair-width clear path, tactile paving, audible/accessible crossing signals and clear, legible signage.' },
+          { score: 80, title: '80 · Largely Accessible', criteria: 'Step-free and wheelchair-passable, with only minor gaps such as missing tactile paving, a worn ramp or limited signage.' },
+          { score: 60, title: '60 · Partly Accessible', criteria: 'Passable with care: a few steps, steep ramps or narrow points, and little or no tactile guidance or audible signals.' },
+          { score: 40, title: '40 · Difficult to Access', criteria: 'Repeated steps, steep gradients or obstructions; wheelchair or pram users must detour, and there is no guidance for low-vision walkers.' },
+          { score: 20, title: '20 · Mostly Inaccessible', criteria: 'Long stretches that wheelchairs, prams or walking aids cannot use; barriers or missing ramps at most crossings.' },
+          { score: 0, title: '0 · Not Accessible', criteria: 'No usable step-free path; route is blocked or unsafe for wheelchair, pram or low-vision users.' }
         ]
       }
     ];
@@ -2658,6 +2673,9 @@
         }
       });
       if (recordedWeight === 0) return null;
+      // Audits made before Accessibility existed have no score for it: count it as 0.
+      const accessibilityParam = PARAMETERS.find(p => p.id === 'accessibility');
+      if (accessibilityParam && !hasRecordedScore(s.scores?.accessibility)) recordedWeight += accessibilityParam.weight;
       const normalized = recordedWeight === TOTAL_WEIGHT ? weightedSum : (weightedSum * TOTAL_WEIGHT) / recordedWeight;
       return Math.round(normalized * 10) / 10;
     }
@@ -2789,6 +2807,7 @@
           zoning: sub.zoning,
           density: sub.density,
           personal_safety: hasRecordedScore(sub.scores?.personal_safety) ? Number(sub.scores.personal_safety) : null,
+          accessibility: hasRecordedScore(sub.scores?.accessibility) ? Number(sub.scores.accessibility) : null,
           audit_date: sub.auditDate || null,
           timing_slot: sub.timingSlot,
           overall_median: medianRating,
@@ -2867,9 +2886,9 @@
       try {
         let { data, error } = await supabaseClient
           .from('road_audits')
-          .select('id, road_id, road_name, locality, zoning, density, personal_safety, audit_date, timing_slot, audit_json, updated_at')
+          .select('id, road_id, road_name, locality, zoning, density, personal_safety, accessibility, audit_date, timing_slot, audit_json, updated_at')
           .order('updated_at', { ascending: false });
-        if (error && /column|schema cache|updated_at|zoning|density|personal_safety/i.test(String(error.message || ''))) {
+        if (error && /column|schema cache|updated_at|zoning|density|personal_safety|accessibility/i.test(String(error.message || ''))) {
           const fallbackQuery = await supabaseClient
             .from('road_audits')
             .select('*');
@@ -2887,6 +2906,9 @@
           const mergedScores = { ...(rawJson.scores || {}) };
           if (hasRecordedScore(row.personal_safety) && !hasRecordedScore(mergedScores.personal_safety)) {
             mergedScores.personal_safety = Number(row.personal_safety);
+          }
+          if (hasRecordedScore(row.accessibility) && !hasRecordedScore(mergedScores.accessibility)) {
+            mergedScores.accessibility = Number(row.accessibility);
           }
           const sub = normalizeSubmission({
             ...rawJson,
@@ -4576,7 +4598,7 @@
           cur += levelLines.length * lh(9.5);
           if (critLines.length) T(critLines, textX, cur + bl(9), 9, 'normal', C.muted);
           T(has ? `+${((Number(val) * p.weight) / 100).toFixed(1)} pts` : 'not recorded', M + CW - PAD, top + bl(11.5), 11.5, 'bold', C.ink, { align: 'right' });
-          T(`${p.weight}% weight`, M + CW - PAD, top + bl(11.5) + 4.8, 8.5, 'normal', C.muted, { align: 'right' });
+          T(!has && p.id === 'accessibility' ? 'counted as 0' : `${p.weight}% weight`, M + CW - PAD, top + bl(11.5) + 4.8, 8.5, 'normal', C.muted, { align: 'right' });
           const py = top + upperH + 3.2;
           progress(textX, py, M + CW - PAD - textX, has ? Number(val) : 0, rgb);
           if (noteBoxH) {
@@ -5964,7 +5986,7 @@
               <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-1">
                 ${totalSubmissions}
               </div>
-              <div class="text-[11px] text-audit-muted mt-1 tabular-nums">8 weighted parameters (100%)</div>
+              <div class="text-[11px] text-audit-muted mt-1 tabular-nums">${PARAMETERS.length} weighted parameters (100%)</div>
             </div>
           </div>
         `;
@@ -6524,7 +6546,7 @@
           <div class="rounded-2xl border border-audit-line bg-white p-4 space-y-3">
             <div class="flex items-center justify-between gap-2 pb-2 border-b border-audit-line">
               <div>
-                <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">All 8 Weighted Parameters</span>
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">All ${PARAMETERS.length} Weighted Parameters</span>
                 <h4 class="text-xs sm:text-sm font-extrabold text-audit-ink">Submitted Parameter Scores, Rubric Labels &amp; Notes</h4>
               </div>
               <span class="text-[11px] font-bold text-audit-muted tabular-nums">8 / 8 Parameters</span>
