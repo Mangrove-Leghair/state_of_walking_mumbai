@@ -2051,14 +2051,15 @@
         id: 'continuity',
         name: 'Continuity, Kerbs & Obstacles',
         weight: 13,
+        hint: 'Common obstacles: vendors, parking, bus stops, poles. Count them only if they get in the way of walking.',
         textFieldLabel: 'Continuity, Kerbs & Obstacles Notes',
-        textFieldPlaceholder: 'Note gaps in the footpath, missing kerb ramps (where the kerb meets the road), vendors, parked vehicles, poles or other obstacles...',
+        textFieldPlaceholder: 'Note gaps in the footpath, missing kerb ramps, or what is in the way...',
         levels: [
-          { score: 100, title: '100 · Clear path, ramps at every kerb', criteria: 'Unbroken footpath with a ramp at every kerb, and no vendors, parked vehicles or poles in the way.' },
-          { score: 75, title: '75 · Mostly clear, a ramp missing', criteria: 'Continuous along most of the stretch; one kerb without a ramp, or a vendor or parked vehicle that is easy to pass.' },
-          { score: 50, title: '50 · Some gaps, missing ramps, vendors or parking', criteria: 'Occasional gaps, several kerbs without ramps, or vendors, parked vehicles and poles to step around.' },
-          { score: 25, title: '25 · Frequent breaks, few ramps, blockages', criteria: 'Few or no kerb ramps, or regular vendors and parked vehicles, push walkers onto the road.' },
-          { score: 0, title: '0 · No path, or blocked by vendors or parking', criteria: 'No continuous path, or vendors, parking or other blockages close the footpath.' }
+          { score: 100, title: '100 · Clear path, ramps at every kerb', criteria: 'Unbroken footpath with a ramp at every kerb and nothing in the way.' },
+          { score: 75, title: '75 · One easy obstacle, most kerbs ramped', criteria: 'One easy-to-pass obstacle (a vendor, parked vehicle or pole), and ramps at most kerbs.' },
+          { score: 50, title: '50 · Frequent obstacles, some ramps', criteria: 'Vendors, parked vehicles or poles appear often but can be stepped around, and only some kerbs have ramps.' },
+          { score: 25, title: '25 · Must step off, few or no ramps', criteria: 'Regular obstacles force walkers to step off the footpath, with few or no kerb ramps.' },
+          { score: 0, title: '0 · Footpath unusably blocked', criteria: 'The footpath is blocked and cannot be used.' }
         ]
       },
       {
