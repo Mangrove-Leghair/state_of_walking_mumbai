@@ -2056,13 +2056,14 @@
         weight: 13,
         textFieldLabel: 'Continuity & Kerb Ramps Notes',
         textFieldPlaceholder: 'Note footpath continuity, kerb ramps, missing links, or abrupt level changes...',
+        // Scores from the earlier 6-level scale stay valid on saved audits.
+        legacyScores: [80, 60, 40, 20],
         levels: [
-          { score: 100, title: '100 · Continuous Path & Smooth Ramps', criteria: 'Unbroken footpath with flush/gentle kerb ramps at crossings and zero abrupt drop-offs.' },
-          { score: 80, title: '80 · Mostly Continuous / Minor Ramp Wear', criteria: 'Continuous path along most of the stretch with minor ramp lip or gentle step.' },
-          { score: 60, title: '60 · Occasional Gaps or Steep Kerbs', criteria: 'Periodic kerb height changes or short breaks requiring careful stepping.' },
-          { score: 40, title: '40 · Frequent Breaks / Missing Ramps', criteria: 'Repeated gaps or high un-ramped kerbs forcing walkers onto the carriageway.' },
-          { score: 20, title: '20 · Mostly Discontinuous', criteria: 'Long missing footpath segments or severe barriers breaking pedestrian flow.' },
-          { score: 0, title: '0 · No Continuous Path', criteria: 'Footpath missing or impassable along the audited corridor.' }
+          { score: 100, title: '100 · Continuous, smooth ramps', criteria: 'Unbroken footpath with flush or gentle kerb ramps at crossings.' },
+          { score: 75, title: '75 · Mostly continuous', criteria: 'Continuous along most of the stretch; minor ramp lip or small step.' },
+          { score: 50, title: '50 · Some gaps or steep kerbs', criteria: 'Periodic breaks or kerb height changes that need careful stepping.' },
+          { score: 25, title: '25 · Frequent breaks, missing ramps', criteria: 'Repeated gaps or high kerbs push walkers onto the road.' },
+          { score: 0, title: '0 · No continuous path', criteria: 'Footpath missing or impassable along the corridor.' }
         ]
       },
       {
@@ -2145,16 +2146,16 @@
         id: 'personal_safety',
         name: 'Personal Safety, Eyes on Street & Lighting',
         weight: 12,
-        hint: 'By day, judge from visible poles; pick "Can\'t tell" if unsure.',
+        hint: 'During daylight, check if lights are present and intact, or pick "Can\'t tell".',
         textFieldLabel: 'Personal Safety & Lighting Notes',
         textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
         levels: [
-          { score: 100, title: '100 · Busy, lively frontages', criteria: 'Active shops, windows and steady foot traffic.' },
-          { score: 80, title: '80 · Good eyes on street', criteria: 'Clear sightlines; windows or shops overlook the street.' },
-          { score: 60, title: '60 · Some quiet stretches', criteria: 'Fewer eyes on the street in places.' },
-          { score: 40, title: '40 · Few eyes on street', criteria: 'Blank walls, closed shutters or few people.' },
-          { score: 20, title: '20 · Mostly deserted', criteria: 'Largely deserted with no one watching.' },
-          { score: 0, title: '0 · Isolated', criteria: 'Empty, cut-off corridor with no eyes on the street.' }
+          { score: 100, title: '100 · Shops, windows & people all along', criteria: 'Open shops, vendors, people at windows and balconies; someone is always in view.' },
+          { score: 80, title: '80 · Many windows, steady passers-by', criteria: 'Windows or shops face most of the street; people walk past regularly.' },
+          { score: 60, title: '60 · Some blank walls, quiet patches', criteria: 'A mix: shopfronts and windows in places, then blank walls or a quiet stretch.' },
+          { score: 40, title: '40 · Mostly blank walls or shutters', criteria: 'Mainly compound walls or shuttered shops; few people about.' },
+          { score: 20, title: '20 · Almost no one, no windows on street', criteria: 'Hardly anyone around, and no windows or doors face the street.' },
+          { score: 0, title: '0 · Empty, walled-off stretch', criteria: 'Cut-off corridor: high walls, no doors or windows, no one in sight.' }
         ]
       },
       {
@@ -2181,12 +2182,22 @@
 
     const TOTAL_WEIGHT = PARAMETERS.reduce((sum, p) => sum + p.weight, 0);
 
+    // Colour cue for dropdown options (native <option> can't be styled, so use coloured squares).
+    function scoreEmoji(score) {
+      const n = Number(score);
+      if (!Number.isFinite(n)) return '';
+      if (n >= 80) return '\u{1F7E9} ';
+      if (n >= 60) return '\u{1F7E8} ';
+      if (n >= 40) return '\u{1F7E7} ';
+      return '\u{1F7E5} ';
+    }
+
     // Personal Safety = average of "eyes on street" (dropdown) and "lighting" (options above it).
     const SAFETY_LIGHTING_OPTIONS = [
       { id: 'well', label: 'Well lit', score: 100 },
       { id: 'mostly', label: 'Mostly lit', score: 70 },
       { id: 'patchy', label: 'Patchy', score: 40 },
-      { id: 'unlit', label: 'Unlit / broken', score: 0 },
+      { id: 'unlit', label: 'Unlit/broken', score: 0 },
       { id: 'na', label: "Can't tell", score: null }
     ];
 
@@ -2592,7 +2603,7 @@
             : normalizeSafetyDetail(null, legacyRaw);
           scores.personal_safety = computeSafetyScore(safetyDetail);
         } else {
-          const validScores = getParameterLevels(p, density).map(l => l.score);
+          const validScores = getParameterLevels(p, density).map(l => l.score).concat(Array.isArray(p.legacyScores) ? p.legacyScores : []);
           const rawScore = raw.scores?.[p.id] ?? raw.params?.[p.id]?.score;
           const hasSc = rawScore !== null && rawScore !== undefined && rawScore !== '';
           const parsed = hasSc ? Number(rawScore) : null;
@@ -5770,12 +5781,12 @@
         const safetyLightingHtml = isSafetyParam ? `
           <div class="text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Lighting</div>
           <p class="text-[11px] text-audit-muted mb-2.5">${escapeHtml(paramDef.hint)}</p>
-          <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-2 mb-5">
+          <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-1.5 mb-5">
             ${SAFETY_LIGHTING_OPTIONS.map(o => {
               const on = safetyDetail.lighting === o.id;
               return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${readOnly ? 'disabled' : ''}
                 onclick="updateSafetyDetail('lighting', '${o.id}')"
-                class="rounded-full border px-3.5 py-2 text-xs font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}">${escapeHtml(o.label)}</button>`;
+                class="inline-flex items-center gap-1 rounded-full border px-3 py-2 text-xs font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}"><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${o.score === null ? '#9CA3AF' : scoreToColorHex(o.score)};border:1px solid rgba(20,24,31,.25)"></span>${escapeHtml(o.label)}</button>`;
             }).join('')}
           </div>` : '';
 
@@ -5787,16 +5798,17 @@
               const isSel = activeBandCode === band.code;
               return `
                 <option value="${escapeAttr(band.code)}" ${isSel ? 'selected' : ''}>
-                  ${escapeHtml(band.fullLabel)}${hasDensityChoice ? ` → ${matScore} / 100` : ''}
+                  ${hasDensityChoice ? scoreEmoji(matScore) : ''}${escapeHtml(band.fullLabel)}${hasDensityChoice ? ` → ${matScore} / 100` : ''}
                 </option>
               `;
             }).join('')}
           `
           : `
-            <option value="" ${(isSafetyParam ? safetyEyes === null : !hasScore) ? 'selected' : ''} disabled>${isSafetyParam ? '— Choose eyes on street —' : '— Choose how easy it is to walk —'}</option>
+            <option value="" ${(isSafetyParam ? safetyEyes === null : (!hasScore)) ? 'selected' : ''} disabled>${isSafetyParam ? '— Choose eyes on street —' : '— Choose how easy it is to walk —'}</option>
+            ${(!isSafetyParam && hasScore && !levels.some(l => Number(l.score) === Number(rawScore))) ? `<option value="" selected disabled>Score ${Number(rawScore)} (earlier scale) — re-pick to update</option>` : ''}
             ${levels.map(lvl => `
               <option value="${lvl.score}" ${(isSafetyParam ? safetyEyes === lvl.score : (hasScore && Number(rawScore) === lvl.score)) ? 'selected' : ''}>
-                ${escapeHtml(lvl.title)}
+                ${scoreEmoji(lvl.score)}${escapeHtml(lvl.title)}
               </option>
             `).join('')}
           `;
