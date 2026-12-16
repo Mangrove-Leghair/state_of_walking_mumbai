@@ -251,7 +251,6 @@
         "Kasarvadavali",
         "Kausa",
         "Yeoor Hills",
-        "Palava",
         "Shilphata",
         "Kalyan Phata",
         "Nevali"
@@ -292,6 +291,13 @@
         "Gharapuri",
         "Alibaug",
         "Pen"
+      ],
+      "eastWest": []
+    },
+    {
+      "group": "Palava",
+      "names": [
+        "Palava"
       ],
       "eastWest": []
     }
