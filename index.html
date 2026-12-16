@@ -1023,7 +1023,7 @@
                 </div>
               </div>
 
-              <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 self-start">
+              <div id="audit-route-card" class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 self-start">
                 <!-- Audited Street Route -->
                 <div class="space-y-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1091,7 +1091,7 @@
                   </svg>
                   <span id="download-report-label">Download report card</span>
                 </button>
-                <button type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))"
+                <button id="view-on-map-btn" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))"
                   class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition shrink-0">
                   View on Map →
                 </button>
@@ -4894,6 +4894,8 @@
         reportBtn.dataset.submissionId = reportId;
         reportBtn.classList.toggle('hidden', !reportId);
       }
+      const mapBtn = byId('view-on-map-btn');
+      if (mapBtn) mapBtn.classList.toggle('hidden', tone !== 'success');
       card.className = 'rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 submit-flash ';
       if (tone === 'success') {
         card.className += 'bg-emerald-50 text-emerald-950 border-emerald-300';
@@ -4903,6 +4905,16 @@
         card.className += 'bg-audit-accentSoft text-audit-ink border-audit-accent';
       }
       card.classList.remove('hidden');
+    }
+
+    // Takes the reviewer back to the route map when the route is what is missing or invalid.
+    function focusRouteCard() {
+      const card = byId('audit-route-card');
+      if (!card) return;
+      try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) { /* older browsers */ }
+      card.style.transition = 'box-shadow 0.3s';
+      card.style.boxShadow = '0 0 0 3px #FDC700';
+      setTimeout(() => { card.style.boxShadow = ''; }, 2200);
     }
 
     function hideSubmitFeedbackCard() {
@@ -6626,6 +6638,7 @@
           showBanner(`Please click inside MMR to place at least 2 waypoints (Start and Stop) for "${trimmedName}".`, 'warn');
           showSubmitFeedbackCard(`Please place at least 2 waypoints inside MMR for "${trimmedName}".`, 'warn');
           switchView('audit');
+          focusRouteCard();
           return;
         }
 
@@ -6634,6 +6647,7 @@
           showBanner(mmrCheck.message, 'warn');
           showSubmitFeedbackCard(mmrCheck.message, 'warn');
           switchView('audit');
+          focusRouteCard();
           return;
         }
 
