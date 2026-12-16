@@ -2056,8 +2056,6 @@
         weight: 13,
         textFieldLabel: 'Continuity & Kerb Ramps Notes',
         textFieldPlaceholder: 'Note footpath continuity, kerb ramps, missing links, or abrupt level changes...',
-        // Scores from the earlier 6-level scale stay valid on saved audits.
-        legacyScores: [80, 60, 40, 20],
         levels: [
           { score: 100, title: '100 · Continuous, smooth ramps', criteria: 'Unbroken footpath with flush or gentle kerb ramps at crossings.' },
           { score: 75, title: '75 · Mostly continuous', criteria: 'Continuous along most of the stretch; minor ramp lip or small step.' },
@@ -2072,13 +2070,11 @@
         weight: 8,
         textFieldLabel: 'Surface & Obstacles Notes',
         textFieldPlaceholder: 'Describe paving condition, potholes/cracks, parked vehicles, poles, or obstacles...',
-        // Scores from the earlier, longer scale stay valid on saved audits.
-        legacyScores: [20],
         levels: [
           { score: 100, title: '100 · Smooth and clear', criteria: 'Level, clean walking surface with no cracks, puddles, parked vehicles or clutter.' },
-          { score: 80, title: '80 · Minor wear, one obstacle', criteria: 'Mostly smooth paving with only minor wear or a single easy-to-pass obstacle.' },
-          { score: 60, title: '60 · Some uneven spots or obstacles', criteria: 'Noticeable uneven tiles, small dips, or the occasional parked vehicle or pole.' },
-          { score: 40, title: '40 · Frequent hazards or obstacles', criteria: 'Multiple potholes or cracks, or regular obstacles that make walkers weave into traffic.' },
+          { score: 75, title: '75 · Minor wear, one obstacle', criteria: 'Mostly smooth paving with only minor wear or a single easy-to-pass obstacle.' },
+          { score: 50, title: '50 · Some uneven spots or obstacles', criteria: 'Noticeable uneven tiles, small dips, or the occasional parked vehicle or pole.' },
+          { score: 25, title: '25 · Frequent hazards or obstacles', criteria: 'Multiple potholes or cracks, or regular obstacles that make walkers weave into traffic.' },
           { score: 0, title: '0 · Broken or blocked', criteria: 'Widespread broken paving or a blocked walkway that forces walkers onto the road.' }
         ]
       },
@@ -2088,13 +2084,11 @@
         weight: 13,
         textFieldLabel: 'Crossing Safety Notes',
         textFieldPlaceholder: 'Describe zebra markings, signals, refuge islands, sightlines, and driver yielding...',
-        // Scores from the earlier, longer scale stay valid on saved audits.
-        legacyScores: [50, 20],
         levels: [
           { score: 100, title: '100 · Signalled, refuge island, drivers stop', criteria: 'Clear crossings with signals or traffic calming, a refuge island on wide roads, and drivers who stop for walkers.' },
-          { score: 80, title: '80 · Marked crossing, refuge, traffic slows', criteria: 'Visible crossings, with a refuge island where needed; vehicles generally slow down for walkers.' },
-          { score: 60, title: '60 · Un-enforced crossings', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded or there is no refuge island.' },
-          { score: 40, title: '40 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast turning traffic, or tight sightlines.' },
+          { score: 75, title: '75 · Marked crossing, refuge, traffic slows', criteria: 'Visible crossings, with a refuge island where needed; vehicles generally slow down for walkers.' },
+          { score: 50, title: '50 · Un-enforced crossings', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded or there is no refuge island.' },
+          { score: 25, title: '25 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast turning traffic, or tight sightlines.' },
           { score: 0, title: '0 · Unsafe crossings', criteria: 'High-risk junctions with no safe way to cross, no refuge, and heavy conflict with traffic.' }
         ]
       },
@@ -2119,13 +2113,11 @@
         weight: 12,
         textFieldLabel: 'Cleanliness Notes',
         textFieldPlaceholder: 'Note litter, bins, debris, stagnant water, or sanitation along the footpath & edge...',
-        // Scores from the earlier, longer scale stay valid on saved audits.
-        legacyScores: [20],
         levels: [
           { score: 100, title: '100 · Spotless', criteria: 'Clean walkway and street edge with no litter, dumping or stagnant water.' },
-          { score: 80, title: '80 · Mostly clean, minor litter', criteria: 'Generally tidy, with only isolated wrappers or leaves.' },
-          { score: 60, title: '60 · Some litter or debris', criteria: 'Noticeable litter, dust piles, or overflowing bins in spots.' },
-          { score: 40, title: '40 · Frequent trash or stagnant water', criteria: 'Piles of garbage, food waste, or damp patches along the walk.' },
+          { score: 75, title: '75 · Mostly clean, minor litter', criteria: 'Generally tidy, with only isolated wrappers or leaves.' },
+          { score: 50, title: '50 · Some litter or debris', criteria: 'Noticeable litter, dust piles, or overflowing bins in spots.' },
+          { score: 25, title: '25 · Frequent trash or stagnant water', criteria: 'Piles of garbage, food waste, or damp patches along the walk.' },
           { score: 0, title: '0 · Heavy dumping, unsanitary', criteria: 'Significant waste dumping or unsanitary conditions that make walking unpleasant.' }
         ]
       },
@@ -2135,13 +2127,11 @@
         weight: 5,
         textFieldLabel: 'Noise Levels Notes',
         textFieldPlaceholder: 'Describe traffic honking, engine roar, construction, or street acoustic comfort...',
-        // Scores from the earlier, longer scale stay valid on saved audits.
-        legacyScores: [20],
         levels: [
           { score: 100, title: '100 · Calm & conversational', criteria: 'Quiet or gentle street sound where normal conversation is effortless.' },
-          { score: 80, title: '80 · Mild street sound', criteria: 'Low-to-moderate traffic or neighbourhood sounds without harsh honking.' },
-          { score: 60, title: '60 · Moderate traffic noise', criteria: 'Steady road noise or occasional horns; conversation takes slight effort.' },
-          { score: 40, title: '40 · Loud / frequent honking', criteria: 'Heavy traffic noise, frequent horns, or nearby work that makes conversation difficult.' },
+          { score: 75, title: '75 · Mild street sound', criteria: 'Low-to-moderate traffic or neighbourhood sounds without harsh honking.' },
+          { score: 50, title: '50 · Moderate traffic noise', criteria: 'Steady road noise or occasional horns; conversation takes slight effort.' },
+          { score: 25, title: '25 · Loud / frequent honking', criteria: 'Heavy traffic noise, frequent horns, or nearby work that makes conversation difficult.' },
           { score: 0, title: '0 · Deafening', criteria: 'Overwhelming continuous noise that causes immediate discomfort.' }
         ]
       },
@@ -2152,13 +2142,11 @@
         hint: 'During daylight, check if lights are present and intact, or pick "Can\'t tell".',
         textFieldLabel: 'Personal Safety & Lighting Notes',
         textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
-        // Scores from the earlier, longer scale stay valid on saved audits.
-        legacyScores: [20],
         levels: [
           { score: 100, title: '100 · Shops, windows & people all along', criteria: 'Open shops, vendors, people at windows and balconies; someone is always in view.' },
-          { score: 80, title: '80 · Many windows, steady passers-by', criteria: 'Windows or shops face most of the street; people walk past regularly.' },
-          { score: 60, title: '60 · Some blank walls, quiet patches', criteria: 'A mix: shopfronts and windows in places, then blank walls or a quiet stretch.' },
-          { score: 40, title: '40 · Mostly blank walls or shutters', criteria: 'Mainly compound walls or shuttered shops; few people about.' },
+          { score: 75, title: '75 · Many windows, steady passers-by', criteria: 'Windows or shops face most of the street; people walk past regularly.' },
+          { score: 50, title: '50 · Some blank walls, quiet patches', criteria: 'A mix: shopfronts and windows in places, then blank walls or a quiet stretch.' },
+          { score: 25, title: '25 · Mostly blank walls or shutters', criteria: 'Mainly compound walls or shuttered shops; few people about.' },
           { score: 0, title: '0 · Almost no one, walled-off', criteria: 'Hardly anyone around and no windows or doors facing the street; an empty, cut-off corridor.' }
         ]
       },
@@ -2199,8 +2187,8 @@
     // Personal Safety = average of "eyes on street" (dropdown) and "lighting" (options above it).
     const SAFETY_LIGHTING_OPTIONS = [
       { id: 'well', label: 'Well lit', score: 100 },
-      { id: 'mostly', label: 'Mostly lit', score: 70 },
-      { id: 'patchy', label: 'Patchy', score: 40 },
+      { id: 'mostly', label: 'Mostly lit', score: 75 },
+      { id: 'patchy', label: 'Patchy', score: 50 },
       { id: 'unlit', label: 'Unlit/broken', score: 0 },
       { id: 'na', label: "Can't tell", score: null }
     ];
@@ -2209,7 +2197,8 @@
       const d = { eyes: null, lighting: null };
       if (raw && typeof raw === 'object') {
         const e = raw.eyes;
-        if (e !== null && e !== undefined && e !== '' && Number.isFinite(Number(e)) && Number(e) >= 0 && Number(e) <= 100) d.eyes = Number(e);
+        const eyesLevels = (PARAMETERS.find(p => p.id === 'personal_safety')?.levels || []).map(l => l.score);
+        if (e !== null && e !== undefined && e !== '' && eyesLevels.includes(Number(e))) d.eyes = Number(e);
         if (SAFETY_LIGHTING_OPTIONS.some(o => o.id === raw.lighting)) d.lighting = raw.lighting;
       } else if (legacyScore !== null && legacyScore !== undefined && legacyScore !== '' && Number.isFinite(Number(legacyScore))) {
         // Audits saved before lighting was added: the single score was eyes-on-street only.
@@ -2224,7 +2213,7 @@
       if (d.lighting === 'na') return Number(d.eyes);
       const opt = SAFETY_LIGHTING_OPTIONS.find(o => o.id === d.lighting);
       if (!opt || opt.score === null) return null;
-      return Math.round(((Number(d.eyes) + opt.score) / 2) * 10) / 10;
+      return Math.round((Number(d.eyes) + opt.score) / 2);
     }
     const STORAGE_SAVED_KEY = 'mumbai_road_audit_saved_v3';
     const STORAGE_SEGMENTS_KEY = 'mumbai_road_audit_dashboard_segments_v2';
@@ -2607,7 +2596,7 @@
             : normalizeSafetyDetail(null, legacyRaw);
           scores.personal_safety = computeSafetyScore(safetyDetail);
         } else {
-          const validScores = getParameterLevels(p, density).map(l => l.score).concat(Array.isArray(p.legacyScores) ? p.legacyScores : []);
+          const validScores = getParameterLevels(p, density).map(l => l.score);
           const rawScore = raw.scores?.[p.id] ?? raw.params?.[p.id]?.score;
           const hasSc = rawScore !== null && rawScore !== undefined && rawScore !== '';
           const parsed = hasSc ? Number(rawScore) : null;
@@ -2715,9 +2704,6 @@
         }
       });
       if (recordedWeight === 0) return null;
-      // Audits made before Accessibility existed have no score for it: count it as 0.
-      const accessibilityParam = PARAMETERS.find(p => p.id === 'accessibility');
-      if (accessibilityParam && !hasRecordedScore(s.scores?.accessibility)) recordedWeight += accessibilityParam.weight;
       const normalized = recordedWeight === TOTAL_WEIGHT ? weightedSum : (weightedSum * TOTAL_WEIGHT) / recordedWeight;
       return Math.round(normalized * 10) / 10;
     }
@@ -4649,7 +4635,7 @@
           cur += levelLines.length * lh(9.5);
           if (critLines.length) T(critLines, textX, cur + bl(9), 9, 'normal', C.muted);
           T(has ? `+${((Number(val) * p.weight) / 100).toFixed(1)} pts` : 'not recorded', M + CW - PAD, top + bl(11.5), 11.5, 'bold', C.ink, { align: 'right' });
-          T(!has && p.id === 'accessibility' ? 'counted as 0' : `${p.weight}% weight`, M + CW - PAD, top + bl(11.5) + 4.8, 8.5, 'normal', C.muted, { align: 'right' });
+          T(`${p.weight}% weight`, M + CW - PAD, top + bl(11.5) + 4.8, 8.5, 'normal', C.muted, { align: 'right' });
           const py = top + upperH + 3.2;
           progress(textX, py, M + CW - PAD - textX, has ? Number(val) : 0, rgb);
           if (noteBoxH) {
@@ -5809,11 +5795,6 @@
           `
           : `
             <option value="" ${(isSafetyParam ? safetyEyes === null : (!hasScore)) ? 'selected' : ''} disabled>${isSafetyParam ? '— Choose eyes on street —' : '— Choose how easy it is to walk —'}</option>
-            ${(() => {
-              const shown = isSafetyParam ? safetyEyes : (hasScore ? Number(rawScore) : null);
-              return (shown !== null && shown !== undefined && !levels.some(l => Number(l.score) === Number(shown)))
-                ? `<option value="" selected disabled>Score ${Number(shown)} (earlier scale) — re-pick to update</option>` : '';
-            })()}
             ${levels.map(lvl => `
               <option value="${lvl.score}" ${(isSafetyParam ? safetyEyes === lvl.score : (hasScore && Number(rawScore) === lvl.score)) ? 'selected' : ''}>
                 ${scoreEmoji(lvl.score)}${escapeHtml(lvl.title)}
