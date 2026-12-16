@@ -1,0 +1,291 @@
+{
+  "_help": "Add a name to 'names', or to 'eastWest' to get both '(East)' and '(West)' versions. Reload the site to see changes.",
+  "groups": [
+    {
+      "group": "South Mumbai",
+      "names": [
+        "Colaba",
+        "Cuffe Parade",
+        "Nariman Point",
+        "Fort",
+        "CSMT",
+        "Churchgate",
+        "Marine Lines",
+        "Charni Road",
+        "Girgaon",
+        "Malabar Hill",
+        "Kemps Corner",
+        "Breach Candy",
+        "Tardeo",
+        "Mahalaxmi",
+        "Worli",
+        "Lower Parel",
+        "Prabhadevi",
+        "Elphinstone Road",
+        "Mahim",
+        "Dharavi",
+        "Mazgaon",
+        "Masjid",
+        "Sandhurst Road",
+        "Dockyard Road",
+        "Reay Road",
+        "Cotton Green",
+        "Sewri",
+        "Chinchpokli",
+        "Currey Road",
+        "King's Circle",
+        "GTB Nagar",
+        "Antop Hill"
+      ],
+      "eastWest": [
+        "Grant Road",
+        "Mumbai Central",
+        "Parel",
+        "Dadar",
+        "Matunga",
+        "Sion",
+        "Wadala",
+        "Byculla"
+      ]
+    },
+    {
+      "group": "Western Suburbs",
+      "names": [
+        "Lokhandwala Complex, Andheri West",
+        "Lokhandwala Township, Kandivali",
+        "Versova",
+        "Juhu",
+        "Ram Mandir",
+        "Oshiwara",
+        "Powai",
+        "Vakola",
+        "SEEPZ",
+        "Royal Palms",
+        "Sanjay Gandhi National Park",
+        "Hiranandani Gardens, Powai",
+        "Madh",
+        "Marve",
+        "Gorai",
+        "Thakur Village",
+        "Charkop",
+        "Malvani"
+      ],
+      "eastWest": [
+        "Bandra",
+        "Khar",
+        "Santacruz",
+        "Vile Parle",
+        "Andheri",
+        "Jogeshwari",
+        "Goregaon",
+        "Malad",
+        "Kandivali",
+        "Borivali",
+        "Dahisar"
+      ]
+    },
+    {
+      "group": "Metro Line 1",
+      "names": [
+        "D.N. Nagar",
+        "Azad Nagar",
+        "Western Express Highway",
+        "Chakala (J.B. Nagar)",
+        "Airport Road",
+        "Marol Naka",
+        "Saki Naka",
+        "Asalpha",
+        "Jagruti Nagar"
+      ],
+      "eastWest": []
+    },
+    {
+      "group": "Central Line Suburbs",
+      "names": [],
+      "eastWest": [
+        "Kurla",
+        "Vidyavihar",
+        "Ghatkopar",
+        "Vikhroli",
+        "Kanjurmarg",
+        "Bhandup",
+        "Nahur",
+        "Mulund"
+      ]
+    },
+    {
+      "group": "Harbour Line Suburbs",
+      "names": [
+        "Tilak Nagar",
+        "Chembur",
+        "Chunabhatti",
+        "Mahul",
+        "Anushakti Nagar"
+      ],
+      "eastWest": [
+        "Govandi",
+        "Mankhurd"
+      ]
+    },
+    {
+      "group": "Navi Mumbai",
+      "names": [
+        "Vashi",
+        "Sanpada",
+        "Juinagar",
+        "Nerul",
+        "Seawoods-Darave",
+        "CBD Belapur",
+        "Kharghar",
+        "Mansarovar",
+        "Khandeshwar",
+        "Turbhe",
+        "Rabale",
+        "Airoli",
+        "Ghansoli",
+        "Kopar Khairane",
+        "Old Panvel",
+        "New Panvel",
+        "Taloja"
+      ],
+      "eastWest": []
+    },
+    {
+      "group": "Uran Line",
+      "names": [
+        "Sagar Sangam",
+        "Targhar",
+        "Bamandongri",
+        "Kharkopar",
+        "Gavan",
+        "Ranjanpada",
+        "Nhava Sheva",
+        "Dronagiri",
+        "Uran City"
+      ],
+      "eastWest": []
+    },
+    {
+      "group": "Thane to Kalyan",
+      "names": [
+        "Kalwa",
+        "Mumbra",
+        "Kopar"
+      ],
+      "eastWest": [
+        "Thane",
+        "Diva",
+        "Dombivli",
+        "Thakurli",
+        "Kalyan"
+      ]
+    },
+    {
+      "group": "Kalyan to Vasind",
+      "names": [
+        "Shahad",
+        "Ambivli",
+        "Titwala",
+        "Khadavli",
+        "Vasind"
+      ],
+      "eastWest": []
+    },
+    {
+      "group": "Kalyan to Khopoli",
+      "names": [
+        "Vithalwadi",
+        "Ulhasnagar",
+        "Vangani",
+        "Shelu",
+        "Neral",
+        "Bhivpuri Road",
+        "Karjat",
+        "Palasdhari",
+        "Kelavli",
+        "Dolavli",
+        "Lowjee",
+        "Khopoli"
+      ],
+      "eastWest": [
+        "Ambernath",
+        "Badlapur"
+      ]
+    },
+    {
+      "group": "Mira Road to Virar",
+      "names": [],
+      "eastWest": [
+        "Mira Road",
+        "Bhayandar",
+        "Naigaon",
+        "Vasai Road",
+        "Nalasopara",
+        "Virar"
+      ]
+    },
+    {
+      "group": "Virar to Boisar",
+      "names": [
+        "Vaitarna",
+        "Saphale",
+        "Kelve Road",
+        "Palghar",
+        "Umroli",
+        "Vajreshwari"
+      ],
+      "eastWest": [
+        "Boisar"
+      ]
+    },
+    {
+      "group": "New Thane",
+      "names": [
+        "Hiranandani Estate, Thane",
+        "Brahmand",
+        "Owale",
+        "Kasarvadavali",
+        "Kausa",
+        "Yeoor Hills",
+        "Palava"
+      ],
+      "eastWest": []
+    },
+    {
+      "group": "Greater Bhiwandi",
+      "names": [
+        "Bhiwandi",
+        "Nizampur",
+        "Kalher",
+        "Aamne",
+        "Vadape",
+        "Shahpur",
+        "Vada"
+      ],
+      "eastWest": []
+    },
+    {
+      "group": "Vasai-Virar and Mira side",
+      "names": [
+        "Kaman",
+        "Waliv",
+        "Uttan"
+      ],
+      "eastWest": []
+    },
+    {
+      "group": "Raigad",
+      "names": [
+        "Adai",
+        "Koproli",
+        "Nere",
+        "Old Mumbai-Pune Highway",
+        "Jawaharlal Nehru Port (JNPT)",
+        "Gharapuri",
+        "Alibaug",
+        "Pen"
+      ],
+      "eastWest": []
+    }
+  ]
+}
