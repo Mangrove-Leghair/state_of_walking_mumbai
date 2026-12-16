@@ -2143,41 +2143,18 @@
       },
       {
         id: 'personal_safety',
-        name: 'Personal Safety & Eyes on Street',
+        name: 'Personal Safety, Eyes on Street & Lighting',
         weight: 12,
-        textFieldLabel: 'Personal Safety & Eyes on Street Notes',
-        textFieldPlaceholder: 'Note isolation, deserted stretches, active shops/windows/balconies, and other pedestrians...',
+        hint: 'Include street lighting. By day, judge from visible poles: missing or damaged lights count against it.',
+        textFieldLabel: 'Personal Safety & Lighting Notes',
+        textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
         levels: [
-          {
-            score: 100,
-            title: '100 · Active Eyes on Street & Welcoming Presence',
-            criteria: 'Lively ground-floor windows/shops, residential balconies/balconies-in-view, and steady pedestrian presence—zero isolated or deserted feel.'
-          },
-          {
-            score: 80,
-            title: '80 · Good Natural Surveillance & Low Isolation',
-            criteria: 'Clear sightlines, active building frontages or windows overlooking the street, and regular passersby with minimal isolation.'
-          },
-          {
-            score: 60,
-            title: '60 · Mixed Visibility / Occasional Quiet Stretch',
-            criteria: 'Moderate eyes on the street from nearby windows or shops, with a few quieter pockets where fewer people pass.'
-          },
-          {
-            score: 40,
-            title: '40 · Noticeable Isolation / Few Eyes on Street',
-            criteria: 'Longer quiet stretches with blank walls, closed shutters, or sparse eyes on the street that feel somewhat isolated.'
-          },
-          {
-            score: 20,
-            title: '20 · Mostly Isolated / Deserted Feel',
-            criteria: 'Largely deserted or blind-walled stretches with very few eyes on the street and an uneasy isolated atmosphere.'
-          },
-          {
-            score: 0,
-            title: '0 · Completely Isolated & Unmonitored',
-            criteria: 'Empty, cut-off, or blind-edged corridor with no eyes on the street and high feeling of isolation.'
-          }
+          { score: 100, title: '100 · Active street, well lit', criteria: 'Active shops, windows and foot traffic (eyes on the street); even working lights.' },
+          { score: 80, title: '80 · Good eyes on street, mostly lit', criteria: 'Clear sightlines, windows or shops overlooking the street; lighting mostly even.' },
+          { score: 60, title: '60 · Some quiet or dim stretches', criteria: 'Fewer eyes on the street in places; some quiet or dim spots.' },
+          { score: 40, title: '40 · Few eyes on street, poorly lit', criteria: 'Blank walls, closed shutters or few people; poor or broken lighting.' },
+          { score: 20, title: '20 · Mostly deserted, dark patches', criteria: 'Largely deserted with no one watching; most lights missing or broken.' },
+          { score: 0, title: '0 · Isolated and unlit', criteria: 'Empty, cut-off corridor with no eyes on the street and no lighting.' }
         ]
       },
       {
@@ -2197,6 +2174,10 @@
         ]
       }
     ];
+
+    // Display order of the parameters on the form, report and breakdowns.
+    const PARAMETER_DISPLAY_ORDER = ['footpath', 'continuity', 'surface', 'intersection', 'accessibility', 'shade', 'personal_safety', 'cleanliness', 'noise'];
+    PARAMETERS.sort((a, b) => PARAMETER_DISPLAY_ORDER.indexOf(a.id) - PARAMETER_DISPLAY_ORDER.indexOf(b.id));
 
     const TOTAL_WEIGHT = PARAMETERS.reduce((sum, p) => sum + p.weight, 0);
     const STORAGE_SAVED_KEY = 'mumbai_road_audit_saved_v3';
