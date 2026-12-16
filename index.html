@@ -2049,30 +2049,30 @@
       },
       {
         id: 'continuity',
-        name: 'Continuity & Kerb Ramps',
+        name: 'Continuity, Kerbs & Obstacles',
         weight: 13,
-        textFieldLabel: 'Continuity & Kerb Ramps Notes',
-        textFieldPlaceholder: 'Note footpath continuity, kerb ramps, missing links, or abrupt level changes...',
+        textFieldLabel: 'Continuity, Kerbs & Obstacles Notes',
+        textFieldPlaceholder: 'Note gaps in the footpath, missing kerb ramps (where the kerb meets the road), vendors, parked vehicles, poles or other obstacles...',
         levels: [
-          { score: 100, title: '100 · Continuous, smooth ramps', criteria: 'Unbroken footpath with flush or gentle kerb ramps at crossings.' },
-          { score: 75, title: '75 · Mostly continuous', criteria: 'Continuous along most of the stretch; minor ramp lip or small step.' },
-          { score: 50, title: '50 · Some gaps or steep kerbs', criteria: 'Periodic breaks or kerb height changes that need careful stepping.' },
-          { score: 25, title: '25 · Frequent breaks, missing ramps', criteria: 'Repeated gaps or high kerbs push walkers onto the road.' },
-          { score: 0, title: '0 · No continuous path', criteria: 'Footpath missing or impassable along the corridor.' }
+          { score: 100, title: '100 · Clear path, ramps at every kerb', criteria: 'Unbroken footpath with a ramp at every kerb, and no vendors, parked vehicles or poles in the way.' },
+          { score: 75, title: '75 · Mostly clear, a ramp missing', criteria: 'Continuous along most of the stretch; one kerb without a ramp, or a vendor or parked vehicle that is easy to pass.' },
+          { score: 50, title: '50 · Some gaps, missing ramps, vendors or parking', criteria: 'Occasional gaps, several kerbs without ramps, or vendors, parked vehicles and poles to step around.' },
+          { score: 25, title: '25 · Frequent breaks, few ramps, blockages', criteria: 'Few or no kerb ramps, or regular vendors and parked vehicles, push walkers onto the road.' },
+          { score: 0, title: '0 · No path, or blocked by vendors or parking', criteria: 'No continuous path, or vendors, parking or other blockages close the footpath.' }
         ]
       },
       {
         id: 'surface',
-        name: 'Surface & Obstacles',
+        name: 'Surface Quality',
         weight: 8,
-        textFieldLabel: 'Surface & Obstacles Notes',
-        textFieldPlaceholder: 'Describe paving condition, potholes/cracks, parked vehicles, poles, or obstacles...',
+        textFieldLabel: 'Surface Quality Notes',
+        textFieldPlaceholder: 'Describe paving condition, cracks, potholes, uneven tiles or puddles...',
         levels: [
-          { score: 100, title: '100 · Smooth and clear', criteria: 'Level, clean walking surface with no cracks, puddles, parked vehicles or clutter.' },
-          { score: 75, title: '75 · Minor wear, one obstacle', criteria: 'Mostly smooth paving with only minor wear or a single easy-to-pass obstacle.' },
-          { score: 50, title: '50 · Some uneven spots or obstacles', criteria: 'Noticeable uneven tiles, small dips, or the occasional parked vehicle or pole.' },
-          { score: 25, title: '25 · Frequent hazards or obstacles', criteria: 'Multiple potholes or cracks, or regular obstacles that make walkers weave into traffic.' },
-          { score: 0, title: '0 · Broken or blocked', criteria: 'Widespread broken paving or a blocked walkway that forces walkers onto the road.' }
+          { score: 100, title: '100 · Smooth and level', criteria: 'Even paving with no cracks, potholes or puddles.' },
+          { score: 75, title: '75 · Minor wear', criteria: 'Mostly smooth, with a few small cracks or worn patches.' },
+          { score: 50, title: '50 · Some uneven spots', criteria: 'Noticeable uneven tiles, small dips or puddles.' },
+          { score: 25, title: '25 · Many cracks or potholes', criteria: 'Broken paving in many places; hard to walk without watching your step.' },
+          { score: 0, title: '0 · Broken paving', criteria: 'Widespread broken, missing or unsafe surface.' }
         ]
       },
       {
