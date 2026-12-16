@@ -2072,13 +2072,14 @@
         weight: 8,
         textFieldLabel: 'Surface & Obstacles Notes',
         textFieldPlaceholder: 'Describe paving condition, potholes/cracks, parked vehicles, poles, or obstacles...',
+        // Scores from the earlier, longer scale stay valid on saved audits.
+        legacyScores: [20],
         levels: [
-          { score: 100, title: '100 · Smooth, Even & Free of Obstacles', criteria: 'Level, clean walking surface free of cracks, puddles, parked bikes/cars, or clutter.' },
-          { score: 80, title: '80 · Minor Wear / Isolated Obstacle', criteria: 'Mostly smooth paving with only minor wear or a single easy-to-pass obstacle.' },
-          { score: 60, title: '60 · Some Uneven Spots or Obstacles', criteria: 'Noticeable uneven tiles, minor dips, or occasional parked vehicles/poles.' },
-          { score: 40, title: '40 · Frequent Hazards or Obstacles', criteria: 'Multiple potholes/cracks or regular obstacles requiring weaving into traffic.' },
-          { score: 20, title: '20 · Heavy Damage or Blockages', criteria: 'Widespread broken paving or heavy obstacles blocking much of the walkway.' },
-          { score: 0, title: '0 · Unsafe / Severely Obstructed', criteria: 'Hazardous surface or blocked walkway forcing walkers into vehicle lanes.' }
+          { score: 100, title: '100 · Smooth and clear', criteria: 'Level, clean walking surface with no cracks, puddles, parked vehicles or clutter.' },
+          { score: 80, title: '80 · Minor wear, one obstacle', criteria: 'Mostly smooth paving with only minor wear or a single easy-to-pass obstacle.' },
+          { score: 60, title: '60 · Some uneven spots or obstacles', criteria: 'Noticeable uneven tiles, small dips, or the occasional parked vehicle or pole.' },
+          { score: 40, title: '40 · Frequent hazards or obstacles', criteria: 'Multiple potholes or cracks, or regular obstacles that make walkers weave into traffic.' },
+          { score: 0, title: '0 · Broken or blocked', criteria: 'Widespread broken paving or a blocked walkway that forces walkers onto the road.' }
         ]
       },
       {
@@ -2087,14 +2088,14 @@
         weight: 13,
         textFieldLabel: 'Crossing Safety Notes',
         textFieldPlaceholder: 'Describe zebra markings, signals, refuge islands, sightlines, and driver yielding...',
+        // Scores from the earlier, longer scale stay valid on saved audits.
+        legacyScores: [50, 20],
         levels: [
-          { score: 100, title: '100 · Marked Crossings, Signals & Yielding', criteria: 'Clear crossings, pedestrian signals/traffic calming, good visibility, and drivers yielding.' },
-          { score: 80, title: '80 · Safe Crossings & Calm Speeds', criteria: 'Visible crossings or calm traffic where vehicles generally slow down for walkers.' },
-          { score: 60, title: '60 · Moderate Crossing Support', criteria: 'Faded markings or partial crossing aids; attention required when crossing.' },
-          { score: 50, title: '50 · Refuge Spaces Absent or Obstructed', criteria: 'Pedestrian refuge islands/spaces at crossings are absent or blocked/landscaped over.' },
-          { score: 40, title: '40 · Limited Markings / Fast Traffic', criteria: 'Faded or missing crossings, fast turning traffic, or tight sightlines.' },
-          { score: 20, title: '20 · High-Risk Junctions', criteria: 'Uncontrolled crossings with fast/heavy traffic and poor driver yielding.' },
-          { score: 0, title: '0 · Extremely Unsafe Crossings', criteria: 'No safe crossing provision and severe conflicts with motor traffic.' }
+          { score: 100, title: '100 · Signalled, refuge island, drivers stop', criteria: 'Clear crossings with signals or traffic calming, a refuge island on wide roads, and drivers who stop for walkers.' },
+          { score: 80, title: '80 · Marked crossing, refuge, traffic slows', criteria: 'Visible crossings, with a refuge island where needed; vehicles generally slow down for walkers.' },
+          { score: 60, title: '60 · Un-enforced crossings', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded or there is no refuge island.' },
+          { score: 40, title: '40 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast turning traffic, or tight sightlines.' },
+          { score: 0, title: '0 · Unsafe crossings', criteria: 'High-risk junctions with no safe way to cross, no refuge, and heavy conflict with traffic.' }
         ]
       },
       {
@@ -2118,13 +2119,14 @@
         weight: 12,
         textFieldLabel: 'Cleanliness Notes',
         textFieldPlaceholder: 'Note litter, bins, debris, stagnant water, or sanitation along the footpath & edge...',
+        // Scores from the earlier, longer scale stay valid on saved audits.
+        legacyScores: [20],
         levels: [
-          { score: 100, title: '100 · Spotless & Well-Maintained', criteria: 'Clean walkway and street edge with no litter, dumping, or stagnant water.' },
-          { score: 80, title: '80 · Mostly Clean / Minor Litter', criteria: 'Generally tidy with only isolated wrappers or leaves.' },
-          { score: 60, title: '60 · Moderate Litter or Debris', criteria: 'Noticeable litter, swept dust piles, or overflowing bins in spots.' },
-          { score: 40, title: '40 · Frequent Trash or Stagnant Water', criteria: 'Accumulated garbage, food waste, or damp patches along the walk.' },
-          { score: 20, title: '20 · Heavy Dumping or Filth', criteria: 'Significant waste dumping or unsanitary conditions affecting walking comfort.' },
-          { score: 0, title: '0 · Severely Unsanitary', criteria: 'Extreme waste accumulation or hazardous sanitation conditions.' }
+          { score: 100, title: '100 · Spotless', criteria: 'Clean walkway and street edge with no litter, dumping or stagnant water.' },
+          { score: 80, title: '80 · Mostly clean, minor litter', criteria: 'Generally tidy, with only isolated wrappers or leaves.' },
+          { score: 60, title: '60 · Some litter or debris', criteria: 'Noticeable litter, dust piles, or overflowing bins in spots.' },
+          { score: 40, title: '40 · Frequent trash or stagnant water', criteria: 'Piles of garbage, food waste, or damp patches along the walk.' },
+          { score: 0, title: '0 · Heavy dumping, unsanitary', criteria: 'Significant waste dumping or unsanitary conditions that make walking unpleasant.' }
         ]
       },
       {
@@ -2133,13 +2135,14 @@
         weight: 5,
         textFieldLabel: 'Noise Levels Notes',
         textFieldPlaceholder: 'Describe traffic honking, engine roar, construction, or street acoustic comfort...',
+        // Scores from the earlier, longer scale stay valid on saved audits.
+        legacyScores: [20],
         levels: [
-          { score: 100, title: '100 · Calm & Conversational', criteria: 'Quiet or gentle ambient street sound where normal conversation is effortless.' },
-          { score: 80, title: '80 · Mild Street Sound', criteria: 'Low-to-moderate traffic or neighborhood sounds without harsh honking.' },
-          { score: 60, title: '60 · Moderate Traffic Noise', criteria: 'Steady road noise or occasional horns; conversation takes slight effort.' },
-          { score: 40, title: '40 · Loud / Frequent Honking', criteria: 'Heavy traffic noise, frequent horns, or nearby work making conversation difficult.' },
-          { score: 20, title: '20 · Very Loud Corridor', criteria: 'Persistent loud traffic, sirens/horns, or heavy machinery noise.' },
-          { score: 0, title: '0 · Deafening / Extreme Noise', criteria: 'Overwhelming continuous noise causing immediate discomfort.' }
+          { score: 100, title: '100 · Calm & conversational', criteria: 'Quiet or gentle street sound where normal conversation is effortless.' },
+          { score: 80, title: '80 · Mild street sound', criteria: 'Low-to-moderate traffic or neighbourhood sounds without harsh honking.' },
+          { score: 60, title: '60 · Moderate traffic noise', criteria: 'Steady road noise or occasional horns; conversation takes slight effort.' },
+          { score: 40, title: '40 · Loud / frequent honking', criteria: 'Heavy traffic noise, frequent horns, or nearby work that makes conversation difficult.' },
+          { score: 0, title: '0 · Deafening', criteria: 'Overwhelming continuous noise that causes immediate discomfort.' }
         ]
       },
       {
@@ -2149,13 +2152,14 @@
         hint: 'During daylight, check if lights are present and intact, or pick "Can\'t tell".',
         textFieldLabel: 'Personal Safety & Lighting Notes',
         textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
+        // Scores from the earlier, longer scale stay valid on saved audits.
+        legacyScores: [20],
         levels: [
           { score: 100, title: '100 · Shops, windows & people all along', criteria: 'Open shops, vendors, people at windows and balconies; someone is always in view.' },
           { score: 80, title: '80 · Many windows, steady passers-by', criteria: 'Windows or shops face most of the street; people walk past regularly.' },
           { score: 60, title: '60 · Some blank walls, quiet patches', criteria: 'A mix: shopfronts and windows in places, then blank walls or a quiet stretch.' },
           { score: 40, title: '40 · Mostly blank walls or shutters', criteria: 'Mainly compound walls or shuttered shops; few people about.' },
-          { score: 20, title: '20 · Almost no one, no windows on street', criteria: 'Hardly anyone around, and no windows or doors face the street.' },
-          { score: 0, title: '0 · Empty, walled-off stretch', criteria: 'Cut-off corridor: high walls, no doors or windows, no one in sight.' }
+          { score: 0, title: '0 · Almost no one, walled-off', criteria: 'Hardly anyone around and no windows or doors facing the street; an empty, cut-off corridor.' }
         ]
       },
       {
@@ -5805,7 +5809,11 @@
           `
           : `
             <option value="" ${(isSafetyParam ? safetyEyes === null : (!hasScore)) ? 'selected' : ''} disabled>${isSafetyParam ? '— Choose eyes on street —' : '— Choose how easy it is to walk —'}</option>
-            ${(!isSafetyParam && hasScore && !levels.some(l => Number(l.score) === Number(rawScore))) ? `<option value="" selected disabled>Score ${Number(rawScore)} (earlier scale) — re-pick to update</option>` : ''}
+            ${(() => {
+              const shown = isSafetyParam ? safetyEyes : (hasScore ? Number(rawScore) : null);
+              return (shown !== null && shown !== undefined && !levels.some(l => Number(l.score) === Number(shown)))
+                ? `<option value="" selected disabled>Score ${Number(shown)} (earlier scale) — re-pick to update</option>` : '';
+            })()}
             ${levels.map(lvl => `
               <option value="${lvl.score}" ${(isSafetyParam ? safetyEyes === lvl.score : (hasScore && Number(rawScore) === lvl.score)) ? 'selected' : ''}>
                 ${scoreEmoji(lvl.score)}${escapeHtml(lvl.title)}
