@@ -957,6 +957,7 @@
                     <select id="select-zoning"
                       onchange="updateRoadMeta('zoning', this.value)"
                       class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
+                      <option value="" selected disabled>Select zoning</option>
                       <option value="Residential">Residential</option>
                       <option value="Mixed use">Mixed use</option>
                       <option value="Commercial">Commercial</option>
@@ -973,6 +974,7 @@
                     <select id="select-density"
                       onchange="updateRoadMeta('density', this.value)"
                       class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
+                      <option value="" selected disabled>Select density</option>
                       <option value="Low Density">Low Density</option>
                       <option value="Medium Density">Medium Density</option>
                       <option value="High Density">High Density</option>
@@ -2456,8 +2458,11 @@
         ? opts.submissionId.trim()
         : generatePrimaryReviewId();
       const legacyCombined = String(opts.densityZoning || opts.density_zoning || '');
-      const zoning = normalizeZoningValue(opts.zoning, legacyCombined);
-      const density = normalizeDensityValue(opts.density, legacyCombined);
+      // New audits start with zoning/density unselected; only prefill when a value was supplied.
+      const zoning = (String(opts.zoning || '').trim() || legacyCombined.trim())
+        ? normalizeZoningValue(opts.zoning, legacyCombined) : '';
+      const density = (String(opts.density || '').trim() || legacyCombined.trim())
+        ? normalizeDensityValue(opts.density, legacyCombined) : '';
 
       const mergedScores = { ...scores };
       const mergedNotes = { ...notes };
@@ -5534,11 +5539,11 @@
           stretchInput.disabled = lockMeta;
         }
         if (zoningSelect) {
-          zoningSelect.value = normalizeZoningValue(currentSession.zoning);
+          zoningSelect.value = ZONING_OPTIONS.includes(currentSession.zoning) ? currentSession.zoning : '';
           zoningSelect.disabled = lockMeta;
         }
         if (densitySelect) {
-          densitySelect.value = normalizeDensityValue(currentSession.density);
+          densitySelect.value = DENSITY_OPTIONS.includes(currentSession.density) ? currentSession.density : '';
           densitySelect.disabled = lockMeta;
         }
         if (revInput) {
@@ -5658,6 +5663,7 @@
       const container = byId('parameters-list');
       if (!container || !currentSession) return;
       const readOnly = isSessionReadOnly();
+      const hasDensityChoice = DENSITY_OPTIONS.includes(currentSession.density);
       const activeDensity = normalizeDensityValue(currentSession.density);
 
       container.innerHTML = PARAMETERS.map((paramDef, idx) => {
@@ -5678,13 +5684,13 @@
 
         const levelOptionsHtml = isWidthParam
           ? `
-            <option value="" ${!activeBandCode ? 'selected' : ''} disabled>— Choose footpath width —</option>
+            <option value="" ${!activeBandCode ? 'selected' : ''} disabled>${hasDensityChoice ? '— Choose footpath width —' : '— Select density above first —'}</option>
             ${WIDTH_DENSITY_MATRIX.map(band => {
               const matScore = computeMatrixWidthScore(band.code, activeDensity);
               const isSel = activeBandCode === band.code;
               return `
                 <option value="${escapeAttr(band.code)}" ${isSel ? 'selected' : ''}>
-                  ${escapeHtml(band.fullLabel)} → ${matScore} / 100
+                  ${escapeHtml(band.fullLabel)}${hasDensityChoice ? ` → ${matScore} / 100` : ''}
                 </option>
               `;
             }).join('')}
@@ -5737,9 +5743,9 @@
             <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div class="lg:col-span-5">
                 <label for="rubric-select-${paramDef.id}" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                  ${isWidthParam ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Observable Rubric Level (0–100)'}
+                  ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : 'Observable Rubric Level (0–100)'}
                 </label>
-                <select id="rubric-select-${paramDef.id}" ${readOnly ? 'disabled' : 'required'}
+                <select id="rubric-select-${paramDef.id}" ${readOnly || (isWidthParam && !hasDensityChoice) ? 'disabled' : 'required'}
                   onchange="updateParameterScore('${paramDef.id}', this.value); renderParameterCards();"
                   class="w-full rounded-xl border ${!hasScore && !readOnly ? 'border-rose-300' : 'border-gray-300'} bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
                   ${levelOptionsHtml}
@@ -6191,8 +6197,8 @@
         }
         if (locInput) currentSession.locality = locInput.value;
         if (stretchInput) currentSession.stretchNotes = stretchInput.value;
-        if (zoningSelect) currentSession.zoning = normalizeZoningValue(zoningSelect.value);
-        if (densitySelect) currentSession.density = normalizeDensityValue(densitySelect.value);
+        if (zoningSelect) currentSession.zoning = zoningSelect.value;
+        if (densitySelect) currentSession.density = densitySelect.value;
         if (revInput) currentSession.reviewerName = revInput.value;
 
         const trimmedName = (currentSession.roadName || '').trim();
@@ -6201,6 +6207,17 @@
           showSubmitFeedbackCard('Please enter a Street / Road Name before submitting.', 'warn');
           switchView('audit');
           if (roadNameInput && typeof roadNameInput.focus === 'function') roadNameInput.focus();
+          return;
+        }
+
+        const missingMeta = !ZONING_OPTIONS.includes(currentSession.zoning) ? ['Zoning', zoningSelect]
+          : (!DENSITY_OPTIONS.includes(currentSession.density) ? ['Density Level', densitySelect] : null);
+        if (missingMeta) {
+          const msg = `Please select ${missingMeta[0]} before submitting.`;
+          showBanner(msg, 'warn');
+          showSubmitFeedbackCard(msg, 'warn');
+          switchView('audit');
+          if (missingMeta[1] && typeof missingMeta[1].focus === 'function') missingMeta[1].focus();
           return;
         }
 
