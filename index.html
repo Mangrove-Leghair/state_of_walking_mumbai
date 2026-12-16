@@ -2185,8 +2185,8 @@
     const SAFETY_LIGHTING_OPTIONS = [
       { id: 'well', label: 'Well lit', score: 100 },
       { id: 'mostly', label: 'Mostly lit', score: 70 },
-      { id: 'patchy', label: 'Patchy / dim', score: 40 },
-      { id: 'unlit', label: 'Unlit or broken', score: 0 },
+      { id: 'patchy', label: 'Patchy', score: 40 },
+      { id: 'unlit', label: 'Unlit / broken', score: 0 },
       { id: 'na', label: "Can't tell", score: null }
     ];
 
@@ -5768,14 +5768,14 @@
         const safetyDetail = isSafetyParam ? (currentSession.safetyDetail || { eyes: null, lighting: null }) : null;
         const safetyEyes = isSafetyParam ? safetyDetail.eyes : null;
         const safetyLightingHtml = isSafetyParam ? `
-          <div class="text-xs font-bold uppercase tracking-wider text-audit-slate mb-1">Lighting</div>
-          <p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>
-          <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-1.5 mb-3">
+          <div class="text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Lighting</div>
+          <p class="text-[11px] text-audit-muted mb-2.5">${escapeHtml(paramDef.hint)}</p>
+          <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-2 mb-5">
             ${SAFETY_LIGHTING_OPTIONS.map(o => {
               const on = safetyDetail.lighting === o.id;
               return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${readOnly ? 'disabled' : ''}
                 onclick="updateSafetyDetail('lighting', '${o.id}')"
-                class="rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}">${escapeHtml(o.label)}</button>`;
+                class="rounded-full border px-3.5 py-2 text-xs font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}">${escapeHtml(o.label)}</button>`;
             }).join('')}
           </div>` : '';
 
@@ -5821,7 +5821,7 @@
           else safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Eyes on street ${safetyEyes} + lighting ${lightOpt.score} (${lightOpt.label}) → average ${Number(rawScore)}.`;
         }
         const helperTextHtml = isSafetyParam
-          ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(safetySummaryText)}</p>`
+          ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(safetySummaryText)}</p>`
           : (!isWidthParam && selectedLevelObj
             ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj.criteria)}</p>`
             : '');
@@ -5849,7 +5849,7 @@
             </div>
 
             <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div class="lg:col-span-5">
+              <div class="${isSafetyParam ? 'lg:col-span-6' : 'lg:col-span-5'}">
                 ${safetyLightingHtml}
                 <label for="rubric-select-${paramDef.id}" class="${isWidthParam || isSafetyParam ? 'block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5' : 'sr-only'}">
                   ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : (isSafetyParam ? 'Eyes on street' : 'Observable Rubric Level (0–100)')}
@@ -5864,7 +5864,7 @@
                 ${helperTextHtml}
               </div>
 
-              <div class="lg:col-span-7">
+              <div class="${isSafetyParam ? 'lg:col-span-6' : 'lg:col-span-7'}">
                 <label for="prompt-note-${paramDef.id}" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                   ${escapeHtml(paramDef.textFieldLabel)}
                 </label>
