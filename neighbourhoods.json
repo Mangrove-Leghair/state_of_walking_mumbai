@@ -51,8 +51,8 @@
     {
       "group": "Western Suburbs",
       "names": [
-        "Lokhandwala Complex, Andheri West",
-        "Lokhandwala Township, Kandivali",
+        "Lokhandwala Complex (Andheri)",
+        "Lokhandwala Township (Kandivali)",
         "Versova",
         "Juhu",
         "Ram Mandir",
@@ -68,7 +68,11 @@
         "Gorai",
         "Thakur Village",
         "Charkop",
-        "Malvani"
+        "Malvani",
+        "Sahar",
+        "Kalina",
+        "BKC G Block",
+        "BKC E Block"
       ],
       "eastWest": [
         "Bandra",
@@ -87,7 +91,7 @@
     {
       "group": "Metro Line 1",
       "names": [
-        "D.N. Nagar",
+        "DN Nagar",
         "Azad Nagar",
         "Western Express Highway",
         "Chakala (J.B. Nagar)",
@@ -247,7 +251,10 @@
         "Kasarvadavali",
         "Kausa",
         "Yeoor Hills",
-        "Palava"
+        "Palava",
+        "Shilphata",
+        "Kalyan Phata",
+        "Nevali"
       ],
       "eastWest": []
     },
@@ -260,7 +267,8 @@
         "Aamne",
         "Vadape",
         "Shahpur",
-        "Vada"
+        "Vada",
+        "Kharbav"
       ],
       "eastWest": []
     },
