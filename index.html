@@ -5745,7 +5745,7 @@
 
             <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div class="lg:col-span-5">
-                <label for="rubric-select-${paramDef.id}" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                <label for="rubric-select-${paramDef.id}" class="${isWidthParam ? 'block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5' : 'sr-only'}">
                   ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : 'Observable Rubric Level (0–100)'}
                 </label>
                 ${paramDef.hint ? `<p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>` : ''}
