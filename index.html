@@ -931,15 +931,16 @@
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
+                  <div class="relative">
                     <label for="input-locality" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                       Neighbourhood
                     </label>
-                    <input id="input-locality" list="mumbai-wards-list" type="text" maxlength="80"
+                    <input id="input-locality" type="text" maxlength="80" autocomplete="off"
+                      role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="locality-suggest"
                       placeholder="Start typing, e.g. Lokhandwala"
                       oninput="updateRoadMeta('locality', this.value)"
                       class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
-                    <datalist id="mumbai-wards-list"></datalist>
+                    <ul id="locality-suggest" role="listbox" class="hidden absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-audit-line bg-white shadow-lg overflow-hidden"></ul>
                   </div>
 
                   <div>
@@ -2218,6 +2219,7 @@
     const NEIGHBOURHOOD_CACHE_KEY = 'mumbai_neighbourhoods_v1';
     let NEIGHBOURHOOD_GROUPS = [];
     let NEIGHBOURHOOD_LOOKUP = new Map();
+    let NEIGHBOURHOOD_FLAT = [];
 
     function neighbourhoodKey(raw) {
       return String(raw || '').toLowerCase().replace(/[(),]/g, ' ').replace(/\bmumbai\b/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2238,12 +2240,7 @@
       NEIGHBOURHOOD_GROUPS = clean;
       NEIGHBOURHOOD_LOOKUP = new Map();
       clean.forEach(g => g.names.forEach(n => { if (!NEIGHBOURHOOD_LOOKUP.has(neighbourhoodKey(n))) NEIGHBOURHOOD_LOOKUP.set(neighbourhoodKey(n), n); }));
-      const dl = document.getElementById('mumbai-wards-list');
-      if (dl) {
-        dl.innerHTML = clean.map(g =>
-          g.names.map(n => `<option value="${n.replace(/"/g, '&quot;')}" label="${String(g.group).replace(/"/g, '&quot;')}"></option>`).join('')
-        ).join('');
-      }
+      NEIGHBOURHOOD_FLAT = clean.flatMap(g => g.names.map(n => ({ name: n, group: g.group, key: neighbourhoodKey(n) })));
       return true;
     }
     // Returns the official spelling when the typed name is on the list, the typed text otherwise, '' when blank or just "Mumbai".
@@ -2270,6 +2267,69 @@
         console.warn('Neighbourhood list could not be loaded; typed names still work.', err);
       }
     }
+
+    // Neighbourhood suggestions: shows at most 5 relevant matches (names starting with what you typed first).
+    const SUGGEST_MAX = 5;
+    function findNeighbourhoodMatches(query) {
+      const q = neighbourhoodKey(query);
+      if (!q) return [];
+      const scored = [];
+      NEIGHBOURHOOD_FLAT.forEach(item => {
+        let rank = -1;
+        if (item.key.startsWith(q)) rank = 0;
+        else if (item.key.split(' ').some(w => w.startsWith(q))) rank = 1;
+        else if (item.key.includes(q)) rank = 2;
+        if (rank >= 0) scored.push({ item, rank });
+      });
+      scored.sort((a, b) => a.rank - b.rank || a.item.name.length - b.item.name.length || a.item.name.localeCompare(b.item.name));
+      return scored.slice(0, SUGGEST_MAX).map(x => x.item);
+    }
+    function initLocalitySuggest() {
+      const input = document.getElementById('input-locality');
+      const list = document.getElementById('locality-suggest');
+      if (!input || !list) return;
+      let matches = [], active = -1;
+      const close = () => { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); active = -1; };
+      const paint = () => {
+        list.innerHTML = matches.map((m, i) => `
+          <li role="option" id="locality-opt-${i}" data-i="${i}" aria-selected="${i === active}"
+              class="px-3.5 py-2 cursor-pointer ${i === active ? 'bg-audit-accentSoft' : 'hover:bg-gray-50'}">
+            <div class="text-sm font-semibold text-audit-ink leading-tight">${escapeHtml(m.name)}</div>
+            <div class="text-[11px] text-audit-muted leading-tight mt-0.5">${escapeHtml(m.group)}</div>
+          </li>`).join('');
+      };
+      const open = () => {
+        if (input.disabled) return close();
+        matches = findNeighbourhoodMatches(input.value);
+        if (!matches.length || (matches.length === 1 && matches[0].name === input.value.trim())) return close();
+        active = -1; paint();
+        list.classList.remove('hidden'); input.setAttribute('aria-expanded', 'true');
+      };
+      const choose = i => {
+        const m = matches[i]; if (!m) return;
+        input.value = m.name;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        close();
+      };
+      input.addEventListener('input', open);
+      input.addEventListener('focus', open);
+      input.addEventListener('blur', () => setTimeout(close, 120));
+      input.addEventListener('keydown', e => {
+        if (list.classList.contains('hidden')) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          active = (active + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+          paint();
+        } else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); }
+        else if (e.key === 'Escape') close();
+      });
+      list.addEventListener('mousedown', e => {
+        e.preventDefault();
+        const li = e.target.closest('li[data-i]');
+        if (li) choose(Number(li.dataset.i));
+      });
+    }
+    initLocalitySuggest();
     loadNeighbourhoodList();
 
     const STORAGE_SAVED_KEY = 'mumbai_road_audit_saved_v3';
