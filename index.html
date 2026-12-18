@@ -701,7 +701,7 @@
     </nav>
 
     <!-- Account: sign in / my contributions / admin -->
-    <button id="header-account-btn" type="button" onclick="guardLeaveAuditForm(() => switchView('account'))"
+    <button id="header-account-btn" type="button" onclick="guardLeaveAuditForm(() => switchView('account'), Boolean(currentSession?.isEditingSavedEntry))"
       title="Sign in or view your contributions" aria-label="Account"
       class="inline-flex items-center gap-1.5 h-8 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 pl-1 pr-1 sm:pr-3 text-white text-xs font-bold transition shrink-0">
       <span id="header-account-avatar" class="w-6 h-6 rounded-full bg-white/15 text-white flex items-center justify-center text-[11px] font-extrabold" aria-hidden="true">
@@ -1813,22 +1813,6 @@
       }
     }
 
-    async function signInWithGoogle() {
-      if (!isSupabaseReady()) {
-        showBanner('Sign-in is unavailable because the database is not connected.', 'warn', 5000);
-        return;
-      }
-      try {
-        const { error } = await supabaseClient.auth.signInWithOAuth({
-          provider: 'google',
-          options: { redirectTo: getAuthRedirectUrl() }
-        });
-        if (error) showBanner(`Google sign-in failed: ${error.message}`, 'warn', 6000);
-      } catch (err) {
-        showBanner(`Google sign-in failed: ${err?.message || err}`, 'warn', 6000);
-      }
-    }
-
     async function signUpWithEmail(name, email, password) {
       if (!isSupabaseReady()) {
         showBanner('Sign-up is unavailable because the database is not connected.', 'warn', 5000);
@@ -2093,6 +2077,10 @@
         }
 
         confirmBtn.textContent = (opts && opts.confirmLabel) || 'Delete';
+        // Red for destructive actions (default); yellow for ordinary "go ahead" choices
+        confirmBtn.className = opts && opts.tone === 'neutral'
+          ? 'px-4 py-2 rounded-xl text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition'
+          : 'px-4 py-2 rounded-xl text-xs font-extrabold bg-rose-600 text-white hover:bg-rose-700 transition';
         cancelBtn.textContent = (opts && opts.cancelLabel) || 'Cancel';
         if (titleEl) titleEl.textContent = title || 'Confirm Deletion';
         if (msgEl) msgEl.textContent = message || 'Are you sure you want to delete this item?';
@@ -7338,10 +7326,6 @@
       ].map(m => ({ ...m, done: m.value >= m.goal, pct: Math.max(0, Math.min(100, (m.value / m.goal) * 100)) }));
     }
 
-    function googleIconSvg() {
-      return `<svg class="w-4 h-4" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>`;
-    }
-
     function renderAccountView() {
       const container = byId('account-container');
       if (!container) return;
@@ -7383,15 +7367,6 @@
                   class="px-3.5 py-1.5 rounded-lg text-xs transition ${!isSignup ? 'font-extrabold bg-audit-accent text-audit-ink' : 'font-semibold text-audit-slate hover:bg-white/70'}">Sign in</button>
                 <button type="button" role="tab" aria-selected="${isSignup}" onclick="setAccountAuthTab('signup')"
                   class="px-3.5 py-1.5 rounded-lg text-xs transition ${isSignup ? 'font-extrabold bg-audit-accent text-audit-ink' : 'font-semibold text-audit-slate hover:bg-white/70'}">Create account</button>
-              </div>
-
-              <button type="button" onclick="signInWithGoogle()"
-                class="w-full inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-bold bg-white text-audit-ink border border-gray-300 hover:bg-gray-50 transition">
-                ${googleIconSvg()}<span>${isSignup ? 'Sign up with Google' : 'Continue with Google'}</span>
-              </button>
-
-              <div class="flex items-center gap-3 text-[11px] font-bold uppercase tracking-wider text-audit-muted">
-                <span class="flex-1 h-px bg-audit-line"></span>or with email<span class="flex-1 h-px bg-audit-line"></span>
               </div>
 
               <form onsubmit="${isSignup ? 'submitAccountSignUp(event)' : 'submitAccountSignIn(event)'}" class="space-y-3">
@@ -7621,7 +7596,7 @@
         granting
           ? `${label} will be able to edit and delete any submission and change other users' roles.`
           : `${label} will go back to being a contributor and lose edit/delete access.`,
-        { confirmLabel: granting ? 'Make admin' : 'Remove admin', cancelLabel: 'Cancel' }
+        { confirmLabel: granting ? 'Make admin' : 'Remove admin', cancelLabel: 'Cancel', tone: granting ? 'neutral' : 'danger' }
       );
       if (!ok) return;
       try {
@@ -8823,9 +8798,10 @@
               }
               renderAuthUiState();
               if (event === 'SIGNED_IN' && prevUser !== currentUserId() && /access_token|code=/.test(window.location.href)) {
-                // Arrived back from Google: tidy the URL and say hello.
+                // Arrived from an email confirmation link: tidy the URL and say hello.
                 try { history.replaceState(null, '', getAuthRedirectUrl()); } catch (_) {}
-                showToast(`Signed in as ${currentUserDisplayName()}.`, 'success');
+                if (appMode === 'dashboard') showToast(`Signed in as ${currentUserDisplayName()}.`, 'success');
+                else renderFieldAuditView();
               }
             }, 0);
           });
