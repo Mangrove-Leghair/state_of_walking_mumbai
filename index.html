@@ -1704,7 +1704,7 @@
     // Anyone can submit (signed in or not). Signed-in users get a contributions dashboard.
     // Only users whose profiles.role is 'admin' can edit, delete or jump to entries.
     // The role is enforced by Supabase row-level security (see supabase-setup.sql); the UI only mirrors it.
-    let currentUserProfile = null;      // { id, display_name, role }
+    let currentUserProfile = null;      // { id, username, display_name, role }
     let profileLoadState = 'idle';      // idle | loading | ok | missing-table | error
     let passwordRecoveryMode = false;
 
@@ -1728,7 +1728,7 @@
     function currentUserDisplayName() {
       if (!isSignedIn()) return '';
       const u = currentAuthSession.user;
-      const fromProfile = String(currentUserProfile?.display_name || '').trim();
+      const fromProfile = String(currentUserProfile?.username || currentUserProfile?.display_name || '').trim();
       const fromMeta = String(u.user_metadata?.full_name || u.user_metadata?.name || '').trim();
       const fromEmail = String(u.email || '').split('@')[0];
       return fromProfile || fromMeta || fromEmail || 'Contributor';
@@ -1744,18 +1744,26 @@
       if (currentUserProfile?.id === uid && profileLoadState === 'ok') return currentUserProfile;
       profileLoadState = 'loading';
       try {
-        const { data, error } = await supabaseClient
+        let { data, error } = await supabaseClient
           .from('profiles')
-          .select('id, display_name, role')
+          .select('id, username, display_name, role')
           .eq('id', uid)
           .maybeSingle();
+        if (error && /username/i.test(String(error.message || ''))) {
+          // Older database without the username column: load what is there
+          ({ data, error } = await supabaseClient
+            .from('profiles')
+            .select('id, display_name, role')
+            .eq('id', uid)
+            .maybeSingle());
+        }
         if (error) {
           profileLoadState = /does not exist|schema cache|relation/i.test(String(error.message || '')) ? 'missing-table' : 'error';
           currentUserProfile = { id: uid, display_name: '', role: 'contributor' };
           return currentUserProfile;
         }
         currentUserProfile = data
-          ? { id: uid, display_name: data.display_name || '', role: data.role === 'admin' ? 'admin' : 'contributor' }
+          ? { id: uid, username: data.username || '', display_name: data.display_name || '', role: data.role === 'admin' ? 'admin' : 'contributor' }
           : { id: uid, display_name: '', role: 'contributor' };
         profileLoadState = 'ok';
         return currentUserProfile;
@@ -1813,7 +1821,68 @@
       }
     }
 
-    async function signUpWithEmail(name, email, password) {
+    // ---- Usernames: 3-20 characters, lowercase letters, numbers and underscores; unique (enforced by the database) ----
+    const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
+
+    function normalizeUsername(raw) {
+      return String(raw || '').trim().replace(/^@/, '').toLowerCase();
+    }
+
+    function usernameProblem(name) {
+      if (!name) return 'Choose a username.';
+      if (name.length < 3) return 'Use at least 3 characters.';
+      if (name.length > 20) return 'Use 20 characters or fewer.';
+      if (!USERNAME_PATTERN.test(name)) return 'Use only letters, numbers and underscores.';
+      return '';
+    }
+
+    // Returns true / false, or null when the check could not be made.
+    async function isUsernameAvailable(name) {
+      if (!isSupabaseReady()) return null;
+      try {
+        const { data, error } = await supabaseClient.rpc('username_available', { name });
+        if (error) return null;
+        return Boolean(data);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    let usernameCheckTimer = null;
+    let usernameCheckSeq = 0;
+    // Live "available / taken" hint under a username box.
+    function onUsernameInput(inputEl, hintId, currentName) {
+      const hint = byId(hintId);
+      if (!hint || !inputEl) return;
+      const name = normalizeUsername(inputEl.value);
+      clearTimeout(usernameCheckTimer);
+      const setHint = (text, tone) => {
+        hint.textContent = text;
+        hint.className = tone === 'ok'
+          ? 'mt-1 text-[11px] font-semibold text-emerald-700'
+          : (tone === 'bad' ? 'mt-1 text-[11px] font-semibold text-rose-700' : 'mt-1 text-[11px] text-audit-muted');
+      };
+      const problem = usernameProblem(name);
+      if (problem) { setHint(problem, name ? 'bad' : 'muted'); return; }
+      if (currentName && name === currentName) { setHint('This is your current username.', 'muted'); return; }
+      setHint('Checking…', 'muted');
+      const seq = ++usernameCheckSeq;
+      usernameCheckTimer = setTimeout(async () => {
+        const free = await isUsernameAvailable(name);
+        if (seq !== usernameCheckSeq) return;
+        if (free === true) setHint(`@${name} is available.`, 'ok');
+        else if (free === false) setHint(`@${name} is taken. Try another.`, 'bad');
+        else setHint('Could not check right now; we will check when you save.', 'muted');
+      }, 350);
+    }
+
+    async function signUpWithEmail(username, email, password) {
+      const name = normalizeUsername(username);
+      const problem = usernameProblem(name);
+      if (problem) {
+        showBanner(problem, 'warn', 4000);
+        return false;
+      }
       if (!isSupabaseReady()) {
         showBanner('Sign-up is unavailable because the database is not connected.', 'warn', 5000);
         return false;
@@ -1826,12 +1895,17 @@
         showBanner('Please use a password of at least 8 characters.', 'warn', 4000);
         return false;
       }
+      if (await isUsernameAvailable(name) === false) {
+        showBanner(`The username @${name} is taken. Please choose another.`, 'warn', 5000);
+        return false;
+      }
       try {
         const { data, error } = await supabaseClient.auth.signUp({
           email,
           password,
           options: {
-            data: { full_name: String(name || '').trim() },
+            // The database turns this into the profile's username (see supabase-setup.sql)
+            data: { username: name, full_name: name },
             emailRedirectTo: getAuthRedirectUrl()
           }
         });
@@ -1902,24 +1976,34 @@
       showBanner('Signed out. You can keep submitting audits without an account.', 'info', 4000);
     }
 
-    async function saveDisplayName(name) {
-      const clean = String(name || '').trim().slice(0, 40);
+    async function saveUsername(raw) {
       if (!isSignedIn() || !isSupabaseReady()) return;
-      if (!clean) {
-        showBanner('Please enter a display name.', 'warn', 3500);
+      const name = normalizeUsername(raw);
+      const problem = usernameProblem(name);
+      if (problem) {
+        showBanner(problem, 'warn', 4000);
+        return;
+      }
+      if (name === normalizeUsername(currentUserProfile?.username)) {
+        showBanner('That is already your username.', 'info', 3000);
         return;
       }
       try {
-        const { error } = await supabaseClient.from('profiles').update({ display_name: clean }).eq('id', currentUserId());
+        const { error } = await supabaseClient.from('profiles')
+          .update({ username: name, display_name: name })
+          .eq('id', currentUserId());
         if (error) {
-          showBanner(`Could not save the name: ${error.message}`, 'warn', 6000);
+          const taken = error.code === '23505' || /duplicate|unique/i.test(String(error.message || ''));
+          showBanner(taken ? `The username @${name} is taken. Please choose another.` : `Could not save the username: ${error.message}`, 'warn', 6000);
           return;
         }
-        currentUserProfile = { ...(currentUserProfile || { id: currentUserId(), role: 'contributor' }), display_name: clean };
+        currentUserProfile = { ...(currentUserProfile || { id: currentUserId(), role: 'contributor' }), username: name, display_name: name };
+        const selfRow = (adminUsersCache || []).find(u => String(u.id) === currentUserId());
+        if (selfRow) { selfRow.username = name; selfRow.display_name = name; }
         renderAuthUiState();
-        showBanner('Display name saved.', 'success', 3000);
+        showBanner(`Your username is now @${name}. New audits will show it as the reviewer.`, 'success', 4500);
       } catch (err) {
-        showBanner(`Could not save the name: ${err?.message || err}`, 'warn', 6000);
+        showBanner(`Could not save the username: ${err?.message || err}`, 'warn', 6000);
       }
     }
 
@@ -7232,7 +7316,7 @@
 
     async function submitAccountSignUp(event) {
       if (event && typeof event.preventDefault === 'function') event.preventDefault();
-      const name = String(byId('acct-name')?.value || '').trim();
+      const name = String(byId('acct-username')?.value || '').trim();
       const email = String(byId('acct-email')?.value || '').trim();
       const password = String(byId('acct-password')?.value || '');
       const btn = byId('acct-submit-btn');
@@ -7372,9 +7456,14 @@
               <form onsubmit="${isSignup ? 'submitAccountSignUp(event)' : 'submitAccountSignIn(event)'}" class="space-y-3">
                 ${isSignup ? `
                   <div>
-                    <label for="acct-name" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Display name</label>
-                    <input id="acct-name" type="text" maxlength="40" autocomplete="name" placeholder="Shown as the reviewer on your audits"
-                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+                    <label for="acct-username" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Username</label>
+                    <div class="relative">
+                      <span class="absolute left-3.5 top-2.5 text-sm font-bold text-audit-muted" aria-hidden="true">@</span>
+                      <input id="acct-username" type="text" required minlength="3" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false"
+                        placeholder="e.g. priya_walks" oninput="onUsernameInput(this, 'acct-username-hint')"
+                        class="w-full rounded-xl border border-gray-300 bg-white pl-8 pr-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+                    </div>
+                    <div id="acct-username-hint" class="mt-1 text-[11px] text-audit-muted">3–20 letters, numbers or underscores. Shown on your audits and dashboard.</div>
                   </div>` : ''}
                 <div>
                   <label for="acct-email" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Email</label>
@@ -7409,7 +7498,7 @@
                   <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>Track roads reviewed and kilometres covered</li>
                   <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>Earn milestones like Pathfinder, Night owl and Explorer</li>
                   <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>See your rank among contributors and your share of the city's data</li>
-                  <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>Your name is filled in as reviewer automatically</li>
+                  <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>Your username is filled in as reviewer automatically</li>
                 </ul>
               </div>
               <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-5 space-y-2">
@@ -7427,7 +7516,7 @@
       const email = String(currentAuthSession.user.email || '');
       const admin = isAdminUser();
       if (kicker) kicker.textContent = admin ? 'Admin' : 'My contributions';
-      if (heading) heading.textContent = `Hi ${name}, here is what you have added.`;
+      if (heading) heading.textContent = `Hi @${name}, here is what you have added.`;
 
       if (isInitialDataLoading) {
         container.innerHTML = loadingBlockHtml('Loading your contributions…');
@@ -7499,18 +7588,25 @@
             <div class="w-12 h-12 rounded-2xl bg-audit-accent text-audit-ink flex items-center justify-center text-lg font-extrabold shrink-0">${escapeHtml((name[0] || 'U').toUpperCase())}</div>
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-base font-extrabold text-audit-ink truncate">${escapeHtml(name)}</span>
+                <span class="text-base font-extrabold text-audit-ink truncate">@${escapeHtml(name)}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${admin ? 'bg-audit-ink text-audit-accent' : 'bg-gray-100 text-audit-slate'}">${admin ? 'Admin' : 'Contributor'}</span>
               </div>
               <div class="text-xs text-audit-muted truncate">${escapeHtml(email)}</div>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <form onsubmit="event.preventDefault(); saveDisplayName(byId('acct-display-name').value)" class="flex items-center gap-2">
-              <label for="acct-display-name" class="sr-only">Display name</label>
-              <input id="acct-display-name" type="text" maxlength="40" value="${escapeAttr(name)}"
-                class="w-40 sm:w-48 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
-              <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Save name</button>
+            <form onsubmit="event.preventDefault(); saveUsername(byId('acct-change-username').value)" class="flex flex-col gap-0.5">
+              <div class="flex items-center gap-2">
+                <label for="acct-change-username" class="sr-only">Username</label>
+                <div class="relative">
+                  <span class="absolute left-2.5 top-1.5 text-xs font-bold text-audit-muted" aria-hidden="true">@</span>
+                  <input id="acct-change-username" type="text" maxlength="20" autocapitalize="none" spellcheck="false" value="${escapeAttr(name)}"
+                    oninput="onUsernameInput(this, 'acct-change-username-hint', '${escapeAttr(normalizeUsername(currentUserProfile?.username))}')"
+                    class="w-40 sm:w-48 rounded-lg border border-gray-300 bg-white pl-6 pr-2.5 py-1.5 text-xs text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+                </div>
+                <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Change username</button>
+              </div>
+              <div id="acct-change-username-hint" class="text-[11px] text-audit-muted"></div>
             </form>
             <button type="button" onclick="signOutCurrentUser()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Sign out</button>
           </div>
@@ -7589,7 +7685,7 @@
     async function changeUserRole(userId, newRole) {
       if (!isAdminUser()) return;
       const user = adminUsersCache.find(u => String(u.id) === String(userId));
-      const label = user ? (user.display_name || user.email || 'this user') : 'this user';
+      const label = user ? (user.username ? `@${user.username}` : (user.display_name || user.email || 'this user')) : 'this user';
       const granting = newRole === 'admin';
       const ok = await requestUserConfirmation(
         granting ? 'Grant admin access?' : 'Remove admin access?',
@@ -7618,7 +7714,7 @@
         if (uid) countsByUser.set(uid, (countsByUser.get(uid) || 0) + 1);
       });
       const rows = adminUsersCache
-        .filter(u => !q || `${u.display_name || ''} ${u.email || ''} ${u.role || ''}`.toLowerCase().includes(q))
+        .filter(u => !q || `${u.username || ''} @${u.username || ''} ${u.display_name || ''} ${u.email || ''} ${u.role || ''}`.toLowerCase().includes(q))
         .sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || (countsByUser.get(b.id) || 0) - (countsByUser.get(a.id) || 0));
       if (rows.length === 0) {
         return `<div class="py-4 text-center text-xs text-audit-muted">${adminUsersCache.length ? 'No users match.' : 'No users yet.'}</div>`;
@@ -7631,7 +7727,7 @@
           <div class="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div class="min-w-0">
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-xs font-extrabold text-audit-ink truncate">${escapeHtml(u.display_name || (u.email || '').split('@')[0] || 'User')}</span>
+                <span class="text-xs font-extrabold text-audit-ink truncate">${u.username ? '@' + escapeHtml(u.username) : escapeHtml(u.display_name || (u.email || '').split('@')[0] || 'User')}</span>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${isAdm ? 'bg-audit-ink text-audit-accent' : 'bg-gray-100 text-audit-slate'}">${isAdm ? 'Admin' : 'Contributor'}</span>
                 ${isSelf ? '<span class="text-[10px] font-bold text-audit-muted">(you)</span>' : ''}
               </div>
@@ -7664,7 +7760,7 @@
       } else {
         usersBody = `
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <input type="search" placeholder="Search users by name, email or role…" value="${escapeAttr(adminUserQuery)}" oninput="setAdminUserQuery(this.value)"
+            <input type="search" placeholder="Search users by username, email or role…" value="${escapeAttr(adminUserQuery)}" oninput="setAdminUserQuery(this.value)"
               class="w-full sm:w-72 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
             <button type="button" onclick="loadAdminUsers()" class="self-start sm:self-auto px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
           </div>
