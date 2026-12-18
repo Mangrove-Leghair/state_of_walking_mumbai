@@ -476,6 +476,38 @@
       align-self: flex-start;
       max-width: 100%;
     }
+    /* Search box inside the map toolbar (styled here so it doesn't depend on tailwind.css) */
+    #map-toolbar .map-search { position: relative; flex: 1 1 auto; min-width: 0; }
+    #map-toolbar .map-search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      width: 14px;
+      height: 14px;
+      transform: translateY(-50%);
+      color: #9CA3AF;
+      pointer-events: none;
+    }
+    #map-toolbar .map-search-input {
+      display: block;
+      width: 100%;
+      height: 34px;
+      margin: 0;
+      padding: 0 12px 0 32px;
+      border: 1px solid transparent;
+      border-radius: 9999px;
+      background: #F3F4F6;
+      color: #14181F;
+      font: inherit;
+      font-size: 12px;
+      line-height: 34px;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    #map-toolbar .map-search-input::placeholder { color: #9CA3AF; }
+    #map-toolbar .map-search-input::-webkit-search-decoration { -webkit-appearance: none; }
+    #map-toolbar .map-search-input:focus { outline: none; background: #FFFFFF; border-color: #FDC700; box-shadow: 0 0 0 2px rgba(253, 199, 0, 0.45); }
+
     /* Desktop: the search box fills the pill, the filter button is a round icon */
     @media (min-width: 1024px) {
       #map-toolbar { width: 100%; }
@@ -860,11 +892,10 @@
         <!-- Map toolbar: search, filters, inspector (floats on the map; chips on phones) -->
         <div id="dashboard-header-controls" class="pointer-events-auto">
           <div id="map-toolbar">
-            <div class="relative hidden lg:block flex-1 min-w-0">
-              <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
-              <input id="search-road-input" type="search" placeholder="Search road, ward, zoning…"
-                oninput="syncSearchInputs(this)"
-                class="w-full rounded-full bg-gray-100 border border-transparent pl-8 pr-3 h-[34px] text-xs text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:bg-white" />
+            <div class="map-search hidden lg:block">
+              <svg class="map-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+              <input id="search-road-input" type="search" placeholder="Search road, ward, zoning…" aria-label="Search roads"
+                oninput="syncSearchInputs(this)" class="map-search-input" />
             </div>
 
             <div id="filter-menu-wrap">
