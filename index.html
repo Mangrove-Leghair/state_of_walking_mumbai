@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mumbai State of Walking — Road Audit Dashboard &amp; Field Evaluator</title>
+  <title>Mumbai State of Walking - Mumbai's Street Walkability Dashboard</title>
 
   <!--
     ===========================================================================
@@ -825,10 +825,15 @@
         </div>
 
         <div id="dashboard-segment-list-card" class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl p-2.5 shadow-lg max-h-36 sm:max-h-44 overflow-y-auto">
-          <div class="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-gray-100">
+          <button id="segment-list-toggle" type="button" onclick="toggleSegmentList()" aria-expanded="true" aria-controls="dashboard-segment-list"
+            title="Show or hide the road list"
+            class="w-full flex items-center justify-between gap-2 px-1 pb-1.5 mb-1 border-b border-gray-100 rounded-md hover:bg-gray-50 transition text-left">
             <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Road Segments</span>
-            <span id="segment-list-count-label" class="text-[10px] font-bold text-audit-ink tabular-nums">0</span>
-          </div>
+            <span class="flex items-center gap-1.5">
+              <span id="segment-list-count-label" class="text-[10px] font-bold text-audit-ink tabular-nums">0</span>
+              <svg id="segment-list-chevron" class="w-3.5 h-3.5 text-audit-muted transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+            </span>
+          </button>
           <div id="dashboard-segment-list" class="space-y-1 text-xs">
             <div class="text-[11px] text-audit-muted px-1.5 py-1 flex items-center gap-2"><span class="sw-spinner" style="width:12px;height:12px;border-width:2px"></span>Loading road segments…</div>
           </div>
@@ -4226,6 +4231,10 @@
 
           polyline.bindPopup(() => buildPopupHtml(seg, slotFilter), { maxWidth: 300, autoPan: true });
 
+          polyline.on('dblclick', e => {
+            if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
+          });
+
           polyline.on('mouseover', () => {
             if (seg.id !== selectedSegmentId) polyline.setStyle({ weight: 7.5, opacity: 1 });
           });
@@ -4236,8 +4245,39 @@
 
           polyline.on('click', e => {
             if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
+            // Desktop double-click (two clicks on the same road within 450 ms): open the inspector.
+            // Detected by hand because the first click redraws the lines, which can swallow the browser's dblclick.
+            const now = Date.now();
+            const isDoubleClick = lastRoadClick.id === seg.id && now - lastRoadClick.at < 450;
+            lastRoadClick = { id: seg.id, at: isDoubleClick ? 0 : now };
+            if (!isInspectorDrawerMode() && isDoubleClick) {
+              // keep the map from zooming in on the same double-click
+              if (leafletMap && leafletMap.doubleClickZoom) {
+                leafletMap.doubleClickZoom.disable();
+                setTimeout(() => { try { leafletMap.doubleClickZoom.enable(); } catch (_) {} }, 500);
+              }
+              leafletMap?.closePopup();
+              inspectorOpen = true;
+              selectSegment(seg.id, false);
+              updateInspectorVisibility();
+              const content = byId('inspector-content');
+              if (content) content.scrollTop = 0;
+              return;
+            }
+            if (isInspectorDrawerMode()) {
+              // Phones: slide the inspector in with this road's details instead of a small popup
+              polyline.closePopup();
+              inspectorOpen = true;
+              selectSegment(seg.id, false);
+              updateInspectorVisibility();
+              const content = byId('inspector-content');
+              if (content) content.scrollTop = 0;
+              return;
+            }
             selectSegment(seg.id, false);
-            polyline.openPopup(e.latlng);
+            // selectSegment redraws the lines, so open the popup on the freshly drawn one
+            const freshLine = layerBySegmentId.get(seg.id) || polyline;
+            freshLine.openPopup(e.latlng);
           });
 
           segmentLayersGroup.addLayer(polyline);
@@ -4279,6 +4319,31 @@
           </button>
         </div>
       `;
+    }
+
+    let lastRoadClick = { id: null, at: 0 };
+
+    // ---- Road segment list: collapse / expand (remembered in this browser) ----
+    const SEGMENT_LIST_PREF_KEY = 'sow_segment_list_collapsed';
+    let segmentListCollapsed = false;
+    try { segmentListCollapsed = localStorage.getItem(SEGMENT_LIST_PREF_KEY) === '1'; } catch (_) {}
+
+    function applySegmentListCollapsed() {
+      const list = byId('dashboard-segment-list');
+      const btn = byId('segment-list-toggle');
+      const chevron = byId('segment-list-chevron');
+      if (list) list.classList.toggle('hidden', segmentListCollapsed);
+      if (btn) {
+        btn.setAttribute('aria-expanded', segmentListCollapsed ? 'false' : 'true');
+        ['pb-1.5', 'mb-1', 'border-b'].forEach(c => btn.classList.toggle(c, !segmentListCollapsed));
+      }
+      if (chevron) chevron.style.transform = segmentListCollapsed ? 'rotate(-90deg)' : '';
+    }
+
+    function toggleSegmentList() {
+      segmentListCollapsed = !segmentListCollapsed;
+      try { localStorage.setItem(SEGMENT_LIST_PREF_KEY, segmentListCollapsed ? '1' : '0'); } catch (_) {}
+      applySegmentListCollapsed();
     }
 
     function openInspectorForSegment(segId) {
@@ -9203,6 +9268,7 @@
         updateSavedCountBadge();
 
         initDashboardMap();
+        applySegmentListCollapsed();
         updateInspectorVisibility();
         syncExportDataPanelState();
         initMobilePullToReload();
