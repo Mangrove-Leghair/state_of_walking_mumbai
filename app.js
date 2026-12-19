@@ -1,0 +1,8339 @@
+// Mumbai State of Walking: app code (loaded by index.html)
+// =======================================================================
+// 1. DEFENSIVE DOM, HTML ESCAPING & SAFE RUNTIME HELPERS
+// =======================================================================
+function byId(id) {
+  if (!id || typeof document === 'undefined') return null;
+  return document.getElementById(id) || null;
+}
+
+function setElText(elOrId, text) {
+  const el = typeof elOrId === 'string' ? byId(elOrId) : elOrId;
+  if (el) el.textContent = text == null ? '' : String(text);
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeAttr(value) {
+  return escapeHtml(value).replace(/`/g, '&#96;');
+}
+
+function syncOverlayBackdropLock() {
+  try {
+    const weightsOpen = !byId('weights-info-panel')?.classList.contains('hidden');
+    const confirmOpen = !byId('confirm-action-modal')?.classList.contains('hidden')
+      || !byId('flag-modal')?.classList.contains('hidden');
+    if (document.body) {
+      document.body.classList.toggle('info-overlay-active', Boolean(weightsOpen || confirmOpen));
+    }
+  } catch (err) {
+    console.warn('syncOverlayBackdropLock error:', err);
+  }
+}
+
+function surfaceRuntimeError(contextLabel, err) {
+  console.error(`[${contextLabel}]`, err);
+  const friendly = `${contextLabel}: ${err?.message || 'Unexpected error occurred.'}`;
+  try {
+    if (appMode === 'dashboard') {
+      showToast(friendly, 'warn');
+    } else {
+      showBanner(friendly, 'warn', 6000);
+    }
+  } catch (_) {}
+}
+
+// =======================================================================
+// 2. SUPABASE CONFIGURATION, SESSION ANONYMOUS NAME & AUTH STATE
+// =======================================================================
+const SUPABASE_URL = 'https://mqnvywdmmgcgphtautur.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_t4pgl5-Yiom3KE3oB2v0Cw_A9ImXn8L';
+
+const DOCS_ANON_ANIMALS = [
+  'Aardvark', 'Axolotl', 'Binturong', 'Capybara', 'Cheetah', 'Chinchilla',
+  'Fennec Fox', 'Flamingo', 'Hedgehog', 'Heron', 'Iguana', 'Jackal',
+  'Kangaroo', 'Koala', 'Lemur', 'Lynx', 'Manatee', 'Meerkat',
+  'Mongoose', 'Narwhal', 'Ocelot', 'Okapi', 'Pangolin', 'Pelican',
+  'Platypus', 'Quokka', 'Red Panda', 'Raccoon', 'Seahorse', 'Sunbird',
+  'Tapir', 'Toucan', 'Wombat'
+];
+
+function generateSessionAnonymousName() {
+  try {
+    const animal = DOCS_ANON_ANIMALS[Math.floor(Math.random() * DOCS_ANON_ANIMALS.length)] || 'Walker';
+    return `Anonymous ${animal}`;
+  } catch (_) {
+    return 'Anonymous Walker';
+  }
+}
+
+let sessionAnonymousReviewerName = generateSessionAnonymousName();
+
+function getEffectiveReviewerName(rawVal) {
+  const trimmed = String(rawVal ?? '').trim();
+  return trimmed || sessionAnonymousReviewerName;
+}
+
+let supabaseSyncState = {
+  status: 'checking',
+  message: 'Checking connection...'
+};
+
+function updateSupabaseStatusDisplay(status) {
+  try {
+    const normalized = status === 'connected' ? 'connected' : (status === 'error' ? 'error' : 'checking');
+    const displayText = normalized === 'connected'
+      ? 'Connected'
+      : (normalized === 'error' ? 'Disconnected' : 'Checking connection...');
+    supabaseSyncState = { status: normalized, message: displayText };
+
+    document.querySelectorAll('[data-supabase-status-dot]').forEach(dot => {
+      dot.className = 'w-2 h-2 rounded-full shrink-0 ';
+      if (normalized === 'connected') dot.className += 'bg-emerald-500';
+      else if (normalized === 'error') dot.className += 'bg-amber-500';
+      else dot.className += 'bg-amber-400';
+    });
+
+    document.querySelectorAll('[data-supabase-status-label]').forEach(el => {
+      el.textContent = displayText;
+    });
+  } catch (err) {
+    console.warn('updateSupabaseStatusDisplay guard:', err);
+  }
+}
+
+function hasValidSupabaseConfig() {
+  const cleanUrl = String(SUPABASE_URL || '').trim();
+  const cleanKey = String(SUPABASE_PUBLISHABLE_KEY || '').trim();
+  if (!cleanUrl || !cleanKey) return false;
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cleanUrl)) return false;
+  return true;
+}
+
+let supabaseClient = null;
+function initSupabaseClient() {
+  try {
+    if (window.supabase && typeof window.supabase.createClient === 'function' && hasValidSupabaseConfig()) {
+      supabaseClient = window.supabase.createClient(
+        SUPABASE_URL.trim().replace(/\/+$/, ''),
+        SUPABASE_PUBLISHABLE_KEY.trim()
+      );
+    }
+  } catch (initErr) {
+    console.warn('Supabase client init error:', initErr);
+    supabaseClient = null;
+  }
+  return supabaseClient;
+}
+initSupabaseClient();
+
+function isSupabaseReady() {
+  return Boolean(supabaseClient);
+}
+
+let currentAuthSession = null;
+
+// ---- Unsaved-changes guard for the Submit Audit / Edit form ----
+let trackedAuditSession = null;
+let auditFormDirty = false;
+
+function markAuditFormDirty() {
+  if (currentSession && trackedAuditSession === currentSession) auditFormDirty = true;
+}
+
+function hasUnsavedAuditChanges() {
+  return appMode === 'audit' && currentView === 'audit' && auditFormDirty &&
+    !isSubmittingAudit && trackedAuditSession === currentSession;
+}
+
+// Runs `action` straight away, or after the user confirms discarding unsaved form changes.
+function guardLeaveAuditForm(action, applies) {
+  if (applies === false || !hasUnsavedAuditChanges()) {
+    action();
+    return;
+  }
+  requestUserConfirmation(
+    'Discard unsaved changes?',
+    'You have unsaved changes in this form. If you leave now they will be lost.',
+    { confirmLabel: 'Discard changes', cancelLabel: 'Keep editing' }
+  ).then(ok => {
+    if (ok) {
+      auditFormDirty = false;
+      action();
+    }
+  });
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (hasUnsavedAuditChanges()) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+// ---- Accounts & roles ----
+// Anyone can submit (signed in or not). Signed-in users get a contributions dashboard.
+// Only users whose profiles.role is 'admin' can edit, delete or jump to entries.
+// The role is enforced by Supabase row-level security (see supabase-setup.sql); the UI only mirrors it.
+let currentUserProfile = null;      // { id, username, display_name, role }
+let profileLoadState = 'idle';      // idle | loading | ok | missing-table | error
+let passwordRecoveryMode = false;
+
+function isSignedIn() {
+  return Boolean(currentAuthSession && currentAuthSession.user);
+}
+
+function currentUserId() {
+  return isSignedIn() ? String(currentAuthSession.user.id) : null;
+}
+
+function isAdminUser() {
+  return isSignedIn() && currentUserProfile?.role === 'admin' && currentUserProfile?.id === currentUserId();
+}
+
+// Kept for older call sites: "authorized" now means "can manage entries" (admin).
+function isAuthorizedUser() {
+  return isAdminUser();
+}
+
+function currentUserDisplayName() {
+  if (!isSignedIn()) return '';
+  const u = currentAuthSession.user;
+  const fromProfile = String(currentUserProfile?.username || currentUserProfile?.display_name || '').trim();
+  const fromMeta = String(u.user_metadata?.full_name || u.user_metadata?.name || '').trim();
+  const fromEmail = String(u.email || '').split('@')[0];
+  return fromProfile || fromMeta || fromEmail || 'Contributor';
+}
+
+async function loadCurrentUserProfile() {
+  if (!isSupabaseReady() || !isSignedIn()) {
+    currentUserProfile = null;
+    profileLoadState = 'idle';
+    return null;
+  }
+  const uid = currentUserId();
+  if (currentUserProfile?.id === uid && profileLoadState === 'ok') return currentUserProfile;
+  profileLoadState = 'loading';
+  try {
+    let { data, error } = await supabaseClient
+      .from('profiles')
+      .select('id, username, display_name, role, show_on_leaderboard')
+      .eq('id', uid)
+      .maybeSingle();
+    if (error && /show_on_leaderboard/i.test(String(error.message || ''))) {
+      // Database not updated for the leaderboard setting yet
+      ({ data, error } = await supabaseClient
+        .from('profiles')
+        .select('id, username, display_name, role')
+        .eq('id', uid)
+        .maybeSingle());
+    }
+    if (error && /username/i.test(String(error.message || ''))) {
+      // Older database without the username column: load what is there
+      ({ data, error } = await supabaseClient
+        .from('profiles')
+        .select('id, display_name, role')
+        .eq('id', uid)
+        .maybeSingle());
+    }
+    if (error) {
+      profileLoadState = /does not exist|schema cache|relation/i.test(String(error.message || '')) ? 'missing-table' : 'error';
+      currentUserProfile = { id: uid, display_name: '', role: 'contributor' };
+      return currentUserProfile;
+    }
+    currentUserProfile = data
+      ? { id: uid, username: data.username || '', display_name: data.display_name || '', role: data.role === 'admin' ? 'admin' : 'contributor', showOnLeaderboard: data.show_on_leaderboard !== false }
+      : { id: uid, display_name: '', role: 'contributor' };
+    profileLoadState = 'ok';
+    return currentUserProfile;
+  } catch (_) {
+    profileLoadState = 'error';
+    currentUserProfile = { id: uid, display_name: '', role: 'contributor' };
+    return currentUserProfile;
+  }
+}
+
+async function verifyActiveAuthSession() {
+  if (!isSupabaseReady()) {
+    currentAuthSession = null;
+    currentUserProfile = null;
+    renderAuthUiState();
+    return null;
+  }
+  try {
+    const { data, error } = await withTimeout(supabaseClient.auth.getSession(), 10000, 'Checking sign-in');
+    if (error) {
+      currentAuthSession = null;
+      currentUserProfile = null;
+      renderAuthUiState();
+      return null;
+    }
+    currentAuthSession = data?.session || null;
+    await loadCurrentUserProfile();
+    renderAuthUiState();
+    return currentAuthSession;
+  } catch (_) {
+    currentAuthSession = null;
+    currentUserProfile = null;
+    renderAuthUiState();
+    return null;
+  }
+}
+
+// Returns the session only when the signed-in user is an admin.
+async function verifyAdminSession(actionLabel) {
+  const session = await verifyActiveAuthSession();
+  if (session && session.user && isAdminUser()) return session;
+  const msg = session && session.user
+    ? `Only admins can ${actionLabel}. Ask an admin to grant you access.`
+    : `Sign in with an admin account to ${actionLabel}.`;
+  if (appMode === 'dashboard') showToast(msg, 'warn');
+  else showBanner(msg, 'warn', 5000);
+  return null;
+}
+
+function getAuthRedirectUrl() {
+  try {
+    return `${window.location.origin}${window.location.pathname}`;
+  } catch (_) {
+    return undefined;
+  }
+}
+
+// ---- Usernames: 3-20 characters, lowercase letters, numbers and underscores; unique (enforced by the database) ----
+const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
+
+function normalizeUsername(raw) {
+  return String(raw || '').trim().replace(/^@/, '').toLowerCase();
+}
+
+function usernameProblem(name) {
+  if (!name) return 'Choose a username.';
+  if (name.length < 3) return 'Use at least 3 characters.';
+  if (name.length > 20) return 'Use 20 characters or fewer.';
+  if (!USERNAME_PATTERN.test(name)) return 'Use only letters, numbers and underscores.';
+  return '';
+}
+
+// Returns true / false, or null when the check could not be made.
+async function isUsernameAvailable(name) {
+  if (!isSupabaseReady()) return null;
+  try {
+    const { data, error } = await supabaseClient.rpc('username_available', { name });
+    if (error) return null;
+    return Boolean(data);
+  } catch (_) {
+    return null;
+  }
+}
+
+let usernameCheckTimer = null;
+let usernameCheckSeq = 0;
+// Live "available / taken" hint under a username box.
+function onUsernameInput(inputEl, hintId, currentName) {
+  const hint = byId(hintId);
+  if (!hint || !inputEl) return;
+  const name = normalizeUsername(inputEl.value);
+  clearTimeout(usernameCheckTimer);
+  const setHint = (text, tone) => {
+    hint.textContent = text;
+    hint.className = tone === 'ok'
+      ? 'mt-1 text-[11px] font-semibold text-emerald-700'
+      : (tone === 'bad' ? 'mt-1 text-[11px] font-semibold text-rose-700' : 'mt-1 text-[11px] text-audit-muted');
+  };
+  const problem = usernameProblem(name);
+  if (problem) { setHint(problem, name ? 'bad' : 'muted'); return; }
+  if (currentName && name === currentName) { setHint('This is your current username.', 'muted'); return; }
+  setHint('Checking…', 'muted');
+  const seq = ++usernameCheckSeq;
+  usernameCheckTimer = setTimeout(async () => {
+    const free = await isUsernameAvailable(name);
+    if (seq !== usernameCheckSeq) return;
+    if (free === true) setHint(`@${name} is available.`, 'ok');
+    else if (free === false) setHint(`@${name} is taken. Try another.`, 'bad');
+    else setHint('Could not check right now; we will check when you save.', 'muted');
+  }, 350);
+}
+
+async function signUpWithEmail(username, email, password) {
+  const name = normalizeUsername(username);
+  const problem = usernameProblem(name);
+  if (problem) {
+    showBanner(problem, 'warn', 4000);
+    return false;
+  }
+  if (!isSupabaseReady()) {
+    showBanner('Sign-up is unavailable because the database is not connected.', 'warn', 5000);
+    return false;
+  }
+  if (!email || !password) {
+    showBanner('Please enter an email and a password.', 'warn', 4000);
+    return false;
+  }
+  if (password.length < 8) {
+    showBanner('Please use a password of at least 8 characters.', 'warn', 4000);
+    return false;
+  }
+  if (await isUsernameAvailable(name) === false) {
+    showBanner(`The username @${name} is taken. Please choose another.`, 'warn', 5000);
+    return false;
+  }
+  try {
+    const { data, error } = await supabaseClient.auth.signUp({
+      email,
+      password,
+      options: {
+        // The database turns this into the profile's username (see supabase-setup.sql)
+        data: { username: name, full_name: name },
+        emailRedirectTo: getAuthRedirectUrl()
+      }
+    });
+    if (error) {
+      showBanner(`Could not create the account: ${error.message}`, 'warn', 6000);
+      return false;
+    }
+    if (data?.session) {
+      currentAuthSession = data.session;
+      await loadCurrentUserProfile();
+      renderAuthUiState();
+      showBanner('Account created. Your audits will now count toward your dashboard.', 'success', 5000);
+    } else {
+      showBanner(`Account created. Check ${email} for a confirmation link, then sign in.`, 'success', 9000);
+    }
+    return true;
+  } catch (err) {
+    showBanner(`Could not create the account: ${err?.message || err}`, 'warn', 6000);
+    return false;
+  }
+}
+
+async function sendPasswordReset(email) {
+  if (!isSupabaseReady()) return;
+  if (!email) {
+    showBanner('Type your email above first, then press "Forgot password?".', 'info', 4500);
+    return;
+  }
+  try {
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: getAuthRedirectUrl() });
+    if (error) showBanner(`Could not send the reset email: ${error.message}`, 'warn', 6000);
+    else showBanner(`If ${email} has an account, a password reset link is on its way.`, 'success', 7000);
+  } catch (err) {
+    showBanner(`Could not send the reset email: ${err?.message || err}`, 'warn', 6000);
+  }
+}
+
+async function setNewPassword(password) {
+  if (!isSupabaseReady()) return;
+  if (!password || password.length < 8) {
+    showBanner('Please use a password of at least 8 characters.', 'warn', 4000);
+    return;
+  }
+  try {
+    const { error } = await supabaseClient.auth.updateUser({ password });
+    if (error) {
+      showBanner(`Could not update the password: ${error.message}`, 'warn', 6000);
+      return;
+    }
+    passwordRecoveryMode = false;
+    showBanner('Password updated.', 'success', 4000);
+    renderAccountView();
+  } catch (err) {
+    showBanner(`Could not update the password: ${err?.message || err}`, 'warn', 6000);
+  }
+}
+
+async function signOutCurrentUser() {
+  try {
+    if (isSupabaseReady()) await supabaseClient.auth.signOut({ scope: 'local' });
+  } catch (_) {}
+  currentAuthSession = null;
+  currentUserProfile = null;
+  profileLoadState = 'idle';
+  adminUsersState = 'idle';
+  adminUsersCache = [];
+  renderAuthUiState();
+  showBanner('Signed out. You can keep submitting audits without an account.', 'info', 4000);
+}
+
+async function saveUsername(raw) {
+  if (!isSignedIn() || !isSupabaseReady()) return;
+  const name = normalizeUsername(raw);
+  const problem = usernameProblem(name);
+  if (problem) {
+    showBanner(problem, 'warn', 4000);
+    return;
+  }
+  if (name === normalizeUsername(currentUserProfile?.username)) {
+    showBanner('That is already your username.', 'info', 3000);
+    return;
+  }
+  try {
+    const { error } = await supabaseClient.from('profiles')
+      .update({ username: name, display_name: name })
+      .eq('id', currentUserId());
+    if (error) {
+      const taken = error.code === '23505' || /duplicate|unique/i.test(String(error.message || ''));
+      showBanner(taken ? `The username @${name} is taken. Please choose another.` : `Could not save the username: ${error.message}`, 'warn', 6000);
+      return;
+    }
+    currentUserProfile = { ...(currentUserProfile || { id: currentUserId(), role: 'contributor' }), username: name, display_name: name };
+    const selfRow = (adminUsersCache || []).find(u => String(u.id) === currentUserId());
+    if (selfRow) { selfRow.username = name; selfRow.display_name = name; }
+    renderAuthUiState();
+    showBanner(`Your username is now @${name}. New audits will show it as the reviewer.`, 'success', 4500);
+  } catch (err) {
+    showBanner(`Could not save the username: ${err?.message || err}`, 'warn', 6000);
+  }
+}
+
+function renderHeaderAccountButton() {
+  const label = byId('header-account-label');
+  const avatar = byId('header-account-avatar');
+  const badge = byId('header-admin-badge');
+  const btn = byId('header-account-btn');
+  const signedIn = isSignedIn();
+  const isActive = appMode === 'audit' && currentView === 'account';
+  if (label) label.textContent = signedIn ? currentUserDisplayName() : 'Sign in';
+  if (avatar) {
+    if (signedIn) {
+      avatar.title = currentUserDisplayName();
+      avatar.textContent = (currentUserDisplayName().trim()[0] || 'U').toUpperCase();
+      avatar.className = isActive
+        ? 'w-7 h-7 rounded-full bg-audit-ink text-audit-accent flex items-center justify-center text-xs font-extrabold'
+        : 'w-7 h-7 rounded-full bg-audit-accent text-audit-ink flex items-center justify-center text-xs font-extrabold';
+    } else {
+      avatar.innerHTML = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>';
+      avatar.className = isActive
+        ? 'w-7 h-7 rounded-full bg-audit-ink/20 text-audit-ink flex items-center justify-center text-xs font-extrabold'
+        : 'w-7 h-7 rounded-full bg-white/15 text-white flex items-center justify-center text-xs font-extrabold';
+    }
+  }
+  if (badge) badge.classList.toggle('hidden', !isAdminUser());
+  if (btn) {
+    // Signed in: just the avatar (plus Admin badge). Signed out: avatar + "Sign in".
+    const pad = signedIn ? (isAdminUser() ? ' pr-1.5' : ' pr-1') : ' pr-1 sm:pr-3';
+    btn.className = (isActive
+      ? 'inline-flex items-center gap-1.5 h-9 rounded-full bg-audit-accent text-audit-ink border border-audit-accent pl-1 text-xs font-bold transition shrink-0'
+      : 'inline-flex items-center gap-1.5 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 pl-1 text-white text-xs font-bold transition shrink-0') + pad;
+    if (label) label.className = signedIn ? 'hidden' : 'hidden sm:inline whitespace-nowrap';
+    btn.title = signedIn ? 'My contributions' : 'Sign in or create an account';
+  }
+}
+
+function renderSignedInJumpToReviewSlot() {
+  const slotEl = byId('signed-in-jump-to-review-slot');
+  if (!slotEl) return;
+
+  const signedIn = isAdminUser();
+  if (!signedIn) {
+    slotEl.innerHTML = '';
+    slotEl.classList.add('hidden');
+    return;
+  }
+
+  slotEl.classList.remove('hidden');
+  slotEl.innerHTML = `
+    <button id="jump-to-review-btn" type="button" onclick="jumpToReviewFromFilter(event)"
+      class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-extrabold bg-audit-ink text-audit-accent hover:bg-gray-800 transition whitespace-nowrap inline-flex items-center gap-1.5">
+      <span>Jump to Review</span>
+    </button>
+  `;
+}
+
+function renderAuthUiState() {
+  try {
+    const signedIn = isSignedIn();
+    const admin = isAdminUser();
+    if (!admin && currentSession?.isEditingSavedEntry) {
+      currentSession = createBlankSession();
+      roadSourceMode = 'new';
+      showExistingPicker = false;
+      if (appMode === 'audit' && currentView === 'audit') {
+        currentView = 'saved';
+        syncModeAndViewVisibility();
+      }
+    }
+    const statusEl = byId('saved-auth-status');
+    const linkEl = byId('saved-auth-link');
+
+    if (statusEl) {
+      statusEl.textContent = admin
+        ? `Signed in as ${currentUserDisplayName()} (admin). You can edit, delete and jump to entries. `
+        : (signedIn
+          ? `Signed in as ${currentUserDisplayName()}. Editing and deleting entries is limited to admins. `
+          : 'Admins: sign in to edit or delete entries. ');
+    }
+    if (linkEl) {
+      linkEl.textContent = signedIn ? 'My account' : 'Sign in';
+    }
+
+    renderHeaderAccountButton();
+    renderSignedInJumpToReviewSlot();
+
+    if (appMode === 'audit' && currentView === 'audit') {
+      renderFieldAuditView();
+    }
+    if (currentView === 'saved') {
+      renderSavedRoadsView();
+    }
+    if (currentView === 'account') {
+      renderAccountView();
+    }
+    if (appMode === 'dashboard' && selectedSegmentId) {
+      const slotFilter = byId('timing-filter-select')?.value || 'all';
+      renderInspectorForSegment(selectedSegmentId, slotFilter);
+    }
+  } catch (err) {
+    surfaceRuntimeError('Auth UI State', err);
+  }
+}
+
+// Older code paths asked to open the inline sign-in form; it now lives on the Account page.
+function toggleSavedAuthForm(show, event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  if (show === false) return;
+  switchView('account');
+}
+
+function handleAuthLinkClick(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  switchView('account');
+}
+
+async function performEmailPasswordSignIn(email, password) {
+  if (!isSupabaseReady()) {
+    showBanner('Sign-in is unavailable because the database is not connected.', 'warn');
+    return false;
+  }
+  if (!email || !password) {
+    showBanner('Please enter both email and password.', 'warn');
+    return false;
+  }
+
+  try {
+    const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+    if (error) {
+      showBanner(`Sign in failed: ${error.message}`, 'warn');
+      return false;
+    }
+    currentAuthSession = data?.session || null;
+    await loadCurrentUserProfile();
+    renderAuthUiState();
+    await refreshFromCloud(false);
+    showBanner(isAdminUser()
+      ? `Welcome back, ${currentUserDisplayName()}. Admin tools are switched on.`
+      : `Welcome back, ${currentUserDisplayName()}. Your audits will count toward your dashboard.`, 'success', 4500);
+    return true;
+  } catch (_) {
+    showBanner('Unable to sign in right now.', 'warn');
+    return false;
+  }
+}
+
+function requestUserConfirmation(title, message, opts = {}) {
+  return new Promise(resolve => {
+    const modal = byId('confirm-action-modal');
+    const titleEl = byId('confirm-modal-title');
+    const msgEl = byId('confirm-modal-message');
+    const cancelBtn = byId('confirm-modal-cancel-btn');
+    const confirmBtn = byId('confirm-modal-confirm-btn');
+
+    if (!modal || !cancelBtn || !confirmBtn) {
+      resolve(false);
+      return;
+    }
+
+    confirmBtn.textContent = (opts && opts.confirmLabel) || 'Delete';
+    // Red for destructive actions (default); yellow for ordinary "go ahead" choices
+    confirmBtn.className = opts && opts.tone === 'neutral'
+      ? 'px-4 py-2 rounded-xl text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition'
+      : 'px-4 py-2 rounded-xl text-xs font-extrabold bg-rose-600 text-white hover:bg-rose-700 transition';
+    cancelBtn.textContent = (opts && opts.cancelLabel) || 'Cancel';
+    if (titleEl) titleEl.textContent = title || 'Confirm Deletion';
+    if (msgEl) msgEl.textContent = message || 'Are you sure you want to delete this item?';
+
+    const cleanup = result => {
+      modal.classList.add('hidden');
+      syncOverlayBackdropLock();
+      cancelBtn.removeEventListener('click', onCancel);
+      confirmBtn.removeEventListener('click', onConfirm);
+      resolve(result);
+    };
+
+    const onCancel = () => cleanup(false);
+    const onConfirm = () => cleanup(true);
+
+    cancelBtn.addEventListener('click', onCancel);
+    confirmBtn.addEventListener('click', onConfirm);
+    modal.classList.remove('hidden');
+    syncOverlayBackdropLock();
+  });
+}
+
+// =======================================================================
+// 3. FOOTPATH WIDTH × DENSITY LEVEL MATRIX
+// =======================================================================
+
+const ZONING_OPTIONS = [
+  'Residential',
+  'Mixed use',
+  'Commercial',
+  'Civic',
+  'Industrial',
+  'Transport Hub'
+];
+
+const DENSITY_OPTIONS = [
+  'Low Density',
+  'Medium Density',
+  'High Density'
+];
+
+const WIDTH_DENSITY_MATRIX = [
+  {
+    code: 'lt_0_9',
+    label: '< 0.9 m',
+    fullLabel: '< 0.9 m (Too narrow for 1 person)',
+    criteria: 'Very cramped; narrower than a single comfortable walker and forces squeezing or stepping off.',
+    scores: {
+      'Low Density': 0,
+      'Medium Density': 0,
+      'High Density': 0
+    }
+  },
+  {
+    code: '0_9_to_1_2',
+    label: '0.9 – 1.2 m',
+    fullLabel: '0.9 – 1.2 m (Tight for 1 person)',
+    criteria: 'Cramped single-file passage; tight shoulder clearance and zero room to pass oncoming walkers.',
+    scores: {
+      'Low Density': 35,
+      'Medium Density': 20,
+      'High Density': 10
+    }
+  },
+  {
+    code: '1_2_to_2_0',
+    label: '1.2 – 2.0 m',
+    fullLabel: '1.2 – 2.0 m (Tight for 2 people)',
+    criteria: 'Fits up to 2 people side by side in tight quarters, but feels cramped when passing or when bags/strollers meet.',
+    scores: {
+      'Low Density': 65,
+      'Medium Density': 50,
+      'High Density': 30
+    }
+  },
+  {
+    code: '2_0_to_3_0',
+    label: '2.0 – 3.0 m',
+    fullLabel: '2.0 – 3.0 m (2–3 people side by side)',
+    criteria: 'Comfortable for 2 people walking side by side with room for a 3rd person to pass.',
+    scores: {
+      'Low Density': 80,
+      'Medium Density': 70,
+      'High Density': 50
+    }
+  },
+  {
+    code: '3_0_to_5_0',
+    label: '3.0 – 5.0 m',
+    fullLabel: '3.0 – 5.0 m (3–4 walkers abreast)',
+    criteria: 'Spacious for 3 to 4 people walking side by side with easy passing.',
+    scores: {
+      'Low Density': 95,
+      'Medium Density': 85,
+      'High Density': 70
+    }
+  },
+  {
+    code: '5_0_to_7_0',
+    label: '5.0 – 7.0 m',
+    fullLabel: '5.0 – 7.0 m (Very wide)',
+    criteria: 'Broad walkway handling steady multi-directional foot traffic.',
+    scores: {
+      'Low Density': 100,
+      'Medium Density': 95,
+      'High Density': 85
+    }
+  },
+  {
+    code: '7_0_to_10_0',
+    label: '7.0 – 10.0 m',
+    fullLabel: '7.0 – 10.0 m (Broad avenue walkway)',
+    criteria: 'Wide corridor supporting heavy pedestrian volume and buffers.',
+    scores: {
+      'Low Density': 100,
+      'Medium Density': 100,
+      'High Density': 95
+    }
+  },
+  {
+    code: 'gt_10_0',
+    label: '> 10.0 m',
+    fullLabel: '> 10.0 m (Civic promenade)',
+    criteria: 'Expansive open walkway with ample space even at peak density.',
+    scores: {
+      'Low Density': 100,
+      'Medium Density': 100,
+      'High Density': 100
+    }
+  }
+];
+
+function normalizeZoningValue(rawZoning, legacyCombined = '') {
+  const candidate = String(rawZoning || '').trim();
+  if (ZONING_OPTIONS.includes(candidate)) return candidate;
+  const lower = `${candidate} ${legacyCombined}`.toLowerCase().trim();
+  if (!lower) return 'Residential';
+  if (/transport|station|depot|terminal|bus|rail|metro|hub/.test(lower)) return 'Transport Hub';
+  if (/industrial|factory|warehouse|manufacturing|freight|midc/.test(lower)) return 'Industrial';
+  if (/mixed/.test(lower)) return 'Mixed use';
+  if (/commercial|market|shop|retail|bazaar|office/.test(lower)) return 'Commercial';
+  if (/civic|institutional|school|hospital|government|public/.test(lower)) return 'Civic';
+  if (/residential|housing|apartment|colony/.test(lower)) return 'Residential';
+  return 'Residential';
+}
+
+function normalizeDensityValue(rawDensity, legacyCombined = '') {
+  const candidate = String(rawDensity || '').trim();
+  if (DENSITY_OPTIONS.includes(candidate)) return candidate;
+  const lower = `${candidate} ${legacyCombined}`.toLowerCase();
+  if (/high|dense|crowded|busy/.test(lower)) return 'High Density';
+  if (/low|quiet|sparse|light/.test(lower)) return 'Low Density';
+  return 'Medium Density';
+}
+
+function getWidthBandByCode(bandCode) {
+  return WIDTH_DENSITY_MATRIX.find(b => b.code === bandCode) || WIDTH_DENSITY_MATRIX[3];
+}
+
+function computeMatrixWidthScore(bandCode, density) {
+  const d = normalizeDensityValue(density);
+  const band = getWidthBandByCode(bandCode);
+  const val = band?.scores?.[d];
+  return Number.isFinite(Number(val)) ? Number(val) : 50;
+}
+
+function describeMatrixWidthScore(bandCode, density) {
+  const d = normalizeDensityValue(density);
+  const band = getWidthBandByCode(bandCode);
+  const score = computeMatrixWidthScore(bandCode, d);
+  return `${band.label} at ${d} = ${score} / 100 (${band.criteria})`;
+}
+
+function getWidthLevelsForDensity(density) {
+  const d = normalizeDensityValue(density);
+  return WIDTH_DENSITY_MATRIX.map(band => {
+    const score = computeMatrixWidthScore(band.code, d);
+    return {
+      code: band.code,
+      score,
+      title: `${score} · ${band.fullLabel}`,
+      criteria: `${band.criteria} (${d})`
+    };
+  });
+}
+
+function getParameterLevels(paramDef, density = 'Medium Density') {
+  if (!paramDef) return [];
+  if (paramDef.id === 'footpath') {
+    return getWidthLevelsForDensity(density);
+  }
+  return Array.isArray(paramDef.levels) ? paramDef.levels : [];
+}
+
+function inferWidthBandCodeFromScore(scoreVal, density = 'Medium Density') {
+  const d = normalizeDensityValue(density);
+  const n = Number(scoreVal);
+  if (!Number.isFinite(n)) return '2_0_to_3_0';
+  let bestBand = WIDTH_DENSITY_MATRIX[0];
+  let bestDiff = Infinity;
+  WIDTH_DENSITY_MATRIX.forEach(band => {
+    const s = computeMatrixWidthScore(band.code, d);
+    const diff = Math.abs(s - n);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestBand = band;
+    }
+  });
+  return bestBand.code;
+}
+
+// =======================================================================
+// 4. MMR BOUNDARY & 8 WEIGHTED PARAMETERS (SUM = 100%)
+// =======================================================================
+
+const MAX_WAYPOINTS = 50;
+
+const MMR_GEOJSON_LNG_LAT = [
+  [72.706269, 19.682343],
+  [72.6958449, 19.4752092],
+  [72.7191908, 19.4033363],
+  [72.7520669, 19.2408454],
+  [72.7740395, 19.0631179],
+  [72.7520669, 18.9748319],
+  [72.790519, 18.8670076],
+  [72.86605, 18.9007914],
+  [72.8907693, 18.8358166],
+  [72.8344643, 18.8059197],
+  [72.8064649, 18.6860436],
+  [72.8552168, 18.6144789],
+  [72.9805296, 18.6515662],
+  [73.1119556, 18.6850317],
+  [73.1195087, 18.7403114],
+  [73.1222553, 18.8085731],
+  [73.1435413, 18.8313208],
+  [73.1854266, 18.8677108],
+  [73.2348651, 18.83587],
+  [73.3495349, 18.7474639],
+  [73.364858, 18.777172],
+  [73.459055, 18.8972241],
+  [73.462835, 18.967307],
+  [73.4508152, 19.0037305],
+  [73.3684178, 19.0167144],
+  [73.3436985, 19.1023828],
+  [73.4041233, 19.0997875],
+  [73.4178562, 19.1620649],
+  [73.3436985, 19.247658],
+  [73.327219, 19.3591214],
+  [73.2255955, 19.4964018],
+  [73.2283421, 19.5559401],
+  [73.2558079, 19.5844072],
+  [73.3217259, 19.6439131],
+  [73.3656712, 19.7137396],
+  [73.3162327, 19.8300494],
+  [73.1926365, 19.8042101],
+  [73.0827732, 19.7085683],
+  [72.964791, 19.73723],
+  [72.9756565, 19.7861201],
+  [72.9756565, 19.8765495],
+  [72.8438206, 19.8791324],
+  [72.6213475, 19.8662173],
+  [72.706269, 19.682343]
+];
+
+const MMR_POLYGON = MMR_GEOJSON_LNG_LAT.map(([lng, lat]) => [lat, lng]);
+
+const MMR_BOUNDS = MMR_POLYGON.reduce(
+  (acc, [lat, lng]) => ({
+    minLat: Math.min(acc.minLat, lat),
+    maxLat: Math.max(acc.maxLat, lat),
+    minLng: Math.min(acc.minLng, lng),
+    maxLng: Math.max(acc.maxLng, lng)
+  }),
+  { minLat: Infinity, maxLat: -Infinity, minLng: Infinity, maxLng: -Infinity }
+);
+
+function sanitizeCoordPoint(rawPt) {
+  if (!rawPt) return null;
+  if (Array.isArray(rawPt) && rawPt.length >= 2) {
+    const lat = Number(rawPt[0]);
+    const lng = Number(rawPt[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return { lat: Math.round(lat * 1000000) / 1000000, lng: Math.round(lng * 1000000) / 1000000 };
+  }
+  if (typeof rawPt === 'object') {
+    const lat = Number(rawPt.lat ?? rawPt.latitude);
+    const lng = Number(rawPt.lng ?? rawPt.lon ?? rawPt.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return {
+      lat: Math.round(lat * 1000000) / 1000000,
+      lng: Math.round(lng * 1000000) / 1000000
+    };
+  }
+  return null;
+}
+
+function isPointWithinMMR(pt) {
+  const clean = sanitizeCoordPoint(pt);
+  if (!clean) return false;
+  const { lat, lng } = clean;
+  if (
+    lat < MMR_BOUNDS.minLat ||
+    lat > MMR_BOUNDS.maxLat ||
+    lng < MMR_BOUNDS.minLng ||
+    lng > MMR_BOUNDS.maxLng
+  ) {
+    return false;
+  }
+
+  let inside = false;
+  for (let i = 0, j = MMR_POLYGON.length - 1; i < MMR_POLYGON.length; j = i++) {
+    const xi = MMR_POLYGON[i][1];
+    const yi = MMR_POLYGON[i][0];
+    const xj = MMR_POLYGON[j][1];
+    const yj = MMR_POLYGON[j][0];
+
+    const intersect =
+      yi > lat !== yj > lat &&
+      lng < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function validateRouteWithinMMR(pts) {
+  if (!Array.isArray(pts) || pts.length === 0) return { ok: true };
+  const outIdx = pts.findIndex(pt => !isPointWithinMMR(pt));
+  if (outIdx !== -1) {
+    return {
+      ok: false,
+      index: outIdx,
+      point: pts[outIdx],
+      message: `Waypoint #${outIdx + 1} is outside the Mumbai Metropolitan Region (MMR). All route points must stay inside MMR.`
+    };
+  }
+  return { ok: true };
+}
+
+const TIMING_SLOTS = [
+  { id: 'morning', label: 'Morning' },
+  { id: 'afternoon', label: 'Afternoon' },
+  { id: 'evening', label: 'Evening' },
+  { id: 'night', label: 'Night' }
+];
+
+const PARAMETERS = [
+  {
+    id: 'footpath',
+    name: 'Footpath width',
+    weight: 17,
+    textFieldLabel: 'Footpath width Notes',
+    textFieldPlaceholder: 'Describe total footpath width or any obstacles on the edge...',
+    levels: getWidthLevelsForDensity('Medium Density')
+  },
+  {
+    id: 'continuity',
+    name: 'Continuity, Kerbs & Obstacles',
+    weight: 13,
+    hint: 'Common obstacles: vendors, parking, bus stops, poles, entrance ramps. Count them only if they get in the way of walking. Ramps count only at crossings and junctions.',
+    textFieldLabel: 'Continuity, Kerbs & Obstacles Notes',
+    textFieldPlaceholder: 'Note gaps in the footpath, missing crossing ramps, or what is in the way...',
+    levels: [
+      { score: 100, title: '100 · Clear path, ramps at every crossing', criteria: 'Unbroken footpath with a kerb ramp at every crossing and nothing in the way.' },
+      { score: 75, title: '75 · One or two easy obstacles, most crossings ramped', criteria: 'One or two easy-to-pass obstacles (a vendor, parked vehicle or pole), and kerb ramps at most crossings.' },
+      { score: 50, title: '50 · Frequent obstacles, some crossing ramps', criteria: 'Vendors, parked vehicles or poles appear often but can be stepped around, and only some crossings have kerb ramps.' },
+      { score: 25, title: '25 · Must step off, few or no crossing ramps', criteria: 'Regular obstacles force walkers to step off the footpath, with few or no kerb ramps at crossings.' },
+      { score: 0, title: '0 · Footpath unusably blocked', criteria: 'The footpath is blocked and cannot be used.' }
+    ]
+  },
+  {
+    id: 'surface',
+    name: 'Surface Quality',
+    weight: 8,
+    textFieldLabel: 'Surface Quality Notes',
+    textFieldPlaceholder: 'Describe paving condition, cracks, potholes, uneven tiles or puddles...',
+    levels: [
+      { score: 100, title: '100 · Smooth and level', criteria: 'Even paving with no cracks, potholes or puddles.' },
+      { score: 75, title: '75 · Minor wear', criteria: 'Mostly smooth, with a few small cracks or worn patches.' },
+      { score: 50, title: '50 · Some uneven spots', criteria: 'Noticeable uneven tiles, small dips or puddles.' },
+      { score: 25, title: '25 · Many cracks or potholes', criteria: 'Broken paving in many places; hard to walk without watching your step.' },
+      { score: 0, title: '0 · Broken paving', criteria: 'Widespread broken, missing or unsafe surface.' }
+    ]
+  },
+  {
+    id: 'intersection',
+    name: 'Crossing Safety',
+    weight: 13,
+    textFieldLabel: 'Crossing Safety Notes',
+    textFieldPlaceholder: 'Describe zebra markings, signals, refuge islands, sightlines, and driver yielding...',
+    levels: [
+      { score: 100, title: '100 · Signalled, refuge island, drivers stop', criteria: 'Clear crossings with signals or traffic calming, a refuge island on wide roads, and drivers who stop for walkers.' },
+      { score: 75, title: '75 · Marked crossing, refuge, traffic slows', criteria: 'Visible crossings, with a refuge island where needed; vehicles generally slow down for walkers.' },
+      { score: 50, title: '50 · Un-enforced crossings', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded or there is no refuge island.' },
+      { score: 25, title: '25 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast turning traffic, or tight sightlines.' },
+      { score: 0, title: '0 · Unsafe crossings', criteria: 'High-risk junctions with no safe way to cross, no refuge, and heavy conflict with traffic.' }
+    ]
+  },
+  {
+    id: 'shade',
+    name: 'Shade & Seating',
+    weight: 10,
+    textFieldLabel: 'Shade & Seating Notes',
+    textFieldPlaceholder: 'Describe tree canopy, building/awning shade, benches, or resting spots along the street...',
+    levels: [
+      { score: 100, title: '100 · Abundant Shade & Convenient Seating', criteria: 'Strong tree canopy or overhang shade plus welcoming benches/resting spots.' },
+      { score: 80, title: '80 · Mostly Shaded with Good Relief', criteria: 'Substantial shade across most of the walk and helpful resting options.' },
+      { score: 60, title: '60 · Moderate Shade / Some Seating', criteria: 'Partial shade or occasional benches/ledges for brief rest.' },
+      { score: 40, title: '40 · Limited Shade or Seating', criteria: 'Mostly exposed sun/rain with minimal resting places.' },
+      { score: 20, title: '20 · Minimal Shade & No Seating', criteria: 'Very little shade and no places to rest along the stretch.' },
+      { score: 0, title: '0 · Fully Exposed & No Seating', criteria: 'Completely unshaded and exposed with zero seating or shelter.' }
+    ]
+  },
+  {
+    id: 'cleanliness',
+    name: 'Cleanliness',
+    weight: 12,
+    textFieldLabel: 'Cleanliness Notes',
+    textFieldPlaceholder: 'Note litter, bins, debris, stagnant water, or sanitation along the footpath & edge...',
+    levels: [
+      { score: 100, title: '100 · Spotless', criteria: 'Clean walkway and street edge with no litter, dumping or stagnant water.' },
+      { score: 75, title: '75 · Mostly clean, minor litter', criteria: 'Generally tidy, with only isolated wrappers or leaves.' },
+      { score: 50, title: '50 · Some litter or debris', criteria: 'Noticeable litter, dust piles, or overflowing bins in spots.' },
+      { score: 25, title: '25 · Frequent trash or stagnant water', criteria: 'Piles of garbage, food waste, or damp patches along the walk.' },
+      { score: 0, title: '0 · Heavy dumping, unsanitary', criteria: 'Significant waste dumping or unsanitary conditions that make walking unpleasant.' }
+    ]
+  },
+  {
+    id: 'noise',
+    name: 'Noise Levels',
+    weight: 5,
+    textFieldLabel: 'Noise Levels Notes',
+    textFieldPlaceholder: 'Describe traffic honking, engine roar, construction, or street acoustic comfort...',
+    levels: [
+      { score: 100, title: '100 · Calm & conversational', criteria: 'Quiet or gentle street sound where normal conversation is effortless.' },
+      { score: 75, title: '75 · Mild street sound', criteria: 'Low-to-moderate traffic or neighbourhood sounds without harsh honking.' },
+      { score: 50, title: '50 · Moderate traffic noise', criteria: 'Steady road noise or occasional horns; conversation takes slight effort.' },
+      { score: 25, title: '25 · Loud / frequent honking', criteria: 'Heavy traffic noise, frequent horns, or nearby work that makes conversation difficult.' },
+      { score: 0, title: '0 · Deafening', criteria: 'Overwhelming continuous noise that causes immediate discomfort.' }
+    ]
+  },
+  {
+    id: 'personal_safety',
+    name: 'Personal Safety, Eyes on Street & Lighting',
+    weight: 12,
+    hint: 'During daylight, check if lights are present and intact, or pick "Can\'t tell".',
+    textFieldLabel: 'Personal Safety & Lighting Notes',
+    textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
+    levels: [
+      { score: 100, title: '100 · Shops, windows & people all along', criteria: 'Open shops, vendors, people at windows and balconies; someone is always in view.' },
+      { score: 75, title: '75 · Many windows, steady passers-by', criteria: 'Windows or shops face most of the street; people walk past regularly.' },
+      { score: 50, title: '50 · Some blank walls, quiet patches', criteria: 'A mix: shopfronts and windows in places, then blank walls or a quiet stretch.' },
+      { score: 25, title: '25 · Mostly blank walls or shutters', criteria: 'Mainly compound walls or shuttered shops; few people about.' },
+      { score: 0, title: '0 · Almost no one, walled-off', criteria: 'Hardly anyone around and no windows or doors facing the street; an empty, cut-off corridor.' }
+    ]
+  },
+  {
+    id: 'accessibility',
+    name: 'Accessibility',
+    weight: 10,
+    hint: 'Think: wheelchair, pram, walking stick, visually impaired.',
+    textFieldLabel: 'Accessibility Notes',
+    textFieldPlaceholder: 'e.g. no ramp at corner, 3 steps near station, no tactile paving...',
+    levels: [
+      { score: 100, title: '100 · Works for everyone', criteria: 'No steps, ramps, wide path; tactile paving and beeping signals for the visually impaired.' },
+      { score: 80, title: '80 · Wheelchair & pram friendly', criteria: 'Step-free and wide, but no tactile paving or signals for the visually impaired.' },
+      { score: 60, title: '60 · Doable with effort', criteria: 'A few steps, steep ramps or narrow spots; little help for the visually impaired.' },
+      { score: 40, title: '40 · Hard for wheelchairs & prams', criteria: 'Repeated steps or high kerbs push wheelchairs and prams onto the road; no help for the visually impaired.' },
+      { score: 20, title: '20 · Only able walkers', criteria: 'Cannot be used with a wheelchair, pram or walking aid; unsafe for the visually impaired.' },
+      { score: 0, title: '0 · Not usable', criteria: 'No usable step-free path; blocked or unsafe for all users, including the visually impaired.' }
+    ]
+  }
+];
+
+// Display order of the parameters on the form, report and breakdowns.
+const PARAMETER_DISPLAY_ORDER = ['footpath', 'continuity', 'surface', 'intersection', 'accessibility', 'shade', 'personal_safety', 'cleanliness', 'noise'];
+PARAMETERS.sort((a, b) => PARAMETER_DISPLAY_ORDER.indexOf(a.id) - PARAMETER_DISPLAY_ORDER.indexOf(b.id));
+
+const TOTAL_WEIGHT = PARAMETERS.reduce((sum, p) => sum + p.weight, 0);
+
+// Colour cue for dropdown options (native <option> can't be styled, so use coloured squares).
+function scoreEmoji(score) {
+  const n = Number(score);
+  if (!Number.isFinite(n)) return '';
+  if (n >= 80) return '\u{1F7E9} ';
+  if (n >= 60) return '\u{1F7E8} ';
+  if (n >= 40) return '\u{1F7E7} ';
+  return '\u{1F7E5} ';
+}
+
+// Personal Safety = average of "eyes on street" (dropdown) and "lighting" (options above it).
+const SAFETY_LIGHTING_OPTIONS = [
+  { id: 'well', label: 'Well lit', score: 100 },
+  { id: 'mostly', label: 'Mostly lit', score: 75 },
+  { id: 'patchy', label: 'Patchy', score: 50 },
+  { id: 'unlit', label: 'Unlit/broken', score: 0 },
+  { id: 'na', label: "Can't tell", score: null }
+];
+
+function normalizeSafetyDetail(raw, legacyScore) {
+  const d = { eyes: null, lighting: null };
+  if (raw && typeof raw === 'object') {
+    const e = raw.eyes;
+    const eyesLevels = (PARAMETERS.find(p => p.id === 'personal_safety')?.levels || []).map(l => l.score);
+    if (e !== null && e !== undefined && e !== '' && eyesLevels.includes(Number(e))) d.eyes = Number(e);
+    if (SAFETY_LIGHTING_OPTIONS.some(o => o.id === raw.lighting)) d.lighting = raw.lighting;
+  } else if (legacyScore !== null && legacyScore !== undefined && legacyScore !== '' && Number.isFinite(Number(legacyScore))) {
+    // Audits saved before lighting was added: the single score was eyes-on-street only.
+    d.eyes = Number(legacyScore);
+    d.lighting = 'na';
+  }
+  return d;
+}
+
+function computeSafetyScore(d) {
+  if (!d || d.eyes === null || d.eyes === undefined) return null;
+  if (d.lighting === 'na') return Number(d.eyes);
+  const opt = SAFETY_LIGHTING_OPTIONS.find(o => o.id === d.lighting);
+  if (!opt || opt.score === null) return null;
+  return Math.round((Number(d.eyes) + opt.score) / 2);
+}
+
+// Neighbourhood list lives in neighbourhoods.json next to this page (edit it on GitHub; no code change needed).
+// The last good copy is kept in the browser so the list still works offline or if the file is missing.
+const NEIGHBOURHOOD_FILE = 'neighbourhoods.json';
+const NEIGHBOURHOOD_CACHE_KEY = 'mumbai_neighbourhoods_v1';
+let NEIGHBOURHOOD_GROUPS = [];
+let NEIGHBOURHOOD_LOOKUP = new Map();
+let NEIGHBOURHOOD_FLAT = [];
+
+function neighbourhoodKey(raw) {
+  return String(raw || '').toLowerCase().replace(/[(),]/g, ' ').replace(/\bmumbai\b/g, ' ').replace(/\s+/g, ' ').trim();
+}
+// Accepts { groups: [{ group, names: [], eastWest: [] }] }; returns false when the data is unusable.
+function applyNeighbourhoodData(data) {
+  const groups = Array.isArray(data?.groups) ? data.groups : null;
+  if (!groups) return false;
+  const clean = groups.map(g => {
+    const names = [];
+    (Array.isArray(g?.names) ? g.names : []).forEach(n => { if (typeof n === 'string' && n.trim()) names.push(n.trim()); });
+    (Array.isArray(g?.eastWest) ? g.eastWest : []).forEach(n => {
+      if (typeof n === 'string' && n.trim()) names.push(`${n.trim()} (East)`, `${n.trim()} (West)`);
+    });
+    return { group: String(g?.group || 'Other'), names };
+  }).filter(g => g.names.length);
+  if (!clean.length) return false;
+  NEIGHBOURHOOD_GROUPS = clean;
+  NEIGHBOURHOOD_LOOKUP = new Map();
+  clean.forEach(g => g.names.forEach(n => { if (!NEIGHBOURHOOD_LOOKUP.has(neighbourhoodKey(n))) NEIGHBOURHOOD_LOOKUP.set(neighbourhoodKey(n), n); }));
+  NEIGHBOURHOOD_FLAT = clean.flatMap(g => g.names.map(n => ({ name: n, group: g.group, key: neighbourhoodKey(n) })));
+  return true;
+}
+// Returns the official spelling when the typed name is on the list, the typed text otherwise, '' when blank or just "Mumbai".
+function canonicalNeighbourhood(raw) {
+  const t = String(raw || '').trim();
+  const k = neighbourhoodKey(t);
+  if (!k) return '';
+  return NEIGHBOURHOOD_LOOKUP.get(k) || t.replace(/\s+/g, ' ');
+}
+async function loadNeighbourhoodList() {
+  try {
+    const cached = localStorage.getItem(NEIGHBOURHOOD_CACHE_KEY);
+    if (cached) applyNeighbourhoodData(JSON.parse(cached));
+  } catch (_) { /* no saved copy */ }
+  try {
+    const res = await fetch(NEIGHBOURHOOD_FILE, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (applyNeighbourhoodData(data)) {
+      try { localStorage.setItem(NEIGHBOURHOOD_CACHE_KEY, JSON.stringify(data)); } catch (_) { /* storage blocked */ }
+      try { if (typeof renderAnalyticsView === 'function' && byId('analytics-container')) renderAnalyticsView(); } catch (_) { /* re-render is best effort */ }
+    }
+  } catch (err) {
+    console.warn('Neighbourhood list could not be loaded; typed names still work.', err);
+  }
+}
+
+// Neighbourhood suggestions: shows at most 5 relevant matches (names starting with what you typed first).
+const SUGGEST_MAX = 5;
+function findNeighbourhoodMatches(query) {
+  const q = neighbourhoodKey(query);
+  if (!q) return [];
+  const scored = [];
+  NEIGHBOURHOOD_FLAT.forEach(item => {
+    let rank = -1;
+    if (item.key.startsWith(q)) rank = 0;
+    else if (item.key.split(' ').some(w => w.startsWith(q))) rank = 1;
+    else if (item.key.includes(q)) rank = 2;
+    if (rank >= 0) scored.push({ item, rank });
+  });
+  scored.sort((a, b) => a.rank - b.rank || a.item.name.length - b.item.name.length || a.item.name.localeCompare(b.item.name));
+  return scored.slice(0, SUGGEST_MAX).map(x => x.item);
+}
+function initLocalitySuggest() {
+  const input = document.getElementById('input-locality');
+  const list = document.getElementById('locality-suggest');
+  if (!input || !list) return;
+  let matches = [], active = -1;
+  const close = () => { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const paint = () => {
+    list.innerHTML = matches.map((m, i) => `
+      <li role="option" id="locality-opt-${i}" data-i="${i}" aria-selected="${i === active}"
+          class="px-3.5 py-2 cursor-pointer ${i === active ? 'bg-audit-accentSoft' : 'hover:bg-gray-50'}">
+        <div class="text-sm font-semibold text-audit-ink leading-tight">${escapeHtml(m.name)}</div>
+        <div class="text-[11px] text-audit-muted leading-tight mt-0.5">${escapeHtml(m.group)}</div>
+      </li>`).join('');
+  };
+  const open = () => {
+    if (input.disabled) return close();
+    matches = findNeighbourhoodMatches(input.value);
+    if (!matches.length || (matches.length === 1 && matches[0].name === input.value.trim())) return close();
+    active = -1; paint();
+    list.classList.remove('hidden'); input.setAttribute('aria-expanded', 'true');
+  };
+  const choose = i => {
+    const m = matches[i]; if (!m) return;
+    input.value = m.name;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    close();
+  };
+  input.addEventListener('input', open);
+  input.addEventListener('focus', open);
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  input.addEventListener('keydown', e => {
+    if (list.classList.contains('hidden')) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+      paint();
+    } else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); }
+    else if (e.key === 'Escape') close();
+  });
+  list.addEventListener('mousedown', e => {
+    e.preventDefault();
+    const li = e.target.closest('li[data-i]');
+    if (li) choose(Number(li.dataset.i));
+  });
+}
+initLocalitySuggest();
+loadNeighbourhoodList();
+
+const STORAGE_SAVED_KEY = 'mumbai_road_audit_saved_v3';
+const STORAGE_SEGMENTS_KEY = 'mumbai_road_audit_dashboard_segments_v2';
+
+// ---- About page: worked example of the score formula (uses the live weights) ----
+const SCORE_DEMO_SHORT = { personal_safety: 'Personal safety', continuity: 'Continuity & kerbs' };
+const SCORE_DEMO_FIRST = { footpath: 75, continuity: 50, surface: 75, intersection: 25, shade: 50, cleanliness: 75, noise: 50, personal_safety: 63, accessibility: 50 };
+
+function renderScoreDemo(randomise = false) {
+  const box = byId('score-demo');
+  if (!box) return;
+  const steps = [0, 25, 50, 75, 100];
+  const pick = () => steps[Math.floor(Math.random() * steps.length)];
+  const ratings = {};
+  PARAMETERS.forEach(p => {
+    ratings[p.id] = randomise
+      ? (p.id === 'personal_safety' ? Math.round((pick() + pick()) / 2) : pick())
+      : (SCORE_DEMO_FIRST[p.id] ?? 50);
+  });
+  // Now and then leave one parameter unrated, to show how the others are scaled up
+  if (randomise && Math.random() < 0.4) {
+    const skip = PARAMETERS[Math.floor(Math.random() * PARAMETERS.length)];
+    ratings[skip.id] = null;
+  }
+  let points = 0, ratedWeight = 0;
+  const rows = PARAMETERS.map(p => {
+    const r = ratings[p.id];
+    const rated = r !== null && r !== undefined;
+    const pts = rated ? (p.weight * r) / 100 : 0;
+    if (rated) { points += pts; ratedWeight += p.weight; }
+    const name = SCORE_DEMO_SHORT[p.id] || p.name;
+    return `
+      <div class="grid grid-cols-[minmax(0,1fr)_2.5rem_2.75rem_3.25rem] sm:grid-cols-[minmax(0,1fr)_3rem_3rem_7rem_3.5rem] items-center gap-2 px-3 py-1.5 ${rated ? '' : 'text-audit-muted'}">
+        <span class="truncate font-semibold ${rated ? 'text-audit-ink' : ''}">${escapeHtml(name)}</span>
+        <span class="text-right">${p.weight}%</span>
+        <span class="text-right font-bold ${rated ? '' : 'italic font-semibold'}" style="${rated ? `color:${scoreToColorHex(r)}` : ''}">${rated ? r : 'skip'}</span>
+        <span class="hidden sm:block h-1.5 rounded-full bg-gray-100 overflow-hidden"><span class="block h-full rounded-full bg-audit-ink" style="width:${rated ? r : 0}%"></span></span>
+        <span class="text-right font-extrabold ${rated ? 'text-audit-ink' : ''}">${rated ? pts.toFixed(1) : '—'}</span>
+      </div>`;
+  }).join('');
+  const score = ratedWeight ? Math.round(((points * TOTAL_WEIGHT) / ratedWeight) * 10) / 10 : null;
+  const band = score === null ? '' : (score >= 70 ? 'Good' : (score >= 40 ? 'Moderate' : 'Poor'));
+  const sumLine = score === null ? 'Nothing rated'
+    : (ratedWeight === TOTAL_WEIGHT
+      ? `Points add up to <strong class="text-white">${points.toFixed(1)}</strong> (all ${TOTAL_WEIGHT}% rated)`
+      : `${points.toFixed(1)} points from ${ratedWeight}% rated → ${points.toFixed(1)} × ${TOTAL_WEIGHT} ÷ ${ratedWeight} = <strong class="text-white">${score.toFixed(1)}</strong>`);
+  box.innerHTML = `
+    <div class="grid grid-cols-[minmax(0,1fr)_2.5rem_2.75rem_3.25rem] sm:grid-cols-[minmax(0,1fr)_3rem_3rem_7rem_3.5rem] gap-2 px-3 py-2 bg-gray-50 border-b border-audit-line text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">
+      <span>Parameter</span><span class="text-right">Weight</span><span class="text-right">Rating</span><span class="hidden sm:block"></span><span class="text-right">Points</span>
+    </div>
+    <div class="py-1">${rows}</div>
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5 bg-audit-ink text-white">
+      <span class="text-[11px] text-gray-300">${sumLine}</span>
+      <span class="flex items-center gap-2">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-accent">Audit score</span>
+        <span class="text-lg font-extrabold">${score === null ? '—' : score.toFixed(1)}</span>
+        ${band ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15">${band}</span>` : ''}
+      </span>
+    </div>`;
+
+  // Median: this audit plus two others on the same road
+  const med = byId('score-demo-median');
+  if (med && score !== null) {
+    const others = [Math.max(0, Math.min(100, Math.round(score - 9.5))), Math.max(0, Math.min(100, Math.round(score + 14)))];
+    const all = [score, ...others].sort((a, b) => a - b);
+    med.innerHTML = `If two more people audit the same road and score it ${others[0].toFixed(1)} and ${others[1].toFixed(1)},
+      the map shows the middle value: <strong class="text-audit-ink">${all.map(v => v.toFixed(1)).join(', ')} → ${all[1].toFixed(1)}</strong>.
+      The median keeps one unusually high or low audit from pulling the road's score.`;
+  }
+}
+
+function populateWeightsModalBreakdown() {
+  document.querySelectorAll('[data-weights-breakdown]').forEach(box => {
+    box.innerHTML = PARAMETERS.map((p, i) => `
+      <div class="flex items-center justify-between gap-4 pr-2 sm:pr-4">
+        <span class="pr-2 text-audit-slate">${escapeHtml(p.name)}</span>
+        <strong class="w-16 sm:w-20 text-right whitespace-nowrap pl-4 sm:pl-6 shrink-0">${p.weight}%</strong>
+      </div>
+    `).join('') + `
+      <div class="col-span-full pt-1.5 mt-1 border-t border-audit-line flex items-center justify-between font-extrabold">
+        <span>Total Weight</span>
+        <span>${TOTAL_WEIGHT}%</span>
+      </div>
+    `;
+  });
+
+  document.querySelectorAll('[data-width-matrix]').forEach(matrixBody => {
+    matrixBody.innerHTML = WIDTH_DENSITY_MATRIX.map(band => {
+      const sLow = band.scores['Low Density'];
+      const sMed = band.scores['Medium Density'];
+      const sHigh = band.scores['High Density'];
+      return `
+        <tr class="hover:bg-gray-50/80">
+          <td class="py-2 px-3 font-bold text-audit-ink">${escapeHtml(band.label)}</td>
+          <td class="py-2 px-3 font-extrabold" style="color:${scoreToColorHex(sLow)}">${sLow}</td>
+          <td class="py-2 px-3 font-extrabold" style="color:${scoreToColorHex(sMed)}">${sMed}</td>
+          <td class="py-2 px-3 font-extrabold" style="color:${scoreToColorHex(sHigh)}">${sHigh}</td>
+        </tr>
+      `;
+    }).join('');
+  });
+}
+
+// =======================================================================
+// 5. PRIMARY REVIEW ID (REV-...), NUMERIC ROAD_ID & GEOMETRY HELPERS
+// =======================================================================
+
+function generatePrimaryReviewId() {
+  const rand = Math.random().toString(36).slice(2, 7).toUpperCase();
+  return `REV-${Date.now().toString(36).toUpperCase()}-${rand}`;
+}
+
+function hasRecordedScore(val) {
+  return val !== null && val !== undefined && val !== '' && Number.isFinite(Number(val));
+}
+
+function computeMedian(values) {
+  if (!Array.isArray(values) || values.length === 0) return null;
+  const sorted = values.map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  const mid = Math.floor(sorted.length / 2);
+  const med = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(med * 10) / 10;
+}
+
+function scoreToColorHex(score) {
+  if (!hasRecordedScore(score)) return '#64748B';
+  const clamped = Math.max(0, Math.min(100, Number(score)));
+  const stops = [
+    { pos: 0, rgb: [74, 4, 4] },
+    { pos: 30, rgb: [136, 19, 55] },
+    { pos: 50, rgb: [217, 119, 6] },
+    { pos: 75, rgb: [77, 124, 15] },
+    { pos: 100, rgb: [22, 163, 74] }
+  ];
+  let left = stops[0];
+  let right = stops[stops.length - 1];
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (clamped >= stops[i].pos && clamped <= stops[i + 1].pos) {
+      left = stops[i];
+      right = stops[i + 1];
+      break;
+    }
+  }
+  const span = Math.max(0.0001, right.pos - left.pos);
+  const t = (clamped - left.pos) / span;
+  const r = Math.round(left.rgb[0] + (right.rgb[0] - left.rgb[0]) * t);
+  const g = Math.round(left.rgb[1] + (right.rgb[1] - left.rgb[1]) * t);
+  const b = Math.round(left.rgb[2] + (right.rgb[2] - left.rgb[2]) * t);
+  return `#${[r, g, b].map(n => n.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function normalizePathCoords(rawPath, rawStart, rawStop) {
+  const pts = [];
+  if (Array.isArray(rawPath)) {
+    rawPath.forEach(item => {
+      if (pts.length >= MAX_WAYPOINTS) return;
+      const clean = sanitizeCoordPoint(item);
+      if (clean) pts.push(clean);
+    });
+  } else if (typeof rawPath === 'string' && rawPath.trim()) {
+    rawPath.split('|').forEach(pair => {
+      if (pts.length >= MAX_WAYPOINTS) return;
+      const [a, b] = pair.split(',').map(Number);
+      const clean = sanitizeCoordPoint({ lat: a, lng: b });
+      if (clean) pts.push(clean);
+    });
+  }
+  if (pts.length === 0) {
+    const s = sanitizeCoordPoint(rawStart);
+    const e = sanitizeCoordPoint(rawStop);
+    if (s) pts.push(s);
+    if (pts.length < MAX_WAYPOINTS && e && (!s || s.lat !== e.lat || s.lng !== e.lng)) {
+      pts.push(e);
+    }
+  }
+  return pts.slice(0, MAX_WAYPOINTS);
+}
+
+function computeDistanceMeters(startPt, stopPt) {
+  const s = sanitizeCoordPoint(startPt);
+  const e = sanitizeCoordPoint(stopPt);
+  if (!s || !e) return null;
+  const toRad = deg => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(e.lat - s.lat);
+  const dLng = toRad(e.lng - s.lng);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(s.lat)) * Math.cos(toRad(e.lat)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function computePathLengthMeters(pts) {
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const seg = computeDistanceMeters(pts[i - 1], pts[i]);
+    if (seg !== null) total += seg;
+  }
+  return Math.round(total);
+}
+
+function buildSmoothCurve(pts, segmentsPerSpan = 14) {
+  if (!Array.isArray(pts) || pts.length < 3) return Array.isArray(pts) ? pts : [];
+  const curved = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let step = 0; step < segmentsPerSpan; step++) {
+      const t = step / segmentsPerSpan;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const lat = 0.5 * (
+        (2 * p1.lat) +
+        (-p0.lat + p2.lat) * t +
+        (2 * p0.lat - 5 * p1.lat + 4 * p2.lat - p3.lat) * t2 +
+        (-p0.lat + 3 * p1.lat - 3 * p2.lat + p3.lat) * t3
+      );
+      const lng = 0.5 * (
+        (2 * p1.lng) +
+        (-p0.lng + p2.lng) * t +
+        (2 * p0.lng - 5 * p1.lng + 4 * p2.lng - p3.lng) * t2 +
+        (-p0.lng + 3 * p1.lng - 3 * p2.lng + p3.lng) * t3
+      );
+      curved.push({
+        lat: Math.round(lat * 1000000) / 1000000,
+        lng: Math.round(lng * 1000000) / 1000000
+      });
+    }
+  }
+  curved.push(pts[pts.length - 1]);
+  return curved;
+}
+
+function getTodayIsoDate() {
+  try {
+    const now = new Date();
+    const offsetMs = now.getTimezoneOffset() * 60000;
+    return new Date(now.getTime() - offsetMs).toISOString().slice(0, 10);
+  } catch (_) {
+    return '2026-12-15';
+  }
+}
+
+function normalizeRoadKey(name, locality) {
+  return `${String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')}|${String(locality || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+}
+
+function allocateNextNumericRoadId(roadName, locality) {
+  const key = normalizeRoadKey(roadName, locality);
+  if (key.replace('|', '').trim()) {
+    const existingSeg = (allSegments || []).find(s => normalizeRoadKey(s.roadName, s.locality) === key && Number.isFinite(Number(s.roadId)) && Number(s.roadId) >= 1);
+    if (existingSeg) return Math.round(Number(existingSeg.roadId));
+  }
+  let maxId = 0;
+  (allSegments || []).forEach(s => {
+    const n = Number(s.roadId);
+    if (Number.isFinite(n) && n > maxId) maxId = n;
+  });
+  loadSavedSubmissions().forEach(item => {
+    const n = Number(item.submission?.roadId);
+    if (Number.isFinite(n) && n > maxId) maxId = n;
+  });
+  return Math.round(maxId) + 1;
+}
+
+async function resolveRoadIdForSubmission(trimmedName, locality) {
+  if (currentSession?.isExistingRoad && Number.isFinite(Number(currentSession.roadId)) && Number(currentSession.roadId) >= 1) {
+    return Math.round(Number(currentSession.roadId));
+  }
+
+  const key = normalizeRoadKey(trimmedName, locality);
+  const existingMatch = (allSegments || []).find(s => normalizeRoadKey(s.roadName, s.locality) === key && Number.isFinite(Number(s.roadId)) && Number(s.roadId) >= 1);
+  if (existingMatch) {
+    return Math.round(Number(existingMatch.roadId));
+  }
+
+  if (isSupabaseReady()) {
+    try {
+      const { data, error } = await supabaseClient.rpc('get_next_road_id');
+      const rpcNum = Number(data);
+      if (!error && Number.isFinite(rpcNum) && rpcNum >= 1) {
+        const localNext = allocateNextNumericRoadId(trimmedName, locality);
+        return Math.max(Math.round(rpcNum), localNext);
+      }
+    } catch (_) {}
+  }
+
+  return allocateNextNumericRoadId(trimmedName, locality);
+}
+
+let memoryStorageFallback = {};
+
+function safeGetStorage(key) {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      return localStorage.getItem(key);
+    }
+  } catch (_) {}
+  return Object.prototype.hasOwnProperty.call(memoryStorageFallback, key)
+    ? memoryStorageFallback[key]
+    : null;
+}
+
+function safeSetStorage(key, value) {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      localStorage.setItem(key, value);
+      return true;
+    }
+  } catch (_) {}
+  memoryStorageFallback[key] = String(value);
+  return true;
+}
+
+// =======================================================================
+// 6. SUBMISSION MODEL (PRIMARY ID = REVIEW ID) & STRICTLY LIVE STORAGE
+// =======================================================================
+
+function createEmptyScoresAndNotes() {
+  const scores = {};
+  const notes = {};
+  PARAMETERS.forEach(p => {
+    scores[p.id] = null;
+    notes[p.id] = '';
+  });
+  return { scores, notes };
+}
+
+function createBlankSession(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const { scores, notes } = createEmptyScoresAndNotes();
+  const pathCoords = normalizePathCoords(opts.pathCoords, opts.startCoord, opts.stopCoord);
+  const primaryId = typeof opts.submissionId === 'string' && opts.submissionId.trim()
+    ? opts.submissionId.trim()
+    : generatePrimaryReviewId();
+  const legacyCombined = String(opts.densityZoning || opts.density_zoning || '');
+  // New audits start with zoning/density unselected; only prefill when a value was supplied.
+  const zoning = (String(opts.zoning || '').trim() || legacyCombined.trim())
+    ? normalizeZoningValue(opts.zoning, legacyCombined) : '';
+  const density = (String(opts.density || '').trim() || legacyCombined.trim())
+    ? normalizeDensityValue(opts.density, legacyCombined) : '';
+
+  const mergedScores = { ...scores };
+  const mergedNotes = { ...notes };
+  if (opts.scores && typeof opts.scores === 'object') {
+    PARAMETERS.forEach(p => {
+      if (hasRecordedScore(opts.scores[p.id])) mergedScores[p.id] = Number(opts.scores[p.id]);
+    });
+  }
+  if (opts.notes && typeof opts.notes === 'object') {
+    PARAMETERS.forEach(p => {
+      if (typeof opts.notes[p.id] === 'string') mergedNotes[p.id] = opts.notes[p.id];
+    });
+  }
+
+  const safetyDetail = opts.safetyDetail && typeof opts.safetyDetail === 'object'
+    ? normalizeSafetyDetail(opts.safetyDetail)
+    : normalizeSafetyDetail(null, hasRecordedScore(opts.scores?.personal_safety) ? opts.scores.personal_safety : null);
+  if (safetyDetail.eyes !== null) mergedScores.personal_safety = computeSafetyScore(safetyDetail);
+
+  return {
+    submissionId: primaryId,
+    roadId: Number.isFinite(Number(opts.roadId)) ? Number(opts.roadId) : null,
+    isExistingRoad: Boolean(opts.isExistingRoad),
+    isRatingExistingRoad: Boolean(opts.isRatingExistingRoad),
+    isEditingSavedEntry: Boolean(opts.isEditingSavedEntry),
+    bypassExistingPicker: Boolean(opts.bypassExistingPicker),
+    auditDate: typeof opts.auditDate === 'string' && opts.auditDate.trim() ? opts.auditDate.trim() : getTodayIsoDate(),
+    roadName: typeof opts.roadName === 'string' ? opts.roadName : '',
+    locality: typeof opts.locality === 'string' ? opts.locality : '',
+    stretchNotes: typeof opts.stretchNotes === 'string' ? opts.stretchNotes : '',
+    zoning,
+    density,
+    widthBandCode: typeof opts.widthBandCode === 'string' ? opts.widthBandCode : null,
+    pathCoords,
+    startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
+    stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
+    timingSlot: TIMING_SLOTS.some(s => s.id === opts.timingSlot) ? opts.timingSlot : 'evening',
+    reviewerName: typeof opts.reviewerName === 'string' ? opts.reviewerName : '',
+    userId: typeof opts.userId === 'string' && opts.userId ? opts.userId : null,
+    scores: mergedScores,
+    safetyDetail,
+    notes: mergedNotes,
+    createdAt: new Date().toISOString()
+  };
+}
+
+let currentSession = createBlankSession();
+let roadSourceMode = 'new';
+let showExistingPicker = false;
+let isSubmittingAudit = false;
+let waypointPlacementPaused = false;
+let expandedSubmissionIds = new Set();
+let exportPanelExpanded = false;
+
+function toggleExportDataPanel() {
+  exportPanelExpanded = !exportPanelExpanded;
+  syncExportDataPanelState();
+}
+
+function syncExportDataPanelState() {
+  const panelEl = byId('saved-export-bar');
+  const btnEl = byId('toggle-export-panel-btn');
+  const chevronEl = byId('export-panel-chevron');
+  if (panelEl) {
+    panelEl.classList.toggle('hidden', !exportPanelExpanded);
+    panelEl.classList.toggle('flex', exportPanelExpanded);
+  }
+  if (btnEl) {
+    btnEl.setAttribute('aria-expanded', exportPanelExpanded ? 'true' : 'false');
+  }
+  if (chevronEl) {
+    chevronEl.textContent = exportPanelExpanded ? '▾' : '▸';
+  }
+}
+
+function normalizeSubmission(raw) {
+  const base = createBlankSession();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const legacyCombined = String(raw.densityZoning || raw.density_zoning || '');
+  const zoning = normalizeZoningValue(raw.zoning, legacyCombined);
+  const density = normalizeDensityValue(raw.density, legacyCombined);
+
+  const rawFootpathScore = raw.scores?.footpath ?? raw.params?.footpath?.score;
+  const hasRawFootpath = rawFootpathScore !== null && rawFootpathScore !== undefined && rawFootpathScore !== '' && Number.isFinite(Number(rawFootpathScore));
+  const inferredBand = typeof raw.widthBandCode === 'string' && WIDTH_DENSITY_MATRIX.some(b => b.code === raw.widthBandCode)
+    ? raw.widthBandCode
+    : (hasRawFootpath ? inferWidthBandCodeFromScore(Number(rawFootpathScore), density) : null);
+
+  const scores = {};
+  const notes = {};
+  let safetyDetail = { eyes: null, lighting: null };
+  PARAMETERS.forEach(p => {
+    if (p.id === 'footpath') {
+      scores.footpath = inferredBand ? computeMatrixWidthScore(inferredBand, density) : null;
+    } else if (p.id === 'personal_safety') {
+      const legacyRaw = raw.scores?.personal_safety ?? raw.params?.personal_safety?.score;
+      safetyDetail = raw.safetyDetail && typeof raw.safetyDetail === 'object'
+        ? normalizeSafetyDetail(raw.safetyDetail)
+        : normalizeSafetyDetail(null, legacyRaw);
+      scores.personal_safety = computeSafetyScore(safetyDetail);
+    } else {
+      const validScores = getParameterLevels(p, density).map(l => l.score);
+      const rawScore = raw.scores?.[p.id] ?? raw.params?.[p.id]?.score;
+      const hasSc = rawScore !== null && rawScore !== undefined && rawScore !== '';
+      const parsed = hasSc ? Number(rawScore) : null;
+      scores[p.id] = hasSc && validScores.includes(parsed) ? parsed : null;
+    }
+    notes[p.id] = typeof raw.notes?.[p.id] === 'string'
+      ? raw.notes[p.id]
+      : (typeof raw.params?.[p.id]?.note === 'string' ? raw.params[p.id].note : '');
+  });
+
+  const preservedId = typeof raw.submissionId === 'string' && raw.submissionId.trim()
+    ? raw.submissionId.trim()
+    : (typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : base.submissionId);
+
+  const pathCoords = normalizePathCoords(raw.pathCoords, raw.startCoord, raw.stopCoord);
+  const rawRev = typeof raw.reviewerName === 'string' ? raw.reviewerName.trim() : '';
+  return {
+    submissionId: preservedId,
+    roadId: Number.isFinite(Number(raw.roadId)) ? Number(raw.roadId) : null,
+    isExistingRoad: Boolean(raw.isExistingRoad),
+    bypassExistingPicker: Boolean(raw.bypassExistingPicker),
+    auditDate: typeof raw.auditDate === 'string' && raw.auditDate.trim() ? raw.auditDate.trim() : base.auditDate,
+    roadName: typeof raw.roadName === 'string' ? raw.roadName : (typeof raw.road_name === 'string' ? raw.road_name : ''),
+    locality: typeof raw.locality === 'string' ? raw.locality : '',
+    stretchNotes: typeof raw.stretchNotes === 'string' ? raw.stretchNotes : '',
+    zoning,
+    density,
+    widthBandCode: inferredBand,
+    pathCoords,
+    startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
+    stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
+    timingSlot: TIMING_SLOTS.some(s => s.id === raw.timingSlot)
+      ? raw.timingSlot
+      : (TIMING_SLOTS.some(s => s.id === raw.timing_slot) ? raw.timing_slot : 'evening'),
+    reviewerName: rawRev || sessionAnonymousReviewerName,
+    // Account that submitted this audit (null when submitted without an account)
+    userId: typeof raw.userId === 'string' && raw.userId.trim() ? raw.userId.trim() : null,
+    scores,
+    safetyDetail,
+    notes,
+    createdAt: typeof raw.createdAt === 'string' && raw.createdAt
+      ? raw.createdAt
+      : (typeof raw.submittedAt === 'string' && raw.submittedAt ? raw.submittedAt : base.createdAt)
+  };
+}
+
+function loadSavedSubmissions() {
+  const raw = safeGetStorage(STORAGE_SAVED_KEY);
+  if (raw !== null) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map(item => {
+          const record = item && typeof item === 'object' ? item : {};
+          const sub = normalizeSubmission(record.submission || record);
+          return {
+            savedId: `saved-${sub.submissionId}`,
+            savedAt: typeof record.savedAt === 'string' && record.savedAt ? record.savedAt : sub.createdAt,
+            submission: sub
+          };
+        });
+      }
+    } catch (_) {}
+  }
+  return [];
+}
+
+function writeSavedSubmissions(list) {
+  try {
+    const dedupedMap = new Map();
+    (Array.isArray(list) ? list : []).forEach(item => {
+      const record = item && typeof item === 'object' ? item : {};
+      const sub = normalizeSubmission(record.submission || record);
+      dedupedMap.set(sub.submissionId, {
+        savedId: `saved-${sub.submissionId}`,
+        savedAt: record.savedAt || sub.createdAt,
+        submission: sub
+      });
+    });
+    safeSetStorage(STORAGE_SAVED_KEY, JSON.stringify(Array.from(dedupedMap.values())));
+    updateSavedCountBadge();
+  } catch (err) {
+    surfaceRuntimeError('Save Submissions', err);
+  }
+}
+
+function updateSavedCountBadge() {
+  try {
+    const count = String(loadSavedSubmissions().length);
+    setElText('header-saved-badge', count);
+  } catch (_) {}
+}
+
+// =======================================================================
+// 7. SCORING & MEDIAN AGGREGATION BY NUMERIC ROAD_ID
+// =======================================================================
+
+function computeSubmissionWeightedScore(sub) {
+  const s = normalizeSubmission(sub);
+  let weightedSum = 0;
+  let recordedWeight = 0;
+  PARAMETERS.forEach(p => {
+    const val = s.scores?.[p.id];
+    if (hasRecordedScore(val)) {
+      weightedSum += (Number(val) * p.weight) / 100;
+      recordedWeight += p.weight;
+    }
+  });
+  if (recordedWeight === 0) return null;
+  const normalized = recordedWeight === TOTAL_WEIGHT ? weightedSum : (weightedSum * TOTAL_WEIGHT) / recordedWeight;
+  return Math.round(normalized * 10) / 10;
+}
+
+function formatScoreDisplay(score) {
+  return hasRecordedScore(score) ? `${Number(score).toFixed(1)}` : '—';
+}
+
+function rebuildSegmentsFromSubmissions(submissionsList) {
+  const grouped = new Map();
+
+  (Array.isArray(submissionsList) ? submissionsList : []).forEach(entry => {
+    const recordObj = entry && typeof entry === 'object' ? entry : {};
+    const sub = normalizeSubmission(recordObj.submission || recordObj);
+    const pts = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
+    if (!sub.roadName.trim() || pts.length < 2) return;
+
+    const roadId = Number.isFinite(Number(sub.roadId)) && Number(sub.roadId) >= 1
+      ? Math.round(Number(sub.roadId))
+      : allocateNextNumericRoadId(sub.roadName, sub.locality);
+    const normalizedSub = { ...sub, roadId };
+
+    const score = computeSubmissionWeightedScore(normalizedSub);
+    const record = {
+      submissionId: normalizedSub.submissionId,
+      auditDate: normalizedSub.auditDate,
+      slotId: normalizedSub.timingSlot,
+      zoning: normalizedSub.zoning,
+      density: normalizedSub.density,
+      widthBandCode: normalizedSub.widthBandCode,
+      reviewerName: getEffectiveReviewerName(normalizedSub.reviewerName),
+      userId: normalizedSub.userId || null,
+      score,
+      paramScores: { ...normalizedSub.scores },
+      paramNotes: { ...normalizedSub.notes }
+    };
+
+    if (!grouped.has(roadId)) {
+      grouped.set(roadId, {
+        id: `road-${roadId}`,
+        roadId,
+        roadName: normalizedSub.roadName.trim(),
+        locality: (normalizedSub.locality || 'Mumbai').trim(),
+        zoning: normalizedSub.zoning,
+        density: normalizedSub.density,
+        auditDate: normalizedSub.auditDate || '',
+        stretchNotes: normalizedSub.stretchNotes || '',
+        pathCoords: pts,
+        lengthMeters: computePathLengthMeters(pts),
+        submissions: []
+      });
+    }
+    grouped.get(roadId).submissions.push(record);
+  });
+
+  return Array.from(grouped.values())
+    .sort((a, b) => Number(a.roadId) - Number(b.roadId))
+    .map(group => finalizeSegmentMedians(group));
+}
+
+function finalizeSegmentMedians(seg) {
+  const subs = Array.isArray(seg.submissions) ? seg.submissions : [];
+  const slotMedians = {};
+  TIMING_SLOTS.forEach(slot => {
+    const vals = subs
+      .filter(s => s.slotId === slot.id)
+      .map(s => s.score)
+      .filter(v => hasRecordedScore(v));
+    slotMedians[slot.id] = computeMedian(vals);
+  });
+
+  const allScores = subs.map(s => s.score).filter(v => hasRecordedScore(v));
+  const overallMedian = computeMedian(allScores);
+
+  const paramMedians = {};
+  PARAMETERS.forEach(p => {
+    const vals = subs.map(s => s.paramScores?.[p.id]).filter(v => hasRecordedScore(v));
+    paramMedians[p.id] = computeMedian(vals);
+  });
+
+  const latestSub = subs[0] || null;
+  const zoning = normalizeZoningValue(latestSub?.zoning || seg.zoning);
+  const density = normalizeDensityValue(latestSub?.density || seg.density);
+
+  return {
+    ...seg,
+    zoning,
+    density,
+    slotMedians,
+    overallMedian,
+    paramMedians,
+    submissionCount: subs.length,
+    reviewerCount: new Set(subs.map(s => s.reviewerName)).size
+  };
+}
+
+function persistSegmentsToStorage(segments) {
+  safeSetStorage(STORAGE_SEGMENTS_KEY, JSON.stringify(Array.isArray(segments) ? segments : []));
+}
+
+// =======================================================================
+// 8. LIVE SUPABASE SYNC (STRICTLY EMPTY WHEN DISCONNECTED OR EMPTY)
+// =======================================================================
+
+function describeSupabaseError(err) {
+  const msg = String(err?.message || err || 'Unknown error');
+  if (/took too long/i.test(msg)) {
+    return 'The database is taking too long to respond. Check your connection and try again.';
+  }
+  if (/invalid api key|jwt|apikey/i.test(msg)) {
+    return 'Supabase key invalid; no entries loaded.';
+  }
+  if (/does not exist|relation .* road_audits|schema cache/i.test(msg)) {
+    return 'Supabase table "road_audits" not found; no entries loaded.';
+  }
+  if (/permission denied|row-level security|rls/i.test(msg)) {
+    return 'Supabase RLS restricted access; no entries loaded.';
+  }
+  return 'Supabase unreachable; no entries loaded.';
+}
+
+// New audits are inserted (allowed for everyone); edits of saved entries are upserts (admins only, enforced by RLS).
+async function upsertSubmissionToSupabase(sub, medianRating, isEdit = false) {
+  if (!isSupabaseReady()) {
+    updateSupabaseStatusDisplay('error');
+    return { ok: false, reason: 'not-configured', detail: 'Supabase disconnected.' };
+  }
+  const writeRow = row => (isEdit
+    ? supabaseClient.from('road_audits').upsert(row, { onConflict: 'id' })
+    : supabaseClient.from('road_audits').insert(row));
+  try {
+    const fullRow = {
+      id: sub.submissionId,
+      user_id: sub.userId || null,
+      road_id: Number(sub.roadId),
+      road_name: sub.roadName.trim(),
+      locality: (sub.locality || 'Mumbai').trim(),
+      zoning: sub.zoning,
+      density: sub.density,
+      personal_safety: hasRecordedScore(sub.scores?.personal_safety) ? Number(sub.scores.personal_safety) : null,
+      accessibility: hasRecordedScore(sub.scores?.accessibility) ? Number(sub.scores.accessibility) : null,
+      safety_eyes: sub.safetyDetail && sub.safetyDetail.eyes !== null && sub.safetyDetail.eyes !== undefined ? Number(sub.safetyDetail.eyes) : null,
+      safety_lighting: sub.safetyDetail && sub.safetyDetail.lighting ? String(sub.safetyDetail.lighting) : null,
+      audit_date: sub.auditDate || null,
+      timing_slot: sub.timingSlot,
+      overall_median: medianRating,
+      audit_json: sub,
+      updated_at: new Date().toISOString()
+    };
+    if (!fullRow.user_id) delete fullRow.user_id;
+    let { error } = await writeRow(fullRow);
+
+    if (error && /column|schema cache/i.test(String(error.message || ''))) {
+      const fallbackRow = {
+        id: sub.submissionId,
+        road_id: Number(sub.roadId),
+        road_name: sub.roadName.trim(),
+        audit_json: sub
+      };
+      const retry = await writeRow(fallbackRow);
+      error = retry.error;
+    }
+
+    if (error) {
+      const friendly = describeSupabaseError(error);
+      updateSupabaseStatusDisplay('error');
+      return { ok: false, error, detail: friendly };
+    }
+    updateSupabaseStatusDisplay('connected');
+    return { ok: true };
+  } catch (err) {
+    const friendly = describeSupabaseError(err);
+    updateSupabaseStatusDisplay('error');
+    return { ok: false, error: err, detail: friendly };
+  }
+}
+
+async function deleteSubmissionFromSupabase(submissionId) {
+  if (!isSupabaseReady() || !submissionId) return { ok: false, reason: 'not-ready' };
+  try {
+    const { error } = await supabaseClient
+      .from('road_audits')
+      .delete()
+      .eq('id', submissionId);
+    if (error) {
+      return { ok: false, error, detail: describeSupabaseError(error) };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err, detail: describeSupabaseError(err) };
+  }
+}
+
+function applyEmptyLiveState() {
+  writeSavedSubmissions([]);
+  allSegments = [];
+  filteredSegments = [];
+  selectedSegmentId = null;
+  persistSegmentsToStorage([]);
+  applyFiltersAndRender();
+  if (currentView === 'saved') renderSavedRoadsView();
+  if (currentView === 'analytics') renderAnalyticsView();
+  if (currentView === 'account') renderAccountView();
+  if (roadSourceMode === 'existing' && showExistingPicker) {
+    renderExistingRoadPickerList();
+  }
+}
+
+// ---- First-load state: the map, sidebar, lists and analysis show spinners until data arrives ----
+let isInitialDataLoading = true;
+
+const DATA_LOAD_TIMEOUT_MS = 20000;
+
+// Rejects if a request takes longer than `ms`, so a stalled network can't leave spinners running forever.
+function withTimeout(promise, ms, label) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} took too long (over ${Math.round(ms / 1000)} s)`)), ms); })
+  ]).finally(() => clearTimeout(timer));
+}
+
+function markDataLoaded(failed = false, reason = '') {
+  isInitialDataLoading = false;
+  const overlay = byId('map-loading-overlay');
+  if (!overlay) return;
+  if (failed) {
+    overlay.classList.remove('is-done');
+    byId('map-loading-spinner')?.classList.add('hidden');
+    setElText('map-loading-label', 'Could not load audited roads');
+    setElText('map-loading-sub', reason || 'Check your internet connection and try again.');
+    byId('map-loading-actions')?.classList.remove('hidden');
+  } else {
+    overlay.classList.add('is-done');
+  }
+}
+
+function dismissLoadingOverlay() {
+  byId('map-loading-overlay')?.classList.add('is-done');
+}
+
+function showLoadingState() {
+  isInitialDataLoading = true;
+  const overlay = byId('map-loading-overlay');
+  if (overlay) overlay.classList.remove('is-done');
+  byId('map-loading-spinner')?.classList.remove('hidden');
+  byId('map-loading-actions')?.classList.add('hidden');
+  setElText('map-loading-label', 'Loading audited roads…');
+  setElText('map-loading-sub', 'Fetching the latest walkability scores');
+}
+
+async function retryInitialLoad() {
+  showLoadingState();
+  if (!isSupabaseReady()) initSupabaseClient();
+  applyFiltersAndRender();
+  await refreshFromCloud(false);
+}
+
+function loadingBlockHtml(label) {
+  return `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-8 flex flex-col items-center justify-center gap-3 text-center" role="status">
+      <span class="sw-spinner sw-spinner-lg"></span>
+      <div class="text-sm font-bold text-audit-ink">${escapeHtml(label)}</div>
+      <div class="text-[11px] text-audit-muted">Fetching the latest submissions from the database</div>
+    </div>`;
+}
+
+async function refreshFromCloud(showFeedback = false) {
+  if (!isSupabaseReady()) {
+    updateSupabaseStatusDisplay('error');
+    markDataLoaded(true, window.supabase ? 'The database is not configured.' : 'The database library did not load. Check your connection or ad blocker, then try again.');
+    applyEmptyLiveState();
+    if (showFeedback) showToast('Supabase disconnected; map and submissions remain empty.', 'info');
+    return false;
+  }
+
+  try {
+    let { data, error } = await withTimeout(supabaseClient
+      .from('road_audits')
+      .select('id, road_id, road_name, locality, zoning, density, personal_safety, accessibility, safety_eyes, safety_lighting, audit_date, timing_slot, audit_json, updated_at, user_id')
+      .order('updated_at', { ascending: false }), DATA_LOAD_TIMEOUT_MS, 'Loading audits');
+    if (error && /column|schema cache|updated_at|zoning|density|personal_safety|accessibility|safety_eyes|safety_lighting|user_id/i.test(String(error.message || ''))) {
+      const fallbackQuery = await withTimeout(supabaseClient
+        .from('road_audits')
+        .select('*'), DATA_LOAD_TIMEOUT_MS, 'Loading audits');
+      data = fallbackQuery.data;
+      error = fallbackQuery.error;
+    }
+    if (error) throw error;
+
+    const cloudById = new Map();
+    (data || []).forEach(row => {
+      if (!row || typeof row !== 'object') return;
+      const rawJson = row.audit_json && typeof row.audit_json === 'object' ? row.audit_json : {};
+      const primaryId = String(rawJson.submissionId || row.id || '').trim();
+      if (!primaryId) return;
+      const mergedScores = { ...(rawJson.scores || {}) };
+      if (hasRecordedScore(row.personal_safety) && !hasRecordedScore(mergedScores.personal_safety)) {
+        mergedScores.personal_safety = Number(row.personal_safety);
+      }
+      if (hasRecordedScore(row.accessibility) && !hasRecordedScore(mergedScores.accessibility)) {
+        mergedScores.accessibility = Number(row.accessibility);
+      }
+      const cloudSafetyDetail = rawJson.safetyDetail && typeof rawJson.safetyDetail === 'object'
+        ? rawJson.safetyDetail
+        : (hasRecordedScore(row.safety_eyes) || row.safety_lighting
+          ? { eyes: hasRecordedScore(row.safety_eyes) ? Number(row.safety_eyes) : null, lighting: row.safety_lighting || null }
+          : undefined);
+      const sub = normalizeSubmission({
+        ...rawJson,
+        ...(cloudSafetyDetail ? { safetyDetail: cloudSafetyDetail } : {}),
+        scores: mergedScores,
+        id: primaryId,
+        submissionId: primaryId,
+        roadId: Number.isFinite(Number(row.road_id)) ? Number(row.road_id) : rawJson.roadId,
+        roadName: rawJson.roadName || row.road_name || '',
+        locality: rawJson.locality || row.locality || '',
+        zoning: rawJson.zoning || row.zoning,
+        density: rawJson.density || row.density,
+        auditDate: rawJson.auditDate || row.audit_date || getTodayIsoDate(),
+        timingSlot: rawJson.timingSlot || row.timing_slot || 'evening',
+        userId: row.user_id ? String(row.user_id) : (rawJson.userId || null)
+      });
+      cloudById.set(primaryId, {
+        savedId: `saved-${primaryId}`,
+        savedAt: row.updated_at || sub.createdAt,
+        submission: sub
+      });
+    });
+
+    const cloudList = Array.from(cloudById.values());
+    writeSavedSubmissions(cloudList);
+    allSegments = rebuildSegmentsFromSubmissions(cloudList);
+    persistSegmentsToStorage(allSegments);
+
+    updateSupabaseStatusDisplay('connected');
+    markDataLoaded(false);
+
+    if (allSegments.length > 0) {
+      if (!selectedSegmentId || !allSegments.some(s => s.id === selectedSegmentId)) {
+        selectedSegmentId = allSegments[0].id;
+      }
+      applyFiltersAndRender();
+      fitMapToAllSegments();
+      if (showFeedback) showToast('Connected', 'success');
+    } else {
+      selectedSegmentId = null;
+      applyFiltersAndRender();
+      if (showFeedback) showToast('Connected (0 rows)', 'info');
+    }
+
+    if (currentView === 'saved') renderSavedRoadsView();
+    if (currentView === 'analytics') renderAnalyticsView();
+    if (currentView === 'account') renderAccountView();
+    if (roadSourceMode === 'existing' && showExistingPicker) {
+      renderExistingRoadPickerList();
+    }
+    return true;
+  } catch (err) {
+    const friendly = describeSupabaseError(err);
+    updateSupabaseStatusDisplay('error');
+    markDataLoaded(true, friendly);
+    applyEmptyLiveState();
+    if (showFeedback) {
+      showToast(friendly, 'info');
+    }
+    return false;
+  }
+}
+
+// =======================================================================
+// 9. MODE SWITCHING, SUBMISSIONS HIERARCHY & EXISTING/NEW ROAD FLOW
+// =======================================================================
+
+let appMode = 'dashboard';
+let currentView = 'audit';
+
+function syncBodyScrollMode() {
+  try {
+    if (!document.body) return;
+    const isDashboard = appMode === 'dashboard';
+    const isMobile = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) < 640;
+
+    document.body.classList.toggle('dashboard-mobile-stacked', isDashboard && isMobile);
+    document.body.classList.toggle('overflow-hidden', isDashboard && !isMobile);
+    document.body.classList.toggle('min-h-screen', !isDashboard || isMobile);
+  } catch (err) {
+    console.warn('syncBodyScrollMode guard:', err);
+  }
+}
+
+function syncModeAndViewVisibility() {
+  try {
+    const dashSection = byId('mode-dashboard');
+    const auditSection = byId('mode-audit');
+    const dashControls = byId('dashboard-header-controls');
+    const dashBtn = byId('mode-btn-dashboard');
+    const auditBtn = byId('mode-btn-audit');
+    const savedHeaderBtn = byId('mode-btn-saved');
+    const analyticsHeaderBtn = byId('mode-btn-analytics');
+
+    const isDashboard = appMode === 'dashboard';
+    const isEditingEntry = !isDashboard && currentView === 'audit' && Boolean(currentSession?.isEditingSavedEntry);
+    const isSubmissionsCluster = !isDashboard && (currentView === 'saved' || isEditingEntry);
+    const isAnalysis = !isDashboard && currentView === 'analytics';
+
+    if (dashSection) dashSection.classList.toggle('hidden', !isDashboard);
+    if (auditSection) auditSection.classList.toggle('hidden', isDashboard);
+    if (dashControls) dashControls.classList.toggle('hidden', !isDashboard);
+
+    syncBodyScrollMode();
+    renderHeaderAccountButton();
+
+    const isAuditTab = !isDashboard && currentView === 'audit' && !isEditingEntry;
+    const isAccount = !isDashboard && currentView === 'account';
+    const setTab = (el, active, base) => { if (el) { el.className = base + (active ? ' is-active' : ''); if (active) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); } };
+    setTab(dashBtn, isDashboard, 'nav-tab');
+    setTab(auditBtn, isAuditTab, 'nav-tab');
+    setTab(savedHeaderBtn, isSubmissionsCluster, 'nav-tab');
+    setTab(analyticsHeaderBtn, isAnalysis, 'nav-tab');
+    const infoBtn = byId('header-info-btn');
+    if (infoBtn) {
+      const onAbout = !isDashboard && ['about', 'privacy', 'terms'].includes(currentView);
+      infoBtn.className = onAbout
+        ? 'inline-flex w-9 h-9 rounded-full bg-audit-accent text-audit-ink text-sm font-extrabold items-center justify-center transition shrink-0'
+        : 'inline-flex w-9 h-9 rounded-full bg-white/10 hover:bg-audit-accent hover:text-audit-ink text-white text-sm font-extrabold items-center justify-center transition shrink-0';
+      if (onAbout) infoBtn.setAttribute('aria-current', 'page'); else infoBtn.removeAttribute('aria-current');
+    }
+    // phone bottom bar
+    setTab(byId('bn-map'), isDashboard, 'bn-item');
+    setTab(byId('bn-saved'), isSubmissionsCluster, 'bn-item');
+    setTab(byId('bn-add'), isAuditTab, 'bn-item bn-add');
+    setTab(byId('bn-analytics'), isAnalysis, 'bn-item');
+    setTab(byId('bn-account'), isAccount, 'bn-item');
+
+    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms'];
+    const viewMap = {
+      audit: byId('view-audit'),
+      analytics: byId('view-analytics'),
+      saved: byId('view-saved'),
+      account: byId('view-account'),
+      about: byId('view-about'),
+      privacy: byId('view-privacy'),
+      terms: byId('view-terms')
+    };
+
+    validViews.forEach(v => {
+      if (viewMap[v]) viewMap[v].classList.toggle('hidden', v !== currentView);
+    });
+
+    syncOverlayBackdropLock();
+  } catch (err) {
+    surfaceRuntimeError('Mode & View Sync', err);
+  }
+}
+
+function switchAppMode(targetMode) {
+  try {
+    appMode = targetMode === 'audit' ? 'audit' : 'dashboard';
+    const isDashboard = appMode === 'dashboard';
+
+    if (!isDashboard) {
+      currentView = 'audit';
+      if (currentSession?.isEditingSavedEntry) {
+        currentSession = createBlankSession();
+        roadSourceMode = 'new';
+        showExistingPicker = false;
+      }
+    }
+
+    syncModeAndViewVisibility();
+
+    if (isDashboard) {
+      setTimeout(() => {
+        try {
+          if (leafletMap) {
+            leafletMap.invalidateSize();
+            applyFiltersAndRender();
+          } else {
+            renderDashboardFallbackCanvas();
+          }
+        } catch (err) {
+          surfaceRuntimeError('Map Dashboard Switch', err);
+        }
+      }, 40);
+    } else {
+      renderFieldAuditView();
+      setTimeout(() => {
+        try {
+          if (leafletMapInstance) {
+            leafletMapInstance.invalidateSize();
+          } else {
+            syncAuditMapOverlays(false);
+          }
+        } catch (err) {
+          surfaceRuntimeError('Audit Map Switch', err);
+        }
+      }, 50);
+    }
+  } catch (err) {
+    surfaceRuntimeError('Switch App Mode', err);
+  }
+}
+
+function openSavedTabFromHeader() {
+  try {
+    currentView = 'saved';
+    if (appMode !== 'audit') {
+      appMode = 'audit';
+    }
+    syncModeAndViewVisibility();
+    syncExportDataPanelState();
+    renderSavedRoadsView();
+    renderAuthUiState();
+  } catch (err) {
+    surfaceRuntimeError('Open Submissions Tab', err);
+  }
+}
+
+// Blank rating session for an existing road: road details, location and route are pre-filled
+// and locked; only timing slot, parameter scores/notes and reviewer name are editable.
+function buildRatingSessionForSegment(seg, bypassPicker) {
+  return createBlankSession({
+    roadId: seg.roadId,
+    isExistingRoad: true,
+    isRatingExistingRoad: true,
+    bypassExistingPicker: Boolean(bypassPicker),
+    roadName: seg.roadName,
+    locality: seg.locality,
+    zoning: seg.zoning,
+    density: seg.density,
+    auditDate: getTodayIsoDate(),
+    stretchNotes: seg.stretchNotes || '',
+    pathCoords: seg.pathCoords,
+    reviewerName: ''
+  });
+}
+
+function addRatingForRoadFromInspector(segId) {
+  try {
+    const seg = (allSegments || []).find(s => s.id === segId);
+    if (!seg) return;
+
+    // "Rate this road": blank rating form. Road details, location and map route are
+    // pre-filled and locked; only the timing slot, parameter scores/notes and reviewer are editable.
+    waypointPlacementPaused = false;
+    roadSourceMode = 'existing';
+    showExistingPicker = false;
+    currentSession = buildRatingSessionForSegment(seg, true);
+
+    hideSubmitFeedbackCard();
+    appMode = 'audit';
+    currentView = 'audit';
+    syncModeAndViewVisibility();
+    renderFieldAuditView();
+    showBanner(`Rating "${seg.roadName}". Road details and route are locked — set the audit date and timing slot, then score the parameters.`, 'info', 4500);
+    setTimeout(() => {
+      if (leafletMapInstance) {
+        try { leafletMapInstance.invalidateSize(); } catch (_) {}
+      }
+    }, 50);
+  } catch (err) {
+    surfaceRuntimeError('Add Rating for Road', err);
+  }
+}
+
+// =======================================================================
+// 10. DASHBOARD MAP (WITH RESILIENT CANVAS FALLBACK), POPUP & INSPECTOR
+// =======================================================================
+
+let leafletMap = null;
+let baseTileLayer = null;
+let isSatelliteBasemap = false;
+let segmentLayersGroup = null;
+let layerBySegmentId = new Map();
+let dashboardFallbackCanvas = null;
+
+let allSegments = [];
+let filteredSegments = [];
+let selectedSegmentId = null;
+let inspectorOpen = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) >= 640;
+
+const TILE_CONFIGS = {
+  street: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri'
+  },
+  satellite: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics'
+  }
+};
+
+function renderDashboardFallbackCanvas() {
+  try {
+    const container = byId('road-audit-map');
+    if (!container) return;
+    if (leafletMap) return;
+
+    if (!dashboardFallbackCanvas || !container.contains(dashboardFallbackCanvas)) {
+      container.innerHTML = '';
+      const canvas = document.createElement('canvas');
+      canvas.className = 'w-full h-full block';
+      container.appendChild(canvas);
+      dashboardFallbackCanvas = canvas;
+    }
+
+    const rect = container.getBoundingClientRect();
+    const w = Math.max(300, Math.round(rect.width || container.clientWidth || 800));
+    const h = Math.max(240, Math.round(rect.height || container.clientHeight || 500));
+    const dpr = Math.min((typeof window.devicePixelRatio === 'number' ? window.devicePixelRatio : 1), 2);
+    dashboardFallbackCanvas.width = Math.round(w * dpr);
+    dashboardFallbackCanvas.height = Math.round(h * dpr);
+
+    const ctx = dashboardFallbackCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = isSatelliteBasemap ? '#1E293B' : '#EEF2F6';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = isSatelliteBasemap ? 'rgba(255,255,255,0.08)' : 'rgba(20,24,31,0.06)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += 48) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = 0; y <= h; y += 48) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    const pad = 44;
+    const spanLng = Math.max(0.05, MMR_BOUNDS.maxLng - MMR_BOUNDS.minLng);
+    const spanLat = Math.max(0.05, MMR_BOUNDS.maxLat - MMR_BOUNDS.minLat);
+
+    const toScreen = pt => {
+      const nx = (pt.lng - MMR_BOUNDS.minLng) / spanLng;
+      const ny = 1 - (pt.lat - MMR_BOUNDS.minLat) / spanLat;
+      return {
+        x: pad + nx * Math.max(40, w - pad * 2),
+        y: pad + ny * Math.max(40, h - pad * 2)
+      };
+    };
+
+    ctx.beginPath();
+    MMR_POLYGON.forEach(([lat, lng], idx) => {
+      const p = toScreen({ lat, lng });
+      if (idx === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+    ctx.strokeStyle = '#D97706';
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const slotFilter = byId('timing-filter-select')?.value || 'all';
+    (filteredSegments || []).forEach(seg => {
+      if (!seg || !Array.isArray(seg.pathCoords) || seg.pathCoords.length < 2) return;
+      const score = getActiveScoreForSegment(seg, slotFilter);
+      const color = scoreToColorHex(score);
+      const isSel = seg.id === selectedSegmentId;
+      const pts = seg.pathCoords.map(toScreen);
+
+      if (isSel) {
+        ctx.beginPath();
+        pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+        ctx.strokeStyle = 'rgba(253, 199, 0, 0.75)';
+        ctx.lineWidth = 11;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = isSel ? 6 : 4.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    });
+
+    ctx.restore();
+  } catch (err) {
+    console.warn('renderDashboardFallbackCanvas guard:', err);
+  }
+}
+
+function initDashboardMap() {
+  const mapEl = byId('road-audit-map');
+  if (!mapEl) return;
+
+  try {
+    if (window.L && typeof window.L.map === 'function') {
+      leafletMap = window.L.map('road-audit-map', {
+        center: [19.076, 72.855],
+        zoom: 12,
+        zoomControl: false
+      });
+      window.L.control.zoom({ position: 'bottomright' }).addTo(leafletMap);
+
+      setBasemapLayer(false);
+      segmentLayersGroup = window.L.layerGroup().addTo(leafletMap);
+    } else {
+      leafletMap = null;
+      renderDashboardFallbackCanvas();
+    }
+  } catch (err) {
+    leafletMap = null;
+    renderDashboardFallbackCanvas();
+    showToast(`Map library fallback active (${err?.message || 'offline'}).`, 'info');
+  }
+
+  try {
+    window.addEventListener('resize', () => {
+      syncBodyScrollMode();
+      if (appMode === 'dashboard') {
+        if (leafletMap) {
+          try { leafletMap.invalidateSize(); } catch (_) {}
+        } else {
+          renderDashboardFallbackCanvas();
+        }
+      }
+    });
+  } catch (_) {}
+}
+
+function setBasemapLayer(satellite) {
+  isSatelliteBasemap = Boolean(satellite);
+
+  if (baseTileLayer && leafletMap) {
+    try { leafletMap.removeLayer(baseTileLayer); } catch (_) {}
+    baseTileLayer = null;
+  }
+  const cfg = isSatelliteBasemap ? TILE_CONFIGS.satellite : TILE_CONFIGS.street;
+  if (leafletMap && window.L) {
+    try {
+      baseTileLayer = window.L.tileLayer(cfg.url, {
+        maxZoom: 19,
+        attribution: cfg.attribution
+      }).addTo(leafletMap);
+    } catch (_) {}
+  }
+
+  setElText('map-basemap-emoji', isSatelliteBasemap ? '🌍' : '🌏︎');
+  setElText('map-basemap-label', isSatelliteBasemap ? 'Satellite' : 'Street');
+
+  if (leafletMap) {
+    setTimeout(() => {
+      try { leafletMap.invalidateSize(); } catch (_) {}
+    }, 30);
+  } else {
+    renderDashboardFallbackCanvas();
+  }
+}
+
+function toggleBasemap() {
+  setBasemapLayer(!isSatelliteBasemap);
+}
+
+function getActiveScoreForSegment(seg, slotFilter) {
+  if (!seg) return null;
+  if (!slotFilter || slotFilter === 'all') return seg.overallMedian ?? null;
+  const slotMed = seg.slotMedians?.[slotFilter];
+  return slotMed !== undefined && slotMed !== null ? slotMed : (seg.overallMedian ?? null);
+}
+
+function syncSearchInputs(src) {
+  const main = byId('search-road-input');
+  const menu = byId('search-road-input-menu');
+  const v = src ? src.value : '';
+  if (main && main !== src) main.value = v;
+  if (menu && menu !== src) menu.value = v;
+  applyFiltersAndRender();
+}
+
+// Small dot on the hamburger when a hidden filter (slot / score, or search on small screens) is active
+function updateFilterIndicator() {
+  const dot = byId('filter-active-dot');
+  const btn = byId('filter-menu-btn');
+  if (!dot || !btn) return;
+  const slot = byId('timing-filter-select')?.value || 'all';
+  const score = byId('score-filter-select')?.value || 'all';
+  const query = (byId('search-road-input')?.value || '').trim();
+  const narrow = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) < 1024;
+  const active = slot !== 'all' || score !== 'all' || (narrow && query.length > 0);
+  dot.classList.toggle('hidden', !active);
+  const open = btn.getAttribute('aria-expanded') === 'true';
+  const base = open ? 'Close filters menu' : 'Open filters menu';
+  btn.setAttribute('aria-label', active ? `${base} (filters active)` : base);
+  btn.title = active ? 'Filters (active)' : 'Filters';
+}
+window.addEventListener('resize', () => { try { updateFilterIndicator(); } catch (_) {} });
+
+function applyFiltersAndRender() {
+  try {
+    updateFilterIndicator();
+    const searchQuery = (byId('search-road-input')?.value || '').trim().toLowerCase();
+    const slotFilter = byId('timing-filter-select')?.value || 'all';
+    const scoreFilter = byId('score-filter-select')?.value || 'all';
+
+    const sourceList = Array.isArray(allSegments) ? allSegments : [];
+    filteredSegments = sourceList.filter(seg => {
+      if (!seg) return false;
+      if (searchQuery) {
+        const hay = `${seg.roadName || ''} ${seg.locality || ''} ${seg.zoning || ''} ${seg.density || ''} ${seg.stretchNotes || ''} ${seg.roadId ?? ''}`.toLowerCase();
+        if (!hay.includes(searchQuery)) return false;
+      }
+      const score = getActiveScoreForSegment(seg, slotFilter);
+      if (scoreFilter === 'good' && !(score !== null && score >= 70)) return false;
+      if (scoreFilter === 'moderate' && !(score !== null && score >= 40 && score < 70)) return false;
+      if (scoreFilter === 'poor' && !(score !== null && score < 40)) return false;
+      return true;
+    });
+
+    renderSegmentSidebarList(slotFilter);
+    renderPolylinesOnMap(slotFilter);
+    updateSummaryStats(slotFilter);
+
+    if (selectedSegmentId) {
+      const stillExists = filteredSegments.some(s => s.id === selectedSegmentId);
+      if (stillExists) {
+        renderInspectorForSegment(selectedSegmentId, slotFilter);
+      } else if (filteredSegments.length > 0) {
+        selectSegment(filteredSegments[0].id, false);
+      } else {
+        selectedSegmentId = null;
+        renderEmptyInspector();
+      }
+    } else if (filteredSegments.length > 0) {
+      selectSegment(filteredSegments[0].id, false);
+    } else {
+      renderEmptyInspector();
+    }
+  } catch (err) {
+    surfaceRuntimeError('Filter & Render Dashboard', err);
+  }
+}
+
+function renderSegmentSidebarList(slotFilter) {
+  const listEl = byId('dashboard-segment-list');
+  setElText('segment-list-count-label', isInitialDataLoading ? '…' : String(filteredSegments.length));
+  if (!listEl) return;
+
+  if (isInitialDataLoading) {
+    listEl.innerHTML = `<div class="text-[11px] text-audit-muted px-1.5 py-1 flex items-center gap-2"><span class="sw-spinner" style="width:12px;height:12px;border-width:2px"></span>Loading road segments…</div>`;
+    return;
+  }
+
+  if (filteredSegments.length === 0) {
+    listEl.innerHTML = `<div class="text-[11px] text-audit-muted px-1.5 py-1">No road segments match the current filter.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filteredSegments.map(seg => {
+    const score = getActiveScoreForSegment(seg, slotFilter);
+    const color = scoreToColorHex(score);
+    const isSelected = seg.id === selectedSegmentId;
+    return `
+      <button type="button" onclick="openInspectorForSegment('${escapeAttr(seg.id)}')"
+        class="w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 transition ${
+          isSelected
+            ? 'bg-audit-accentSoft border border-audit-accent font-bold text-audit-ink'
+            : 'hover:bg-gray-100 text-audit-slate border border-transparent'
+        }">
+        <span class="truncate text-xs">${escapeHtml(seg.roadName)}</span>
+        <span class="font-extrabold text-[11px] tabular-nums shrink-0" style="color:${color}">
+          ${score !== null ? score.toFixed(1) : '—'}
+        </span>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderPolylinesOnMap(slotFilter) {
+  if (!segmentLayersGroup || !window.L || !leafletMap) {
+    renderDashboardFallbackCanvas();
+    return;
+  }
+  try {
+    segmentLayersGroup.clearLayers();
+    layerBySegmentId.clear();
+
+    filteredSegments.forEach(seg => {
+      if (!seg || !Array.isArray(seg.pathCoords) || seg.pathCoords.length < 2) return;
+      const score = getActiveScoreForSegment(seg, slotFilter);
+      const color = scoreToColorHex(score);
+      const isSelected = seg.id === selectedSegmentId;
+
+      const displayCoords = seg.pathCoords.length >= 3 ? buildSmoothCurve(seg.pathCoords, 14) : seg.pathCoords;
+      const latLngs = displayCoords.map(pt => [pt.lat, pt.lng]);
+      if (latLngs.length < 2) return;
+
+      if (isSelected) {
+        const halo = window.L.polyline(latLngs, {
+          color: '#FDC700',
+          weight: 12,
+          opacity: 0.75,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false
+        });
+        segmentLayersGroup.addLayer(halo);
+      }
+
+      const polyline = window.L.polyline(latLngs, {
+        color,
+        weight: isSelected ? 7 : 5.5,
+        opacity: 0.94,
+        lineCap: 'round',
+        lineJoin: 'round'
+      });
+
+      polyline.bindPopup(() => buildPopupHtml(seg, slotFilter), { maxWidth: 300, autoPan: true });
+
+      polyline.on('dblclick', e => {
+        if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
+      });
+
+      polyline.on('mouseover', () => {
+        if (seg.id !== selectedSegmentId) polyline.setStyle({ weight: 7.5, opacity: 1 });
+      });
+
+      polyline.on('mouseout', () => {
+        if (seg.id !== selectedSegmentId) polyline.setStyle({ weight: 5.5, opacity: 0.94 });
+      });
+
+      polyline.on('click', e => {
+        if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
+        // Desktop double-click (two clicks on the same road within 450 ms): open the inspector.
+        // Detected by hand because the first click redraws the lines, which can swallow the browser's dblclick.
+        const now = Date.now();
+        const isDoubleClick = lastRoadClick.id === seg.id && now - lastRoadClick.at < 450;
+        lastRoadClick = { id: seg.id, at: isDoubleClick ? 0 : now };
+        if (!isInspectorDrawerMode() && isDoubleClick) {
+          // keep the map from zooming in on the same double-click
+          if (leafletMap && leafletMap.doubleClickZoom) {
+            leafletMap.doubleClickZoom.disable();
+            setTimeout(() => { try { leafletMap.doubleClickZoom.enable(); } catch (_) {} }, 500);
+          }
+          leafletMap?.closePopup();
+          inspectorOpen = true;
+          selectSegment(seg.id, false);
+          updateInspectorVisibility();
+          const content = byId('inspector-content');
+          if (content) content.scrollTop = 0;
+          return;
+        }
+        if (isInspectorDrawerMode()) {
+          // Phones: slide the inspector in with this road's details instead of a small popup
+          polyline.closePopup();
+          inspectorOpen = true;
+          selectSegment(seg.id, false);
+          updateInspectorVisibility();
+          const content = byId('inspector-content');
+          if (content) content.scrollTop = 0;
+          return;
+        }
+        selectSegment(seg.id, false);
+        // selectSegment redraws the lines, so open the popup on the freshly drawn one
+        const freshLine = layerBySegmentId.get(seg.id) || polyline;
+        freshLine.openPopup(e.latlng);
+      });
+
+      segmentLayersGroup.addLayer(polyline);
+      layerBySegmentId.set(seg.id, polyline);
+    });
+  } catch (_) {
+    renderDashboardFallbackCanvas();
+  }
+}
+
+function buildPopupHtml(seg, slotFilter) {
+  const score = getActiveScoreForSegment(seg, slotFilter);
+  const color = scoreToColorHex(score);
+  const formattedScore = score !== null ? `${score.toFixed(1)} / 100` : 'Unscored';
+
+  return `
+    <div class="p-3.5 space-y-2 text-audit-ink">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</div>
+          <div class="text-sm font-extrabold leading-snug">${escapeHtml(seg.roadName)}</div>
+          <div class="text-[11px] text-audit-slate mt-0.5">${escapeHtml(seg.zoning)} · ${escapeHtml(seg.density)}</div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
+        <span class="text-[11px] font-semibold text-audit-slate">Median Walkability Score</span>
+        <span class="text-sm font-extrabold tabular-nums" style="color:${color}">${formattedScore}</span>
+      </div>
+
+      <div class="flex items-center justify-between text-[11px] text-audit-muted tabular-nums">
+        <span>${seg.submissionCount} submission(s)</span>
+        <span>${seg.lengthMeters ? `${seg.lengthMeters} m` : 'Segment'}</span>
+      </div>
+
+      <button type="button" onclick="openInspectorForSegment('${escapeAttr(seg.id)}')"
+        class="w-full mt-1 py-1.5 px-3 rounded-lg bg-audit-ink hover:bg-gray-800 text-audit-accent text-xs font-extrabold transition">
+        Inspect Full Breakdown →
+      </button>
+    </div>
+  `;
+}
+
+let lastRoadClick = { id: null, at: 0 };
+
+// ---- Road segment list: collapse / expand (remembered in this browser) ----
+const SEGMENT_LIST_PREF_KEY = 'sow_segment_list_collapsed';
+let segmentListCollapsed = false;
+try { segmentListCollapsed = localStorage.getItem(SEGMENT_LIST_PREF_KEY) === '1'; } catch (_) {}
+
+function applySegmentListCollapsed() {
+  const list = byId('dashboard-segment-list');
+  const btn = byId('segment-list-toggle');
+  const chevron = byId('segment-list-chevron');
+  if (list) list.classList.toggle('hidden', segmentListCollapsed);
+  if (btn) {
+    btn.setAttribute('aria-expanded', segmentListCollapsed ? 'false' : 'true');
+    ['pb-1.5', 'mb-1', 'border-b'].forEach(c => btn.classList.toggle(c, !segmentListCollapsed));
+  }
+  if (chevron) chevron.style.transform = segmentListCollapsed ? 'rotate(-90deg)' : '';
+}
+
+function toggleSegmentList() {
+  segmentListCollapsed = !segmentListCollapsed;
+  try { localStorage.setItem(SEGMENT_LIST_PREF_KEY, segmentListCollapsed ? '1' : '0'); } catch (_) {}
+  applySegmentListCollapsed();
+}
+
+function openInspectorForSegment(segId) {
+  inspectorOpen = true;
+  updateInspectorVisibility();
+  selectSegment(segId, true);
+}
+
+function selectSegment(segId, panToSegment = false) {
+  const seg = (allSegments || []).find(s => s.id === segId);
+  if (!seg) return;
+
+  selectedSegmentId = segId;
+  const slotFilter = byId('timing-filter-select')?.value || 'all';
+
+  renderSegmentSidebarList(slotFilter);
+  renderPolylinesOnMap(slotFilter);
+  renderInspectorForSegment(segId, slotFilter);
+
+  if (panToSegment && leafletMap && window.L && Array.isArray(seg.pathCoords) && seg.pathCoords.length >= 2) {
+    try {
+      const bounds = window.L.latLngBounds(seg.pathCoords.map(p => [p.lat, p.lng]));
+      leafletMap.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
+    } catch (_) {}
+  }
+}
+
+function fitMapToAllSegments() {
+  if (!leafletMap || !window.L) {
+    renderDashboardFallbackCanvas();
+    return;
+  }
+  const allPts = [];
+  (filteredSegments || []).forEach(seg => {
+    if (Array.isArray(seg?.pathCoords)) {
+      seg.pathCoords.forEach(pt => allPts.push([pt.lat, pt.lng]));
+    }
+  });
+  try {
+    if (allPts.length > 0) {
+      leafletMap.fitBounds(window.L.latLngBounds(allPts), { padding: [45, 45], maxZoom: 15 });
+    } else {
+      leafletMap.fitBounds(window.L.latLngBounds(MMR_POLYGON), { padding: [30, 30], maxZoom: 12 });
+    }
+  } catch (_) {}
+}
+
+function updateSummaryStats(slotFilter) {
+  const countEl = byId('visible-segments-count');
+  const cityMedEl = byId('city-median-score');
+
+  if (countEl) countEl.textContent = isInitialDataLoading ? '…' : String(filteredSegments.length);
+
+  const scores = filteredSegments
+    .map(s => getActiveScoreForSegment(s, slotFilter))
+    .filter(v => v !== null && Number.isFinite(Number(v)));
+
+  const cityMed = computeMedian(scores);
+  if (cityMedEl) {
+    cityMedEl.textContent = cityMed !== null ? `${cityMed.toFixed(1)}` : '—';
+    cityMedEl.style.color = cityMed !== null ? scoreToColorHex(cityMed) : '#14181F';
+  }
+}
+
+// Hamburger menu (Slot + Scores filters) in the navbar
+function toggleFilterMenu(forceOpen) {
+  const panel = byId('filter-menu-panel');
+  const btn = byId('filter-menu-btn');
+  if (!panel || !btn) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !open);
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  updateFilterIndicator();
+  if (open) {
+    // move focus into the menu (first visible control)
+    const els = Array.from(panel.querySelectorAll('input, select'));
+    const target = els.find(el => el.getClientRects().length > 0) || els[0];
+    focusWithoutScroll(target);
+  }
+}
+
+function isFilterMenuOpen() {
+  const panel = byId('filter-menu-panel');
+  return Boolean(panel && !panel.classList.contains('hidden'));
+}
+
+document.addEventListener('click', (e) => {
+  const wrap = byId('filter-menu-wrap');
+  if (wrap && !wrap.contains(e.target)) toggleFilterMenu(false);
+});
+document.addEventListener('focusin', (e) => {
+  const wrap = byId('filter-menu-wrap');
+  if (wrap && isFilterMenuOpen() && !wrap.contains(e.target)) toggleFilterMenu(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (isFilterMenuOpen()) {
+    toggleFilterMenu(false);
+    focusWithoutScroll(byId('filter-menu-btn'));
+    return;
+  }
+  if (isInspectorDrawerMode() && inspectorOpen && !isOverlayOpen()) {
+    inspectorOpen = false;
+    updateInspectorVisibility();
+  }
+});
+
+// Keep the map height in sync with the (responsive) navbar height
+(function syncTopbarHeight() {
+  const bar = byId('top-bar');
+  if (!bar) return;
+  const apply = () => document.documentElement.style.setProperty('--topbar-h', bar.offsetHeight + 'px');
+  apply();
+  window.addEventListener('resize', apply);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(apply).observe(bar);
+})();
+
+// Move focus without letting the browser scroll the page / map area to reveal the element
+// (scrolling while the drawer is still sliding in is what made the background jump).
+function focusWithoutScroll(el) {
+  if (!el || typeof el.focus !== 'function') return;
+  const sx = window.scrollX, sy = window.scrollY;
+  const ws = byId('dashboard-workspace');
+  const wl = ws ? ws.scrollLeft : 0;
+  const wt = ws ? ws.scrollTop : 0;
+  try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+  if (ws) { ws.scrollLeft = wl; ws.scrollTop = wt; }
+  if (window.scrollX !== sx || window.scrollY !== sy) window.scrollTo(sx, sy);
+}
+
+function closeInspectorDrawer() {
+  if (!inspectorOpen) return;
+  inspectorOpen = false;
+  updateInspectorVisibility();
+}
+
+function isInspectorDrawerMode() {
+  return (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) < 640;
+}
+
+function isOverlayOpen() {
+  const ids = ['confirm-action-modal', 'weights-info-panel', 'flag-modal'];
+  return ids.some(id => {
+    const el = byId(id);
+    return Boolean(el && !el.classList.contains('hidden'));
+  });
+}
+
+// Keep Tab inside the open phone drawer
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || !isInspectorDrawerMode() || !inspectorOpen || isOverlayOpen()) return;
+  const sidebar = byId('inspector-sidebar');
+  if (!sidebar || !sidebar.contains(document.activeElement)) return;
+  const focusables = Array.from(sidebar.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+    .filter(el => !el.disabled && el.getClientRects().length > 0);
+  if (focusables.length === 0) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    focusWithoutScroll(last);
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    focusWithoutScroll(first);
+  }
+});
+
+let lastInspectorOpenState = null;
+
+function toggleInspectorSidebar() {
+  inspectorOpen = !inspectorOpen;
+  updateInspectorVisibility();
+}
+
+function updateInspectorVisibility() {
+  byId('dashboard-workspace')?.classList.toggle('inspector-open', Boolean(inspectorOpen));
+  const sidebar = byId('inspector-sidebar');
+  if (!sidebar) return;
+  const toggleButton = byId('inspector-toggle-btn');
+  if (toggleButton) {
+    toggleButton.setAttribute('aria-expanded', inspectorOpen ? 'true' : 'false');
+    toggleButton.setAttribute('aria-label', inspectorOpen ? 'Close road inspector menu' : 'Open road inspector menu');
+  }
+  const isMobile = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) < 640;
+  if (isMobile) {
+    sidebar.setAttribute('role', 'dialog');
+    sidebar.setAttribute('aria-modal', inspectorOpen ? 'true' : 'false');
+    sidebar.setAttribute('aria-label', 'Road inspector');
+  } else {
+    sidebar.removeAttribute('role');
+    sidebar.removeAttribute('aria-modal');
+    sidebar.removeAttribute('aria-label');
+  }
+  if (isMobile && lastInspectorOpenState !== null && lastInspectorOpenState !== inspectorOpen) {
+    if (inspectorOpen) {
+      // focus moves into the drawer (its close button)
+      setTimeout(() => {
+        const closeBtn = sidebar.querySelector('button[aria-label="Close inspector sidebar"]');
+        if (closeBtn && inspectorOpen) focusWithoutScroll(closeBtn);
+      }, 30);
+    } else if (sidebar.contains(document.activeElement) || document.activeElement === document.body) {
+      // focus returns to the button that opened it
+      focusWithoutScroll(toggleButton);
+    }
+  }
+  lastInspectorOpenState = inspectorOpen;
+  const backdropEl = byId('inspector-backdrop');
+  if (backdropEl) backdropEl.classList.toggle('is-open', isMobile && inspectorOpen);
+  if (isMobile) {
+    sidebar.classList.remove('translate-x-0', 'translate-x-full');
+    sidebar.classList.toggle('mobile-inspector-collapsed', !inspectorOpen);
+  } else {
+    sidebar.classList.remove('mobile-inspector-collapsed');
+    sidebar.classList.toggle('translate-x-0', inspectorOpen);
+    sidebar.classList.toggle('translate-x-full', !inspectorOpen);
+  }
+  if (leafletMap) {
+    setTimeout(redrawDashboardRoadsAfterLayoutChange, 240);
+  }
+}
+
+// Some GPUs/browsers drop the road layer from the screen after the sidebar slides over or
+// away from the map. Re-measure the map and re-draw the road lines once the slide has finished.
+function redrawDashboardRoadsAfterLayoutChange() {
+  if (!leafletMap || appMode !== 'dashboard') return;
+  try {
+    leafletMap.invalidateSize({ pan: false });
+    renderPolylinesOnMap(byId('timing-filter-select')?.value || 'all');
+  } catch (_) {}
+}
+
+(function bindSidebarTransitionRedraw() {
+  const sidebar = byId('inspector-sidebar');
+  if (!sidebar) return;
+  sidebar.addEventListener('transitionend', e => {
+    if (e.target === sidebar && e.propertyName === 'transform') redrawDashboardRoadsAfterLayoutChange();
+  });
+})();
+
+function renderEmptyInspector() {
+  const titleEl = byId('inspector-title');
+  const contentEl = byId('inspector-content');
+  if (isInitialDataLoading) {
+    if (titleEl) titleEl.textContent = 'Loading roads…';
+    if (contentEl) {
+      contentEl.innerHTML = `
+        <div class="space-y-4" role="status" aria-live="polite">
+          <div class="flex items-center gap-2.5 py-1">
+            <span class="sw-spinner"></span>
+            <span class="text-sm font-bold text-audit-ink">Loading road data…</span>
+          </div>
+          <div class="space-y-2.5">
+            <div class="sw-skeleton h-4 w-2/3"></div>
+            <div class="sw-skeleton h-8 w-full"></div>
+            <div class="sw-skeleton h-2.5 w-full"></div>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <div class="sw-skeleton h-12"></div><div class="sw-skeleton h-12"></div><div class="sw-skeleton h-12"></div><div class="sw-skeleton h-12"></div>
+          </div>
+          <div class="space-y-2">
+            <div class="sw-skeleton h-6 w-full"></div><div class="sw-skeleton h-6 w-full"></div><div class="sw-skeleton h-6 w-5/6"></div>
+          </div>
+        </div>`;
+    }
+    return;
+  }
+  if (titleEl) {
+    titleEl.textContent = allSegments.length === 0 ? 'No Road Data' : 'No Matching Road Segments';
+  }
+  if (contentEl) {
+    contentEl.innerHTML = allSegments.length === 0
+      ? `
+        <div class="py-2 space-y-3">
+          <div class="text-sm font-extrabold text-audit-ink">No road audits recorded yet</div>
+          <p class="text-xs text-audit-slate leading-relaxed">
+            No live road segments are available right now. Switch to <strong>Submit Audit</strong> or sync with Supabase to view recorded segments.
+          </p>
+          <div class="space-y-2 pt-1">
+            <button type="button" onclick="switchAppMode('audit')"
+              class="cursor-pointer inline-flex items-center justify-center w-full py-2 px-3.5 rounded-xl bg-audit-accent hover:bg-audit-accentHover text-audit-ink text-xs font-extrabold transition">
+              Switch to Submit Audit
+            </button>
+            <button type="button" onclick="refreshFromCloud(true)"
+              class="cursor-pointer inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-audit-ink hover:bg-gray-800 text-white text-xs font-bold transition">
+              Sync Database
+            </button>
+          </div>
+        </div>
+      `
+      : `
+        <div class="py-6 text-center space-y-2">
+          <div class="text-sm font-bold text-audit-ink">No road segments match the current filter</div>
+          <p class="text-xs text-audit-muted">Try adjusting the timing slot or score filter above.</p>
+        </div>
+      `;
+  }
+}
+
+function renderInspectorForSegment(segId, slotFilter) {
+  const seg = (allSegments || []).find(s => s.id === segId);
+  const titleEl = byId('inspector-title');
+  const contentEl = byId('inspector-content');
+  if (!seg || !contentEl) return;
+
+  if (titleEl) titleEl.textContent = seg.roadName;
+
+  const activeScore = getActiveScoreForSegment(seg, slotFilter);
+  const barColor = scoreToColorHex(activeScore);
+  const canDelete = isAuthorizedUser();
+  const safePathCoords = Array.isArray(seg.pathCoords) ? seg.pathCoords : [];
+
+  const slotGridHtml = TIMING_SLOTS.map(slot => {
+    const sMed = seg.slotMedians?.[slot.id];
+    const hasVal = sMed !== null && sMed !== undefined;
+    const sColor = hasVal ? scoreToColorHex(sMed) : '#94A3B8';
+    return `
+      <div class="rounded-xl border border-audit-line/80 bg-white/80 p-2.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${escapeHtml(slot.label)}</div>
+        <div class="text-sm font-extrabold tabular-nums mt-0.5" style="color:${sColor}">
+          ${hasVal ? sMed.toFixed(1) : '—'}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const paramRowsHtml = PARAMETERS.map(p => {
+    const pMed = seg.paramMedians?.[p.id];
+    const hasVal = pMed !== null && pMed !== undefined;
+    const pColor = hasVal ? scoreToColorHex(pMed) : '#94A3B8';
+    const weightTooltip = `Weight: ${p.weight}%`;
+
+    return `
+      <div class="py-2 flex items-center justify-between gap-3">
+        <div class="min-w-0 flex items-baseline gap-1.5">
+          <span class="text-xs font-semibold text-audit-ink truncate">${escapeHtml(p.name)}</span>
+          <span title="${escapeAttr(weightTooltip)}" aria-label="${escapeAttr(weightTooltip)}" class="text-[11px] text-audit-muted tabular-nums shrink-0 cursor-help">${p.weight}%</span>
+        </div>
+        <span class="text-xs font-extrabold tabular-nums shrink-0" style="color:${pColor}">
+          ${hasVal ? `${pMed.toFixed(1)} / 100` : '—'}
+        </span>
+      </div>
+    `;
+  }).join('');
+
+  const filteredSubs = slotFilter && slotFilter !== 'all'
+    ? (seg.submissions || []).filter(s => s.slotId === slotFilter)
+    : (seg.submissions || []);
+  const subsToShow = filteredSubs.length > 0 ? filteredSubs : (seg.submissions || []);
+
+  const submissionCardsHtml = subsToShow.map(sub => {
+    const rScore = sub.score !== null && sub.score !== undefined ? Number(sub.score) : null;
+    const rColor = scoreToColorHex(rScore);
+    return `
+      <div class="flex items-center justify-between gap-2 rounded-xl border border-audit-line/80 bg-white/80 px-3 py-2 text-xs">
+        <div>
+          <div class="font-bold text-audit-ink">${escapeHtml(sub.reviewerName)}</div>
+          <div class="text-[10px] uppercase font-semibold text-audit-muted">${escapeHtml(sub.slotId)}</div>
+        </div>
+        <div class="flex items-center gap-1">
+          <div class="font-extrabold text-sm tabular-nums" style="color:${rColor}">
+            ${rScore !== null ? `${rScore.toFixed(1)}` : '—'}
+          </div>
+          ${flagButtonHtml(sub.submissionId, 'icon')}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  contentEl.innerHTML = `
+    <div class="pb-3 border-b border-audit-line/70 space-y-2.5">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted tabular-nums">
+        ${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span class="px-2 py-0.5 rounded-md bg-white/90 border border-audit-line font-bold text-audit-ink">
+          Zoning: ${escapeHtml(seg.zoning)}
+        </span>
+        <span class="px-2 py-0.5 rounded-md bg-white/90 border border-audit-line font-bold text-audit-ink">
+          Density: ${escapeHtml(seg.density)}
+        </span>
+      </div>
+
+      <div class="flex items-baseline justify-between gap-3">
+        <span class="text-xs font-semibold text-audit-slate">
+          ${slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} Median Score` : 'Median Walkability Score'}
+        </span>
+        <span class="text-2xl font-extrabold tabular-nums" style="color:${barColor}">
+          ${activeScore !== null ? `${activeScore.toFixed(1)} <span class="text-xs text-audit-muted">/ 100</span>` : 'Unscored'}
+        </span>
+      </div>
+
+      <div class="w-full h-2.5 rounded-full bg-black/10 overflow-hidden">
+        <div class="h-full rounded-full transition-all" style="width:${activeScore !== null ? Math.max(0, Math.min(100, activeScore)) : 0}%; background-color:${barColor}"></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-audit-slate tabular-nums">
+        <div><span class="text-audit-muted">Road ID:</span> <strong>#${escapeHtml(seg.roadId)}</strong></div>
+        <div><span class="text-audit-muted">Audited Route Length:</span> <strong>${seg.lengthMeters ? `${seg.lengthMeters} m` : '—'}</strong></div>
+        <div><span class="text-audit-muted">Waypoints:</span> <strong>${safePathCoords.length}</strong></div>
+        <div><span class="text-audit-muted">Submissions:</span> <strong>${seg.submissionCount}</strong></div>
+      </div>
+
+      ${seg.stretchNotes ? `
+        <div class="pt-1.5 text-xs text-audit-slate">
+          <span class="font-bold text-audit-ink">Stretch Notes:</span> ${escapeHtml(seg.stretchNotes)}
+        </div>
+      ` : ''}
+
+      <div class="flex items-center gap-2 pt-1">
+        <button type="button" onclick="addRatingForRoadFromInspector('${escapeAttr(seg.id)}')"
+          class="flex-1 py-2 px-3 rounded-xl bg-audit-accent hover:bg-audit-accentHover text-audit-ink text-xs font-extrabold transition">
+          Rate this road
+        </button>
+        ${canDelete ? `
+          <button type="button" onclick="deleteRoadGroupFromDashboard('${escapeAttr(seg.id)}')"
+            class="py-2 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition">
+            Delete
+          </button>
+        ` : ''}
+      </div>
+    </div>
+
+    <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Timing Slot Median Scores</h4>
+      <div class="grid grid-cols-4 gap-2">${slotGridHtml}</div>
+    </div>
+
+    <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Scores by parameter</h4>
+      <div class="rounded-xl border border-audit-line/80 bg-white/80 px-3.5 py-1 divide-y divide-audit-line/70">${paramRowsHtml}</div>
+    </div>
+
+    <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Recorded Submissions (${subsToShow.length})</h4>
+      <div class="space-y-1.5">${submissionCardsHtml}</div>
+    </div>
+  `;
+}
+
+async function deleteRoadGroupFromDashboard(segId) {
+  const session = await verifyAdminSession('delete road entries');
+  if (!session) return;
+
+  const seg = (allSegments || []).find(s => s.id === segId);
+  if (!seg) return;
+
+  const confirmed = await requestUserConfirmation(
+    'Delete Road Segment',
+    `Delete all ${seg.submissionCount} submission(s) for "${seg.roadName}" (Road #${seg.roadId})?`
+  );
+  if (!confirmed) return;
+
+  const savedList = loadSavedSubmissions();
+  const matchingItems = savedList.filter(item => Number(item.submission?.roadId) === Number(seg.roadId));
+
+  for (const item of matchingItems) {
+    if (item.submission?.submissionId) {
+      const res = await deleteSubmissionFromSupabase(item.submission.submissionId);
+      if (!res.ok && isSupabaseReady()) {
+        showToast(res.detail || 'Could not delete from Supabase. Check account permissions.', 'warn');
+        return;
+      }
+    }
+  }
+
+  const remainingSaved = savedList.filter(item => Number(item.submission?.roadId) !== Number(seg.roadId));
+  writeSavedSubmissions(remainingSaved);
+
+  allSegments = rebuildSegmentsFromSubmissions(remainingSaved);
+  if (selectedSegmentId === seg.id) {
+    selectedSegmentId = allSegments.length > 0 ? allSegments[0].id : null;
+  }
+  persistSegmentsToStorage(allSegments);
+  applyFiltersAndRender();
+  if (currentView === 'analytics') renderAnalyticsView();
+  showToast(`Deleted "${seg.roadName}".`, 'success');
+}
+
+let toastTimer = null;
+function showToast(msg, type = 'info') {
+  const toast = byId('dashboard-toast');
+  const msgEl = byId('dashboard-toast-msg');
+  if (!toast || !msgEl) {
+    console.warn('[Toast Fallback]', msg);
+    return;
+  }
+  if (toastTimer) clearTimeout(toastTimer);
+  msgEl.textContent = String(msg ?? '');
+  toast.className = 'pointer-events-auto rounded-xl px-3.5 py-2.5 text-xs font-semibold shadow-lg border flex items-center justify-between gap-2 backdrop-blur-md ';
+  if (type === 'success') toast.className += 'bg-emerald-50/95 text-emerald-950 border-emerald-300';
+  else if (type === 'warn') toast.className += 'bg-rose-50/95 text-rose-950 border-rose-300';
+  else toast.className += 'bg-audit-accentSoft/95 text-audit-ink border-audit-accent';
+  toast.classList.remove('hidden');
+  toastTimer = setTimeout(() => hideToast(), 4500);
+}
+
+function hideToast() {
+  const toast = byId('dashboard-toast');
+  if (toast) toast.classList.add('hidden');
+}
+
+// =======================================================================
+// 11. AUDIT MODE: NEW ROAD SUBMISSION + EXISTING ROAD VIEW / EDIT LOCK
+// =======================================================================
+
+let bannerTimeoutId = null;
+
+function showBanner(message, type = 'info', autoHideMs = 0) {
+  const banner = byId('status-banner');
+  const box = byId('status-banner-box');
+  const textEl = byId('status-banner-text');
+  if (!banner || !box || !textEl) {
+    showToast(message, type);
+    return;
+  }
+  if (bannerTimeoutId) { clearTimeout(bannerTimeoutId); bannerTimeoutId = null; }
+  textEl.textContent = String(message ?? '');
+  box.className = 'rounded-xl px-4 py-3 border flex items-center justify-between gap-3 text-xs sm:text-sm font-medium shadow-xs ';
+  if (type === 'success') box.className += 'bg-emerald-50 text-emerald-950 border-emerald-200';
+  else if (type === 'warn') box.className += 'bg-rose-50 text-rose-950 border-rose-200';
+  else box.className += 'bg-audit-accentSoft text-audit-ink border-audit-accent';
+  banner.classList.remove('hidden');
+  if (autoHideMs > 0) {
+    bannerTimeoutId = setTimeout(() => { hideBanner(); bannerTimeoutId = null; }, autoHideMs);
+  }
+}
+
+function hideBanner() {
+  if (bannerTimeoutId) { clearTimeout(bannerTimeoutId); bannerTimeoutId = null; }
+  const banner = byId('status-banner');
+  if (banner) banner.classList.add('hidden');
+}
+
+// =======================================================================
+// REPORT CARD (PDF) — built in the browser; jsPDF is loaded only when first needed
+// =======================================================================
+
+const JSPDF_CDN_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+let jsPdfLoadPromise = null;
+
+function loadJsPdf() {
+  if (window.jspdf && window.jspdf.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  if (jsPdfLoadPromise) return jsPdfLoadPromise;
+  jsPdfLoadPromise = new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    el.src = JSPDF_CDN_URL;
+    el.async = true;
+    el.onload = () => {
+      if (window.jspdf && window.jspdf.jsPDF) resolve(window.jspdf.jsPDF);
+      else reject(new Error('PDF library loaded but is unavailable.'));
+    };
+    el.onerror = () => {
+      jsPdfLoadPromise = null;
+      reject(new Error('Could not load the PDF library. Check your internet connection and try again.'));
+    };
+    document.head.appendChild(el);
+  });
+  return jsPdfLoadPromise;
+}
+
+// Standard PDF fonts only cover Latin-1, so map/strip anything else.
+function pdfSafeText(value) {
+  return String(value ?? '')
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—]/g, '-')
+    .replace(/…/g, '...')
+    .replace(/→/g, '->')
+    .replace(/×/g, 'x')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/[^\n\x20-\x7E -ÿ]/g, '?')
+    .trim();
+}
+
+function hexToRgbArray(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return [100, 116, 139];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function formatReportDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  if (!m) return String(iso || '-');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${Number(m[3])} ${months[Number(m[2]) - 1] || m[2]} ${m[1]}`;
+}
+
+function getScoreBandLabel(score) {
+  if (!hasRecordedScore(score)) return 'Not scored';
+  const n = Number(score);
+  if (n >= 70) return 'Good';
+  if (n >= 40) return 'Moderate';
+  return 'Poor';
+}
+
+// ---- static route map (basemap tiles + route) drawn on a canvas ----
+function loadReportTile(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    const timer = setTimeout(() => reject(new Error('tile timeout')), 9000);
+    img.onload = () => { clearTimeout(timer); resolve(img); };
+    img.onerror = () => { clearTimeout(timer); reject(new Error('tile failed')); };
+    img.src = url;
+  });
+}
+
+function reportMercator(lat, lng, zoom) {
+  const scale = 256 * Math.pow(2, zoom);
+  const sin = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
+  return {
+    x: ((lng + 180) / 360) * scale,
+    y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale
+  };
+}
+
+async function renderReportMapImage(pathCoords, routeColor, width = 1000, height = 360) {
+  const pts = (Array.isArray(pathCoords) ? pathCoords : []).filter(p => Number.isFinite(Number(p?.lat)) && Number.isFinite(Number(p?.lng)));
+  if (pts.length === 0) return null;
+  const pad = 70;
+
+  let zoom = 8;
+  for (let z = 18; z >= 8; z--) {
+    const px = pts.map(p => reportMercator(Number(p.lat), Number(p.lng), z));
+    const spanX = Math.max(...px.map(p => p.x)) - Math.min(...px.map(p => p.x));
+    const spanY = Math.max(...px.map(p => p.y)) - Math.min(...px.map(p => p.y));
+    if (spanX <= width - 2 * pad && spanY <= height - 2 * pad) { zoom = z; break; }
+  }
+
+  const px = pts.map(p => reportMercator(Number(p.lat), Number(p.lng), zoom));
+  const cx = (Math.min(...px.map(p => p.x)) + Math.max(...px.map(p => p.x))) / 2;
+  const cy = (Math.min(...px.map(p => p.y)) + Math.max(...px.map(p => p.y))) / 2;
+  const originX = cx - width / 2;
+  const originY = cy - height / 2;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#E5E7EB';
+  ctx.fillRect(0, 0, width, height);
+
+  // basemap tiles (same Esri street basemap as the dashboard)
+  const n = Math.pow(2, zoom);
+  const tileJobs = [];
+  for (let tx = Math.floor(originX / 256); tx <= Math.floor((originX + width) / 256); tx++) {
+    for (let ty = Math.floor(originY / 256); ty <= Math.floor((originY + height) / 256); ty++) {
+      if (ty < 0 || ty >= n) continue;
+      const wrappedX = ((tx % n) + n) % n;
+      const url = TILE_CONFIGS.street.url.replace('{z}', zoom).replace('{x}', wrappedX).replace('{y}', ty);
+      tileJobs.push(
+        loadReportTile(url).then(img => ({ img, dx: tx * 256 - originX, dy: ty * 256 - originY }))
+      );
+    }
+  }
+  const settled = await Promise.allSettled(tileJobs);
+  let tilesDrawn = 0;
+  settled.forEach(r => {
+    if (r.status === 'fulfilled') {
+      try { ctx.drawImage(r.value.img, r.value.dx, r.value.dy, 256, 256); tilesDrawn++; } catch (_) {}
+    }
+  });
+  if (tilesDrawn === 0) {
+    ctx.strokeStyle = '#D1D5DB';
+    ctx.lineWidth = 1;
+    for (let gx = 0; gx <= width; gx += 50) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, height); ctx.stroke(); }
+    for (let gy = 0; gy <= height; gy += 50) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(width, gy); ctx.stroke(); }
+  }
+
+  // route
+  const screen = px.map(p => ({ x: p.x - originX, y: p.y - originY }));
+  const drawLine = (color, lw) => {
+    ctx.beginPath();
+    screen.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  };
+  drawLine('#FFFFFF', 11);
+  drawLine(routeColor || '#14181F', 6);
+
+  const dot = (p, fill) => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.stroke();
+  };
+  dot(screen[0], '#16A34A');
+  if (screen.length > 1) dot(screen[screen.length - 1], '#DC2626');
+
+  // scale bar
+  const midLat = pts.reduce((a, p) => a + Number(p.lat), 0) / pts.length;
+  const metersPerPx = (156543.03392 * Math.cos((midLat * Math.PI) / 180)) / Math.pow(2, zoom);
+  const niceLens = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+  const barLen = niceLens.find(l => l / metersPerPx >= 70) || niceLens[niceLens.length - 1];
+  const barPx = barLen / metersPerPx;
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillRect(14, height - 44, barPx + 24, 30);
+  ctx.fillStyle = '#14181F';
+  ctx.fillRect(26, height - 24, barPx, 4);
+  ctx.fillRect(26, height - 30, 2, 10);
+  ctx.fillRect(26 + barPx - 2, height - 30, 2, 10);
+  ctx.font = 'bold 13px Arial, Helvetica, sans-serif';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(barLen >= 1000 ? `${barLen / 1000} km` : `${barLen} m`, 26, height - 33);
+
+  // attribution
+  const attribution = tilesDrawn > 0 ? 'Map tiles (c) Esri' : 'Basemap unavailable - route only';
+  ctx.font = '12px Arial, Helvetica, sans-serif';
+  const tw = ctx.measureText(attribution).width;
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillRect(width - tw - 22, height - 26, tw + 16, 20);
+  ctx.fillStyle = '#374151';
+  ctx.fillText(attribution, width - tw - 14, height - 11);
+
+  // rounded corners (the map sits on a white card)
+  const cr = 22;
+  ctx.fillStyle = '#FFFFFF';
+  [[0, 0, 1, 1], [width, 0, -1, 1], [0, height, 1, -1], [width, height, -1, -1]].forEach(([x0, y0, sx, sy]) => {
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + sx * cr, y0);
+    ctx.quadraticCurveTo(x0, y0, x0, y0 + sy * cr);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  let dataUrl = null;
+  try {
+    dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+  } catch (_) {
+    dataUrl = null;
+  }
+  return dataUrl ? { dataUrl, width, height, tilesDrawn } : null;
+}
+
+// ---- site logo (yellow tile + map icon, same path as the page header) rendered for the PDF ----
+function renderReportLogoPng() {
+  try {
+    const size = 240;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const x = c.getContext('2d');
+    x.fillStyle = '#FFFFFF';
+    x.fillRect(0, 0, size, size);
+    const r = 58;
+    x.fillStyle = '#FDC700';
+    x.beginPath();
+    x.moveTo(r, 0);
+    x.arcTo(size, 0, size, size, r);
+    x.arcTo(size, size, 0, size, r);
+    x.arcTo(0, size, 0, 0, r);
+    x.arcTo(0, 0, size, 0, r);
+    x.closePath();
+    x.fill();
+    const k = (size * 0.5) / 24;
+    x.save();
+    x.translate((size - 24 * k) / 2, (size - 24 * k) / 2);
+    x.scale(k, k);
+    x.strokeStyle = '#14181F';
+    x.lineWidth = 2.2;
+    x.lineCap = 'round';
+    x.lineJoin = 'round';
+    if (typeof Path2D === 'function') {
+      x.stroke(new Path2D('M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7'));
+    } else {
+      x.beginPath();
+      x.moveTo(3, 5.6); x.lineTo(9, 7); x.lineTo(15, 4); x.lineTo(21, 7.6); x.lineTo(21, 18.4); x.lineTo(15, 17); x.lineTo(9, 20); x.lineTo(3, 16.4); x.closePath();
+      x.moveTo(9, 7); x.lineTo(9, 20); x.moveTo(15, 4); x.lineTo(15, 17);
+      x.stroke();
+    }
+    x.restore();
+    return c.toDataURL('image/png');
+  } catch (_) {
+    return null;
+  }
+}
+
+// ---- PDF: white, print-safe layout (no full-bleed fills; content stays inside printer margins) ----
+async function buildReportCardPdf(submissionId) {
+  const JsPdf = await loadJsPdf();
+  const idStr = String(submissionId || '').trim();
+  const found = loadSavedSubmissions().find(item => item.submission?.submissionId === idStr);
+  if (!found) throw new Error('This submission could not be found.');
+  const sub = normalizeSubmission(found.submission);
+
+  const seg = (allSegments || []).find(s => Number(s.roadId) === Number(sub.roadId)) || null;
+  const score = computeSubmissionWeightedScore(sub);
+  const hasScore = hasRecordedScore(score);
+  const scoreRgb = hexToRgbArray(scoreToColorHex(score));
+  const density = normalizeDensityValue(sub.density);
+  const zoning = normalizeZoningValue(sub.zoning);
+  const pts = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
+  const lengthM = computePathLengthMeters(pts);
+  const lengthLabel = lengthM === null ? '-' : (lengthM >= 1000 ? `${(lengthM / 1000).toFixed(2)} km` : `${lengthM} m`);
+  const slotLabel = TIMING_SLOTS.find(s => s.id === sub.timingSlot)?.label || sub.timingSlot || '-';
+  const reviewer = getEffectiveReviewerName(sub.reviewerName);
+  const medianVal = seg && hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
+
+  const mapImg = await renderReportMapImage(pts, scoreToColorHex(score), 1000, 340);
+  const logoPng = renderReportLogoPng();
+
+  const doc = new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  try {
+    doc.setProperties({
+      title: `Walkability Report Card - ${pdfSafeText(sub.roadName)}`,
+      subject: `Submission ${sub.submissionId}`,
+      author: 'Walking Project',
+      creator: 'Mumbai State of Walking'
+    });
+    doc.setLineHeightFactor(1.32);
+  } catch (_) {}
+
+  const PW = doc.internal.pageSize.getWidth();
+  const PH = doc.internal.pageSize.getHeight();
+  const M = 16;                 // side margins (inside every printer's printable area)
+  const TOP = 16;
+  const BOTTOM = PH - 22;       // keep content well clear of the bottom edge
+  const CW = PW - 2 * M;
+  const PAD = 5;
+  const GAP = 4;
+
+  const C = {
+    ink: [20, 24, 31], text2: [55, 65, 81], muted: [75, 85, 99], line: [214, 219, 226],
+    track: [229, 231, 235], soft: [247, 248, 250], accent: [253, 199, 0], accentSoft: [255, 248, 214],
+    amber: [150, 108, 0], white: [255, 255, 255]
+  };
+
+  let y = TOP;
+  const font = (size, style, rgb) => {
+    doc.setFont('helvetica', style || 'normal');
+    doc.setFontSize(size);
+    doc.setTextColor(rgb[0], rgb[1], rgb[2]);
+  };
+  const T = (txt, x, yy, size, style, rgb, opts) => { font(size, style, rgb); doc.text(txt, x, yy, opts); };
+  const lh = size => size * 0.3528 * 1.32;
+  const bl = size => size * 0.3528 * 0.9;     // baseline offset from the top of a text line
+  const wrap = (text, width, size, style) => {
+    doc.setFont('helvetica', style || 'normal');
+    doc.setFontSize(size);
+    return doc.splitTextToSize(pdfSafeText(text), width);
+  };
+  const newPage = () => { doc.addPage(); y = TOP; };
+  const ensure = h => { if (y + h > BOTTOM) newPage(); };
+
+  const card = (x, yy, w, h, r = 3.5) => {
+    doc.setFillColor(...C.white);
+    doc.setDrawColor(...C.line);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, yy, w, h, r, r, 'FD');
+    doc.setLineWidth(0.2);
+  };
+  const chipWidth = (txt, size = 9) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(size); return doc.getTextWidth(pdfSafeText(txt)) + 7; };
+  const chip = (txt, x, yy, o = {}) => {
+    const t = pdfSafeText(txt);
+    const size = o.size || 9;
+    const w = chipWidth(t, size);
+    const h = 6.8;
+    if (o.fill) doc.setFillColor(...o.fill);
+    if (o.stroke) { doc.setDrawColor(...o.stroke); doc.setLineWidth(0.3); }
+    doc.roundedRect(x, yy, w, h, 3.4, 3.4, o.fill && o.stroke ? 'FD' : (o.fill ? 'F' : 'S'));
+    doc.setLineWidth(0.2);
+    T(t, x + 3.5, yy + 4.7, size, 'bold', o.color || C.ink);
+    return w;
+  };
+  const progress = (x, yy, w, pct, rgb, h = 2) => {
+    doc.setFillColor(...C.track);
+    doc.roundedRect(x, yy, w, h, h / 2, h / 2, 'F');
+    if (pct > 0) {
+      doc.setFillColor(...rgb);
+      doc.roundedRect(x, yy, Math.max(h, (w * Math.min(100, pct)) / 100), h, h / 2, h / 2, 'F');
+    }
+  };
+  const ring = (cx, cy, r, pct, rgb, lw) => {
+    doc.setLineCap('round');
+    doc.setLineWidth(lw);
+    doc.setDrawColor(...C.track);
+    doc.circle(cx, cy, r, 'S');
+    if (pct > 0) {
+      doc.setDrawColor(...rgb);
+      const steps = Math.max(3, Math.round(140 * Math.min(100, pct) / 100));
+      let prev = null;
+      for (let i = 0; i <= steps; i++) {
+        const a = -Math.PI / 2 + (2 * Math.PI * Math.min(100, pct) / 100) * (i / steps);
+        const p = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+        if (prev) doc.line(prev.x, prev.y, p.x, p.y);
+        prev = p;
+      }
+    }
+    doc.setLineWidth(0.2);
+    doc.setLineCap('butt');
+  };
+
+  // ---------------- brand header (site logo + wordmark, inside the margins) ----------------
+  {
+    const S = 12.5;
+    if (logoPng) {
+      doc.addImage(logoPng, 'PNG', M, y, S, S);
+    } else {
+      doc.setFillColor(...C.accent);
+      doc.roundedRect(M, y, S, S, 3.2, 3.2, 'F');
+    }
+    T('MUMBAI', M + S + 4, y + 5.6, 15, 'bold', C.ink, { charSpace: 0.5 });
+    T('STATE OF WALKING', M + S + 4, y + 10.9, 8.5, 'bold', C.amber, { charSpace: 0.7 });
+    T(pdfSafeText(sub.submissionId), PW - M, y + 5.2, 10, 'bold', C.ink, { align: 'right' });
+    T(pdfSafeText(`Generated ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`), PW - M, y + 10.6, 8.5, 'normal', C.muted, { align: 'right' });
+    y += S + 4.5;
+    doc.setDrawColor(...C.line);
+    doc.setLineWidth(0.3);
+    doc.line(M, y, PW - M, y);
+    doc.setDrawColor(...C.accent);
+    doc.setLineWidth(1);
+    doc.line(M, y, M + 24, y);
+    doc.setLineWidth(0.2);
+    y += 9;
+  }
+
+  // ---------------- report title ----------------
+  T('Walkability Report Card', M, y + 7, 25, 'bold', C.ink);
+  y += 13;
+  T(pdfSafeText(`Audited ${formatReportDate(sub.auditDate)}  ·  ${slotLabel} slot  ·  Reviewer: ${reviewer}`), M, y + 3, 10, 'normal', C.text2);
+  y += 9;
+
+  // ---------------- hero: road + score ----------------
+  {
+    const textW = CW - 2 * PAD - 44;
+    const titleLines = wrap(sub.roadName || 'Untitled road', textW, 17, 'bold').slice(0, 3);
+    const H = PAD + Math.max(3.6 + titleLines.length * lh(17) + 7.5, 38) + PAD;
+    card(M, y, CW, H);
+    let ty = y + PAD;
+    T('ROAD', M + PAD, ty + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+    ty += 3.8;
+    T(titleLines, M + PAD, ty + bl(17), 17, 'bold', C.ink);
+    ty += titleLines.length * lh(17) + 1.2;
+    T(pdfSafeText(`${sub.locality || 'Mumbai'}  ·  Road #${sub.roadId ?? '-'}`), M + PAD, ty + bl(11), 11, 'normal', C.text2);
+
+    const rcx = M + CW - PAD - 18;
+    const rcy = y + H / 2 - 3.5;
+    ring(rcx, rcy, 14.5, hasScore ? Number(score) : 0, scoreRgb, 2.6);
+    T(hasScore ? Number(score).toFixed(1) : '-', rcx, rcy + 1.8, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'center' });
+    T('out of 100', rcx, rcy + 6.8, 8.5, 'normal', C.muted, { align: 'center' });
+    const bandTxt = getScoreBandLabel(score);
+    const bw = chipWidth(bandTxt, 9.5);
+    chip(bandTxt, rcx - bw / 2, rcy + 18, { fill: scoreRgb, color: C.white, size: 9.5 });
+    y += H + GAP;
+  }
+
+  // ---------------- overview: road median + slot medians ----------------
+  {
+    const H = 35;
+    ensure(H + GAP);
+    card(M, y, CW, H);
+    const lx = M + PAD;
+    T('ROAD MEDIAN', lx, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+    const medTxt = medianVal !== null ? medianVal.toFixed(1) : '-';
+    T(medTxt, lx, y + PAD + 16, 27, 'bold', medianVal !== null ? hexToRgbArray(scoreToColorHex(medianVal)) : C.muted);
+    font(27, 'bold', C.ink);
+    const mw = doc.getTextWidth(medTxt);
+    T('/ 100', lx + mw + 1.8, y + PAD + 16, 10.5, 'normal', C.text2);
+    T(pdfSafeText(`${seg ? seg.submissionCount : 1} submission(s) on this road`), lx, y + PAD + 23, 9.5, 'normal', C.text2);
+
+    const dx = M + 64;
+    doc.setDrawColor(...C.line);
+    doc.line(dx, y + PAD, dx, y + H - PAD);
+    T('MEDIAN BY TIMING SLOT', dx + 7, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+    const trackX = dx + 7 + 25;
+    const trackW = M + CW - PAD - 14 - trackX;
+    TIMING_SLOTS.forEach((sl, i) => {
+      const v = seg?.slotMedians?.[sl.id];
+      const has = hasRecordedScore(v);
+      const ry = y + PAD + 8.2 + i * 5.5;
+      T(pdfSafeText(sl.label), dx + 7, ry + 1.9, 9.5, sl.id === sub.timingSlot ? 'bold' : 'normal', C.ink);
+      progress(trackX, ry, trackW, has ? Number(v) : 0, has ? hexToRgbArray(scoreToColorHex(Number(v))) : C.track);
+      T(has ? Number(v).toFixed(1) : '-', M + CW - PAD, ry + 1.9, 9.5, 'bold', has ? C.ink : C.muted, { align: 'right' });
+    });
+    y += H + GAP;
+  }
+
+  // ---------------- route map ----------------
+  if (mapImg) {
+    const mapW = CW - 6;
+    const mapH = (mapImg.height / mapImg.width) * mapW;
+    const H = 3 + 10 + mapH + 3 + 8;
+    ensure(H + GAP);
+    card(M, y, CW, H);
+    T('Audited route', M + PAD, y + 8, 12, 'bold', C.ink);
+    T(pdfSafeText(`${lengthLabel}  ·  ${pts.length} waypoints`), M + CW - PAD, y + 8, 9.5, 'normal', C.text2, { align: 'right' });
+    doc.addImage(mapImg.dataUrl, 'JPEG', M + 3, y + 11.5, mapW, mapH);
+    const ly = y + 11.5 + mapH + 5.4;
+    doc.setFillColor(22, 163, 74); doc.circle(M + PAD + 1.3, ly - 1.1, 1.4, 'F');
+    if (pts.length) T(pdfSafeText(`Start  ${Number(pts[0].lat).toFixed(5)}, ${Number(pts[0].lng).toFixed(5)}`), M + PAD + 4.6, ly, 9, 'normal', C.text2);
+    if (pts.length > 1) {
+      doc.setFillColor(220, 38, 38); doc.circle(M + PAD + 68, ly - 1.1, 1.4, 'F');
+      T(pdfSafeText(`Stop  ${Number(pts[pts.length - 1].lat).toFixed(5)}, ${Number(pts[pts.length - 1].lng).toFixed(5)}`), M + PAD + 71.6, ly, 9, 'normal', C.text2);
+    }
+    y += H + GAP;
+  }
+
+  // ---------------- road details ----------------
+  {
+    const details = [
+      ['Neighbourhood', sub.locality || 'Mumbai'], ['Zoning', zoning], ['Density', density],
+      ['Road ID', `#${sub.roadId ?? '-'}`], ['Route length', lengthLabel], ['Waypoints', String(pts.length)]
+    ];
+    const colW = (CW - 2 * PAD) / 3;
+    const notes = (sub.stretchNotes || '').trim();
+    const noteLines = notes ? wrap(notes, CW - 2 * PAD - 8, 9.5, 'normal') : [];
+    const notesH = noteLines.length ? 7.5 + noteLines.length * lh(9.5) + 2.2 : 0;
+    const H = PAD + 7 + 2 * 12.5 + (notesH ? notesH + 1.5 : 0) + PAD - 1;
+    ensure(H + GAP);
+    card(M, y, CW, H);
+    T('Road details', M + PAD, y + 8.2, 12, 'bold', C.ink);
+    details.forEach((d, i) => {
+      const x = M + PAD + (i % 3) * colW;
+      const ry = y + PAD + 11 + Math.floor(i / 3) * 12.5;
+      T(pdfSafeText(d[0]).toUpperCase(), x, ry, 8, 'bold', C.muted, { charSpace: 0.4 });
+      T(wrap(d[1], colW - 3, 10.5, 'bold')[0] || '-', x, ry + 5.2, 10.5, 'bold', C.ink);
+    });
+    if (notesH) {
+      const ny = y + PAD + 11 + 2 * 12.5 - 5.5;
+      doc.setFillColor(...C.soft);
+      doc.roundedRect(M + PAD, ny, CW - 2 * PAD, notesH, 2.5, 2.5, 'F');
+      T('STRETCH NOTES', M + PAD + 4, ny + 5, 8, 'bold', C.muted, { charSpace: 0.4 });
+      T(noteLines, M + PAD + 4, ny + 5 + 1.6 + bl(9.5), 9.5, 'normal', C.ink);
+    }
+    y += H + GAP;
+  }
+
+  // ---------------- parameter breakdown (cards are measured first and never split across pages) ----------------
+  const AV = 5.6;               // half-height of the score badge
+  const BADGE_W = 19;           // score badge reads "X/100"
+  const rightW = 27;
+  const paramLayouts = PARAMETERS.map(p => {
+    const val = sub.scores?.[p.id];
+    const has = hasRecordedScore(val);
+    const rgb = has ? hexToRgbArray(scoreToColorHex(Number(val))) : C.muted;
+    let criteria = '';
+    if (has && p.id !== 'footpath') {
+      const critScore = p.id === 'personal_safety' && sub.safetyDetail && sub.safetyDetail.eyes !== null ? sub.safetyDetail.eyes : val;
+      criteria = getParameterLevels(p, density).find(l => Number(l.score) === Number(critScore))?.criteria || '';
+    }
+    const noteText = (sub.notes?.[p.id] || '').trim();
+    const textX = M + PAD + BADGE_W + 4;
+    const textW = M + CW - PAD - rightW - 3 - textX;
+    const nameLines = wrap(p.name, textW, 11.5, 'bold');
+    const levelLines = wrap(getParamLevelLabel(p, val, density, sub.safetyDetail), textW, 9.5, 'normal');
+    const critLines = criteria ? wrap(criteria, textW, 9, 'normal') : [];
+    const stackH = nameLines.length * lh(11.5) + levelLines.length * lh(9.5) + critLines.length * lh(9);
+    const noteLines = noteText ? wrap(`Notes: ${noteText}`, CW - 2 * PAD - 9, 9.5, 'normal') : [];
+    const noteBoxH = noteLines.length ? noteLines.length * lh(9.5) + 5 : 0;
+    const upperH = Math.max(stackH + 1, 2 * AV);
+    const H = 4.5 + upperH + 3.2 + 2 + (noteBoxH ? noteBoxH + 3 : 0) + 4.5;
+    const draw = yy => {
+      card(M, yy, CW, H, 3.2);
+      const top = yy + 4.5;
+      doc.setFillColor(...rgb);
+      doc.roundedRect(M + PAD, top, BADGE_W, 2 * AV, AV, AV, 'F');
+      if (has) {
+        // "75/100": score large, "/100" smaller, centred together in the badge
+        const big = String(Number(val));
+        const small = '/100';
+        font(11.5, 'bold', C.white);
+        const wBig = doc.getTextWidth(big);
+        font(7.5, 'bold', C.white);
+        const wSmall = doc.getTextWidth(small);
+        const startX = M + PAD + (BADGE_W - (wBig + wSmall + 0.3)) / 2;
+        const baseY = top + AV + 11.5 * 0.3528 * 0.36;
+        T(big, startX, baseY, 11.5, 'bold', C.white);
+        T(small, startX + wBig + 0.3, baseY, 7.5, 'bold', C.white);
+      } else {
+        T('-', M + PAD + BADGE_W / 2, top + AV + 12 * 0.3528 * 0.36, 12, 'bold', C.white, { align: 'center' });
+      }
+      let cur = top;
+      T(nameLines, textX, cur + bl(11.5), 11.5, 'bold', C.ink);
+      cur += nameLines.length * lh(11.5);
+      T(levelLines, textX, cur + bl(9.5), 9.5, 'normal', C.text2);
+      cur += levelLines.length * lh(9.5);
+      if (critLines.length) T(critLines, textX, cur + bl(9), 9, 'normal', C.muted);
+      T(has ? `+${((Number(val) * p.weight) / 100).toFixed(1)} pts` : 'not recorded', M + CW - PAD, top + bl(11.5), 11.5, 'bold', C.ink, { align: 'right' });
+      T(`${p.weight}% weight`, M + CW - PAD, top + bl(11.5) + 4.8, 8.5, 'normal', C.muted, { align: 'right' });
+      const py = top + upperH + 3.2;
+      progress(textX, py, M + CW - PAD - textX, has ? Number(val) : 0, rgb);
+      if (noteBoxH) {
+        const ny = py + 2 + 3;
+        doc.setFillColor(...C.accentSoft);
+        doc.roundedRect(M + PAD, ny, CW - 2 * PAD, noteBoxH, 2.2, 2.2, 'F');
+        doc.setFillColor(...C.accent);
+        doc.roundedRect(M + PAD, ny, 1.4, noteBoxH, 0.7, 0.7, 'F');
+        T(noteLines, M + PAD + 5, ny + 2.5 + bl(9.5), 9.5, 'normal', C.ink);
+      }
+    };
+    return { H, draw };
+  });
+
+  const paramTitle = (cont) => {
+    T(cont ? 'Parameter breakdown (continued)' : 'Parameter breakdown', M, y + 6, cont ? 12 : 15, 'bold', C.ink);
+    if (!cont) T('Each score is multiplied by its weight; the points add up to the 100-point total.', M, y + 12, 9.5, 'normal', C.text2);
+    y += cont ? 10 : 16.5;
+  };
+  paramLayouts.forEach((L, i) => {
+    const needTitle = i === 0;
+    const titleH = needTitle ? 16.5 : 0;
+    if (y + titleH + L.H > BOTTOM) {
+      newPage();
+      if (i > 0) paramTitle(true);
+    }
+    if (needTitle) paramTitle(false);
+    L.draw(y);
+    y += L.H + 2.5;
+  });
+  y += 1.5;
+
+  // ---------------- weighted total ----------------
+  {
+    const H = 24;
+    ensure(H + GAP);
+    card(M, y, CW, H);
+    doc.setFillColor(...C.accent);
+    doc.roundedRect(M, y, 2.2, H, 1.1, 1.1, 'F');
+    T('WEIGHTED TOTAL', M + PAD + 1, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+    T(pdfSafeText(`${getScoreBandLabel(score)} walkability`), M + PAD + 1, y + PAD + 10.2, 12, 'bold', C.ink);
+    const totalTxt = hasScore ? Number(score).toFixed(1) : '-';
+    T('/ 100', M + CW - PAD, y + PAD + 10.5, 10.5, 'normal', C.text2, { align: 'right' });
+    font(23, 'bold', C.ink);
+    const tw = doc.getTextWidth('/ 100');
+    T(totalTxt, M + CW - PAD - 11.5 - 1.5, y + PAD + 11, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'right' });
+    progress(M + PAD + 1, y + H - PAD - 1, CW - 2 * PAD - 1, hasScore ? Number(score) : 0, hasScore ? scoreRgb : C.track, 2.4);
+    y += H + GAP;
+  }
+
+  // ---------------- all submissions on this road ----------------
+  const siblings = (seg?.submissions || []).slice().sort((a, b) => String(b.auditDate || '').localeCompare(String(a.auditDate || '')));
+  if (siblings.length > 1) {
+    const shown = siblings.slice(0, 15);
+    const rowH = 7.4;
+    const H = PAD + 5.5 + 8 + shown.length * rowH + (siblings.length > shown.length ? 7 : 0) + 2;
+    ensure(H + GAP);
+    card(M, y, CW, H);
+    T(`All submissions on this road (${siblings.length})`, M + PAD, y + PAD + 3.6, 12, 'bold', C.ink);
+    const hy = y + PAD + 7.5;
+    doc.setFillColor(...C.soft);
+    doc.rect(M + 0.3, hy, CW - 0.6, 8, 'F');
+    const cols = [M + PAD, M + PAD + 56, M + PAD + 86, M + PAD + 110];
+    T('SUBMISSION', cols[0], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
+    T('AUDIT DATE', cols[1], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
+    T('SLOT', cols[2], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
+    T('REVIEWER', cols[3], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
+    T('SCORE', M + CW - PAD, hy + 5.4, 8, 'bold', C.muted, { align: 'right', charSpace: 0.4 });
+    shown.forEach((r, i) => {
+      const ry = hy + 8 + i * rowH;
+      const isThis = r.submissionId === sub.submissionId;
+      if (isThis) { doc.setFillColor(...C.accentSoft); doc.rect(M + 0.3, ry, CW - 0.6, rowH, 'F'); }
+      doc.setDrawColor(...C.track);
+      doc.setLineWidth(0.15);
+      if (i < shown.length - 1) doc.line(M + PAD, ry + rowH, M + CW - PAD, ry + rowH);
+      const st = isThis ? 'bold' : 'normal';
+      T(pdfSafeText(r.submissionId) + (isThis ? '  (this)' : ''), cols[0], ry + 5, 9.5, st, C.ink);
+      T(pdfSafeText(formatReportDate(r.auditDate)), cols[1], ry + 5, 9.5, st, C.ink);
+      T(pdfSafeText(TIMING_SLOTS.find(sl => sl.id === r.slotId)?.label || r.slotId || '-'), cols[2], ry + 5, 9.5, st, C.ink);
+      T(pdfSafeText(getEffectiveReviewerName(r.reviewerName)).slice(0, 22), cols[3], ry + 5, 9.5, st, C.ink);
+      T(hasRecordedScore(r.score) ? Number(r.score).toFixed(1) : '-', M + CW - PAD, ry + 5, 9.5, 'bold', hasRecordedScore(r.score) ? hexToRgbArray(scoreToColorHex(Number(r.score))) : C.muted, { align: 'right' });
+    });
+    doc.setLineWidth(0.2);
+    if (siblings.length > shown.length) {
+      T(`+ ${siblings.length - shown.length} more not shown`, M + PAD, hy + 8 + shown.length * rowH + 5, 9, 'italic', C.muted);
+    }
+    y += H + GAP;
+  }
+
+  // ---------------- methodology ----------------
+  {
+    const method = `Scores are calculated from ${PARAMETERS.length} fixed parameters whose weights total 100%. Where a road has several submissions, road scores use the median so a single outlier audit does not distort the result. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`;
+    const methodLines = wrap(method, CW, 9, 'normal');
+    ensure(methodLines.length * lh(9) + 4);
+    T(methodLines, M, y + 2 + bl(9), 9, 'normal', C.text2);
+  }
+
+  // ---------------- footer ----------------
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i);
+    T('Walking Project  |  Mumbai State of Walking', PW / 2, PH - 13, 9, 'normal', C.muted, { align: 'center' });
+  }
+
+  const safeName = pdfSafeText(sub.roadName || 'road').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'road';
+  doc.__reportFileName = `Walkability-Report-Card_${safeName}_${String(sub.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`;
+  return doc;
+}
+
+async function downloadReportCard(submissionId) {
+  const btn = byId('download-report-btn');
+  const label = byId('download-report-label');
+  const idStr = String(submissionId || btn?.dataset?.submissionId || '').trim();
+  if (!idStr) return;
+  if (btn?.dataset?.busy === '1') return;
+  try {
+    if (btn) { btn.dataset.busy = '1'; btn.disabled = true; }
+    if (label) label.textContent = 'Preparing PDF...';
+    const doc = await buildReportCardPdf(idStr);
+    doc.save(doc.__reportFileName);
+    showBanner('Report card downloaded.', 'success', 3000);
+  } catch (err) {
+    showBanner(`Could not create the report card: ${err?.message || err}`, 'warn', 6000);
+  } finally {
+    if (btn) { btn.dataset.busy = '0'; btn.disabled = false; }
+    if (label) label.textContent = 'Download report card';
+  }
+}
+
+function showSubmitFeedbackCard(message, tone = 'success', opts = {}) {
+  const card = byId('submit-feedback-card');
+  const textEl = byId('submit-feedback-text');
+  if (!card || !textEl) return;
+  textEl.textContent = String(message ?? '');
+  const reportBtn = byId('download-report-btn');
+  if (reportBtn) {
+    const reportId = opts && opts.reportSubmissionId ? String(opts.reportSubmissionId) : '';
+    reportBtn.dataset.submissionId = reportId;
+    reportBtn.classList.toggle('hidden', !reportId);
+  }
+  const mapBtn = byId('view-on-map-btn');
+  if (mapBtn) mapBtn.classList.toggle('hidden', tone !== 'success');
+  card.className = 'rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 submit-flash ';
+  if (tone === 'success') {
+    card.className += 'bg-emerald-50 text-emerald-950 border-emerald-300';
+  } else if (tone === 'warn') {
+    card.className += 'bg-rose-50 text-rose-950 border-rose-300';
+  } else {
+    card.className += 'bg-audit-accentSoft text-audit-ink border-audit-accent';
+  }
+  card.classList.remove('hidden');
+}
+
+// Takes the reviewer back to the route map when the route is what is missing or invalid.
+function focusRouteCard() {
+  const card = byId('audit-route-card');
+  if (!card) return;
+  try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) { /* older browsers */ }
+  card.style.transition = 'box-shadow 0.3s';
+  card.style.boxShadow = '0 0 0 3px #FDC700';
+  setTimeout(() => { card.style.boxShadow = ''; }, 2200);
+}
+
+function hideSubmitFeedbackCard() {
+  const card = byId('submit-feedback-card');
+  if (card) card.classList.add('hidden');
+}
+
+// Anyone (signed in or not) can submit a new road or rate an existing road.
+// Only editing a saved entry needs a signed-in user, so the form is read-only
+// only if that session ends while an entry is open for editing.
+function isSessionReadOnly() {
+  return Boolean(currentSession?.isEditingSavedEntry && !isAuthorizedUser());
+}
+
+function requireSignedInForExistingEdit() {
+  if (isAdminUser()) return true;
+  switchView(isSignedIn() ? 'saved' : 'account');
+  showBanner(isSignedIn() ? 'Only admins can edit saved submissions.' : 'Sign in with an admin account to edit saved submissions.', 'warn', 4500);
+  return false;
+}
+
+function setSubmitButtonVisualState(state) {
+  const btn = byId('submit-audit-btn');
+  const spinner = byId('submit-btn-spinner');
+  const label = byId('submit-btn-label');
+  if (!btn || !spinner || !label) return;
+
+  if (isSessionReadOnly()) {
+    btn.disabled = true;
+    spinner.classList.add('hidden');
+    label.textContent = 'Admin Sign-In Needed';
+    btn.classList.remove('bg-emerald-600', 'text-white', 'bg-audit-accent', 'text-audit-ink');
+    btn.classList.add('bg-gray-200', 'text-gray-600');
+    return;
+  }
+
+  btn.classList.remove('bg-gray-200', 'text-gray-600');
+
+  if (state === 'submitting') {
+    btn.disabled = true;
+    spinner.classList.remove('hidden');
+    label.textContent = 'Submitting...';
+  } else if (state === 'submitted') {
+    btn.disabled = false;
+    spinner.classList.add('hidden');
+    label.textContent = 'Submitted ✓';
+    btn.classList.remove('bg-audit-accent', 'text-audit-ink');
+    btn.classList.add('bg-emerald-600', 'text-white');
+    setTimeout(() => {
+      if (!isSubmittingAudit && !isSessionReadOnly()) {
+        label.textContent = 'Submit Audit';
+        btn.classList.remove('bg-emerald-600', 'text-white');
+        btn.classList.add('bg-audit-accent', 'text-audit-ink');
+      }
+    }, 2200);
+  } else {
+    btn.disabled = false;
+    spinner.classList.add('hidden');
+    label.textContent = currentSession?.isEditingSavedEntry ? 'Save Changes' : 'Submit Audit';
+    btn.classList.remove('bg-emerald-600', 'text-white');
+    btn.classList.add('bg-audit-accent', 'text-audit-ink');
+  }
+}
+
+function toggleWeightsInfo() {
+  populateWeightsModalBreakdown();
+  const panel = byId('weights-info-panel');
+  if (!panel) return;
+  panel.classList.toggle('hidden', !panel.classList.contains('hidden'));
+  syncOverlayBackdropLock();
+}
+
+function closeWeightsInfo() {
+  const panel = byId('weights-info-panel');
+  if (!panel || panel.classList.contains('hidden')) return;
+  panel.classList.add('hidden');
+  syncOverlayBackdropLock();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeWeightsInfo();
+});
+
+function selectRoadSourceMode(mode) {
+  roadSourceMode = mode === 'existing' ? 'existing' : 'new';
+  waypointPlacementPaused = false;
+  hideSubmitFeedbackCard();
+  hideBanner();
+
+  appMode = 'audit';
+  currentView = 'audit';
+  syncModeAndViewVisibility();
+
+  const pickerPanel = byId('existing-road-picker-panel');
+  const formContainer = byId('audit-rating-form-container');
+  const lockedNotice = byId('existing-road-locked-notice');
+
+  if (roadSourceMode === 'new') {
+    showExistingPicker = false;
+    currentSession = createBlankSession({
+      isExistingRoad: false,
+      bypassExistingPicker: false
+    });
+    if (pickerPanel) pickerPanel.classList.add('hidden');
+    if (lockedNotice) lockedNotice.classList.add('hidden');
+    if (formContainer) formContainer.classList.remove('hidden');
+  } else {
+    showExistingPicker = true;
+    currentSession = createBlankSession({
+      isExistingRoad: true,
+      isRatingExistingRoad: true,
+      bypassExistingPicker: false
+    });
+    if (lockedNotice) lockedNotice.classList.add('hidden');
+    if (pickerPanel) pickerPanel.classList.remove('hidden');
+    if (formContainer) formContainer.classList.add('hidden');
+  }
+
+  renderFieldAuditView();
+}
+
+function chooseExistingRoadFromList(segId) {
+  const seg = (allSegments || []).find(s => s.id === segId);
+  if (!seg) return;
+
+  // Same as the sidebar's "Rate this road": blank new entry on the selected road.
+  waypointPlacementPaused = false;
+  roadSourceMode = 'existing';
+  showExistingPicker = false;
+  currentSession = buildRatingSessionForSegment(seg, false);
+
+  renderFieldAuditView();
+  showBanner(`Rating "${seg.roadName}". Road details and route are locked — set the audit date and timing slot, then score the parameters.`, 'info', 4500);
+}
+
+function returnToExistingRoadList() {
+  waypointPlacementPaused = false;
+  roadSourceMode = 'existing';
+  showExistingPicker = true;
+  currentSession = createBlankSession({
+    isExistingRoad: true,
+    isRatingExistingRoad: true,
+    bypassExistingPicker: false
+  });
+  renderFieldAuditView();
+}
+
+function resetFreshBlankSession() {
+  if (isSessionReadOnly()) {
+    requireSignedInForExistingEdit();
+    return;
+  }
+
+  waypointPlacementPaused = false;
+  hideSubmitFeedbackCard();
+  hideBanner();
+
+  if (roadSourceMode === 'existing' && currentSession?.isExistingRoad && currentSession?.roadId) {
+    const seg = (allSegments || []).find(s => Number(s.roadId) === Number(currentSession.roadId));
+    if (seg) {
+      currentSession = createBlankSession({
+        roadId: seg.roadId,
+        isExistingRoad: true,
+        isRatingExistingRoad: Boolean(currentSession.isRatingExistingRoad),
+        bypassExistingPicker: currentSession.bypassExistingPicker,
+        roadName: seg.roadName,
+        locality: seg.locality,
+        zoning: seg.zoning,
+        density: seg.density,
+        auditDate: seg.auditDate || getTodayIsoDate(),
+        stretchNotes: seg.stretchNotes || '',
+        pathCoords: seg.pathCoords,
+        timingSlot: currentSession.timingSlot,
+        reviewerName: ''
+      });
+      renderFieldAuditView();
+      showBanner('Cleared rating fields for a fresh submission on this existing road.', 'info', 2500);
+      return;
+    }
+  }
+
+  roadSourceMode = 'new';
+  showExistingPicker = false;
+  currentSession = createBlankSession();
+  renderFieldAuditView();
+  showBanner('Started a fresh blank new road audit submission.', 'info', 2500);
+}
+
+function renderExistingRoadPickerList() {
+  const listEl = byId('existing-road-picker-list');
+  if (!listEl) return;
+  const signedIn = isAuthorizedUser();
+  const q = (byId('existing-road-filter-input')?.value || '').trim().toLowerCase();
+
+  const matches = (allSegments || []).filter(seg => {
+    if (!seg) return false;
+    if (!q) return true;
+    return `${seg.roadName || ''} ${seg.locality || ''} ${seg.zoning || ''} ${seg.density || ''} ${seg.stretchNotes || ''} ${seg.roadId ?? ''}`.toLowerCase().includes(q);
+  });
+
+  if (matches.length === 0) {
+    listEl.innerHTML = `
+      <div class="col-span-full rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 text-center text-xs text-audit-muted">
+        No existing roads available. Switch to <strong>New Road</strong> to add one.
+      </div>
+    `;
+    return;
+  }
+
+  listEl.innerHTML = matches.map(seg => {
+    const medText = hasRecordedScore(seg.overallMedian) ? `${Number(seg.overallMedian).toFixed(1)} / 100` : '—';
+    return `
+      <button type="button" onclick="chooseExistingRoadFromList('${escapeAttr(seg.id)}')"
+        class="text-left rounded-xl border border-audit-line bg-gray-50 p-3 transition flex items-center justify-between gap-3 hover:border-audit-accent hover:bg-audit-accentSoft/60">
+        <div class="min-w-0">
+          <div class="text-xs font-extrabold text-audit-ink truncate">${escapeHtml(seg.roadName)}</div>
+          <div class="text-[11px] text-audit-muted truncate tabular-nums">${escapeHtml(seg.locality)} · ${escapeHtml(seg.zoning)} · ${escapeHtml(seg.density)} · Road #${escapeHtml(seg.roadId)}</div>
+          <div class="text-[10px] font-semibold text-audit-slate mt-0.5">Click to rate this road</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-xs font-extrabold text-audit-ink tabular-nums">${medText}</div>
+          <div class="text-[10px] text-audit-muted tabular-nums">${seg.submissionCount} entry(s)</div>
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+let auditMapCanvas = null;
+let auditMapResizeBound = false;
+let leafletMapInstance = null;
+let leafletTileLayer = null;
+let leafletLineLayer = null;
+let leafletMmrBoundaryLayer = null;
+let leafletPointMarkers = [];
+let esriTileErrorCount = 0;
+let useLeafletEsri = true;
+let mapBasemapMode = 'street';
+
+const ESRI_TILE_URLS = {
+  street: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+  satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  osmFallback: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+};
+
+function getCurrentPathPoints() {
+  if (!currentSession) return [];
+  return normalizePathCoords(currentSession.pathCoords, currentSession.startCoord, currentSession.stopCoord);
+}
+
+function toggleWaypointPointPause() {
+  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  waypointPlacementPaused = !waypointPlacementPaused;
+  updateAuditLineSummaryDom();
+  showBanner(
+    waypointPlacementPaused
+      ? 'Waypoint placement stopped. Click "Resume Point" to continue adding waypoints.'
+      : 'Waypoint placement resumed. Click inside MMR to add waypoints.',
+    'info',
+    2500
+  );
+}
+
+function appendAuditWaypoint(rawPt) {
+  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (waypointPlacementPaused) {
+    showBanner('Waypoint placement is paused. Click "Resume Point" to add more waypoints.', 'info', 2500);
+    return;
+  }
+  const clicked = sanitizeCoordPoint(rawPt);
+  if (!clicked) return;
+
+  if (!isPointWithinMMR(clicked)) {
+    showBanner('Selected location is outside the Mumbai Metropolitan Region (MMR). Please click inside MMR.', 'warn', 3500);
+    return;
+  }
+
+  const pts = getCurrentPathPoints();
+  const prev = pts.length > 0 ? pts[pts.length - 1] : null;
+  if (prev && prev.lat === clicked.lat && prev.lng === clicked.lng) return;
+  if (pts.length >= MAX_WAYPOINTS) {
+    showBanner(`Maximum limit of ${MAX_WAYPOINTS} waypoints reached.`, 'warn', 3500);
+    return;
+  }
+  pts.push(clicked);
+  markAuditFormDirty();
+  currentSession.pathCoords = pts;
+  currentSession.startCoord = pts[0];
+  currentSession.stopCoord = pts.length > 1 ? pts[pts.length - 1] : null;
+  syncAuditMapOverlays(false);
+}
+
+function undoLastAuditPoint() {
+  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  const pts = getCurrentPathPoints();
+  if (pts.length === 0) return;
+  pts.pop();
+  markAuditFormDirty();
+  currentSession.pathCoords = pts;
+  currentSession.startCoord = pts.length > 0 ? pts[0] : null;
+  currentSession.stopCoord = pts.length > 1 ? pts[pts.length - 1] : null;
+  syncAuditMapOverlays(false);
+}
+
+function clearAuditLine() {
+  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  markAuditFormDirty();
+  currentSession.pathCoords = [];
+  currentSession.startCoord = null;
+  currentSession.stopCoord = null;
+  syncAuditMapOverlays(false);
+}
+
+function updateBasemapToggleButtonText() {
+  const btn = byId('map-layer-toggle-btn');
+  if (btn) btn.textContent = mapBasemapMode === 'satellite' ? 'Basemap: Satellite' : 'Basemap: Street';
+}
+
+function applyTileLayerToLeafletMap(map) {
+  if (!map || !window.L) return;
+  if (leafletTileLayer) {
+    try { map.removeLayer(leafletTileLayer); } catch (_) {}
+    leafletTileLayer = null;
+  }
+  const isSat = mapBasemapMode === 'satellite';
+  const primaryUrl = isSat ? ESRI_TILE_URLS.satellite : ESRI_TILE_URLS.street;
+  const attribution = isSat
+    ? 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics'
+    : 'Tiles &copy; Esri';
+
+  try {
+    const esriLayer = window.L.tileLayer(primaryUrl, { maxZoom: 19, keepBuffer: 2, attribution });
+    esriLayer.on('tileerror', () => {
+      esriTileErrorCount += 1;
+      if (esriTileErrorCount >= 4 && useLeafletEsri) {
+        try { map.removeLayer(esriLayer); } catch (_) {}
+        const osmFallback = window.L.tileLayer(ESRI_TILE_URLS.osmFallback, { maxZoom: 19, keepBuffer: 2 });
+        osmFallback.on('tileerror', () => { useLeafletEsri = false; syncAuditMapOverlays(false); });
+        osmFallback.addTo(map);
+        leafletTileLayer = osmFallback;
+      }
+    });
+    esriLayer.addTo(map);
+    leafletTileLayer = esriLayer;
+  } catch (_) {}
+}
+
+function toggleMapBasemapMode() {
+  mapBasemapMode = mapBasemapMode === 'street' ? 'satellite' : 'street';
+  esriTileErrorCount = 0;
+  updateBasemapToggleButtonText();
+  useLeafletEsri = true;
+  const map = ensureLeafletEsriMap();
+  if (map) { applyTileLayerToLeafletMap(map); syncLeafletMapOverlays(false); }
+  else syncAuditMapOverlays(false);
+}
+
+function updateAuditLineSummaryDom() {
+  const stopEl = byId('stop-coord-display');
+  const lenEl = byId('line-length-display');
+  const instrEl = byId('map-click-instruction');
+  const mapEl = byId('audit-line-map');
+  const layerBtn = byId('map-layer-toggle-btn');
+  const undoBtn = byId('undo-point-btn');
+  const clearBtn = byId('clear-line-btn');
+  const stopToggleBtn = byId('stop-point-toggle-btn');
+  const pts = getCurrentPathPoints();
+  const lastPt = pts.length > 1 ? pts[pts.length - 1] : null;
+  const distMeters = computePathLengthMeters(pts);
+  const locked = Boolean(isSessionReadOnly() || currentSession?.isExistingRoad);
+
+  if (layerBtn) layerBtn.disabled = false;
+  if (mapEl) {
+    mapEl.classList.toggle('path-locked', locked);
+    mapEl.classList.toggle('path-paused', !locked && waypointPlacementPaused);
+  }
+  if (undoBtn) undoBtn.disabled = locked;
+  if (clearBtn) clearBtn.disabled = locked;
+
+  if (stopToggleBtn) {
+    stopToggleBtn.disabled = locked;
+    stopToggleBtn.setAttribute('aria-pressed', waypointPlacementPaused ? 'true' : 'false');
+    stopToggleBtn.textContent = waypointPlacementPaused ? 'Resume Point' : 'Stop Point';
+    stopToggleBtn.className = waypointPlacementPaused
+      ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink border border-audit-accent hover:bg-audit-accentHover transition disabled:opacity-40 disabled:cursor-not-allowed'
+      : 'px-2.5 py-1 rounded-lg text-xs font-bold bg-audit-ink text-audit-accent border border-audit-ink hover:bg-gray-800 transition disabled:opacity-40 disabled:cursor-not-allowed';
+  }
+
+  if (stopEl) {
+    if (pts.length === 0) stopEl.textContent = `0 / ${MAX_WAYPOINTS} pts (MMR)`;
+    else if (pts.length === 1) stopEl.textContent = `1 / ${MAX_WAYPOINTS} pts (add bend/stop)`;
+    else stopEl.textContent = `${lastPt.lat.toFixed(5)}, ${lastPt.lng.toFixed(5)} (${pts.length}/${MAX_WAYPOINTS})`;
+  }
+  if (lenEl) {
+    lenEl.textContent = distMeters === null
+      ? '—'
+      : (distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km (${distMeters} m)` : `${distMeters} m`);
+  }
+  if (instrEl) {
+    if (isSessionReadOnly()) {
+      instrEl.textContent = `Saved route (${pts.length} points). Admin sign-in needed to edit.`;
+    } else if (currentSession?.isExistingRoad) {
+      instrEl.textContent = `This road's route is fixed (${pts.length} points).`;
+    } else if (waypointPlacementPaused) {
+      instrEl.textContent = 'Point placement paused. Press "Resume Point" to continue.';
+    } else if (pts.length === 0) {
+      instrEl.textContent = 'Click the map to place the start of your route.';
+    } else if (pts.length >= MAX_WAYPOINTS) {
+      instrEl.textContent = `Maximum of ${MAX_WAYPOINTS} points reached.`;
+    } else if (pts.length === 1) {
+      instrEl.textContent = 'Start placed. Click along the street to follow its bends.';
+    } else {
+      instrEl.textContent = `${pts.length} points placed. Keep clicking to extend the route.`;
+    }
+  }
+}
+
+function ensureLeafletEsriMap() {
+  const container = byId('audit-line-map');
+  if (!container || typeof window.L === 'undefined' || typeof window.L.map !== 'function' || !useLeafletEsri) return null;
+  try {
+    const existingContainer = leafletMapInstance && typeof leafletMapInstance.getContainer === 'function'
+      ? leafletMapInstance.getContainer()
+      : null;
+    if (!existingContainer || !container.contains(existingContainer)) {
+      container.innerHTML = '';
+      auditMapCanvas = null;
+      esriTileErrorCount = 0;
+      const map = window.L.map(container, { center: [19.076, 72.855], zoom: 11, zoomControl: true });
+      applyTileLayerToLeafletMap(map);
+      map.on('click', e => {
+        if (isSessionReadOnly()) return;
+        if (e && e.latlng) appendAuditWaypoint({ lat: e.latlng.lat, lng: e.latlng.lng });
+      });
+      leafletMapInstance = map;
+    }
+    setTimeout(() => {
+      if (leafletMapInstance) {
+        try { leafletMapInstance.invalidateSize(); } catch (_) {}
+      }
+    }, 30);
+    return leafletMapInstance;
+  } catch (_) {
+    leafletMapInstance = null;
+    return null;
+  }
+}
+
+function clearLeafletPathOverlays(map) {
+  if (leafletLineLayer && map) { try { map.removeLayer(leafletLineLayer); } catch (_) {} }
+  leafletLineLayer = null;
+  if (leafletMmrBoundaryLayer && map) { try { map.removeLayer(leafletMmrBoundaryLayer); } catch (_) {} }
+  leafletMmrBoundaryLayer = null;
+  leafletPointMarkers.forEach(m => { if (map) { try { map.removeLayer(m); } catch (_) {} } });
+  leafletPointMarkers = [];
+}
+
+function syncLeafletMapOverlays(fitToLine = false) {
+  const map = ensureLeafletEsriMap();
+  if (!map || !window.L) return false;
+  try {
+    clearLeafletPathOverlays(map);
+
+    leafletMmrBoundaryLayer = window.L.polygon(MMR_POLYGON, {
+      color: '#D97706',
+      weight: 2,
+      dashArray: '6 6',
+      fillColor: '#FDC700',
+      fillOpacity: 0.04,
+      interactive: false
+    }).addTo(map);
+
+    const pts = getCurrentPathPoints();
+    const boundsPts = pts.map(p => [p.lat, p.lng]);
+
+    if (pts.length >= 2) {
+      const smoothPts = buildSmoothCurve(pts, 14).map(p => [p.lat, p.lng]);
+      leafletLineLayer = window.L.polyline(smoothPts, { color: '#14181F', weight: 4, smoothFactor: 1 }).addTo(map);
+    }
+    pts.forEach((pt, idx) => {
+      const isFirst = idx === 0;
+      const isLast = idx === pts.length - 1 && pts.length > 1;
+      const marker = window.L.circleMarker([pt.lat, pt.lng], {
+        radius: isFirst || isLast ? 7 : 5,
+        color: isLast ? '#FFFFFF' : '#14181F',
+        weight: 2.2,
+        fillColor: isFirst ? '#FDC700' : (isLast ? '#14181F' : '#FFF8D6'),
+        fillOpacity: 1
+      });
+      if (isFirst) marker.bindTooltip('Start', { permanent: true, direction: 'top' });
+      else if (isLast) marker.bindTooltip('Stop', { permanent: true, direction: 'bottom' });
+      else marker.bindTooltip(`Bend ${idx}`, { direction: 'top' });
+      marker.addTo(map);
+      leafletPointMarkers.push(marker);
+    });
+
+    if (fitToLine && boundsPts.length >= 2) map.fitBounds(boundsPts, { padding: [28, 28], maxZoom: 16 });
+    else if (fitToLine && boundsPts.length === 1) map.setView(boundsPts[0], Math.max(map.getZoom(), 14));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function syncAuditMapOverlays(fitToLine = false) {
+  updateBasemapToggleButtonText();
+  updateAuditLineSummaryDom();
+  if (useLeafletEsri && syncLeafletMapOverlays(fitToLine)) return;
+
+  const container = byId('audit-line-map');
+  if (!container) return;
+  if (!auditMapCanvas || !container.contains(auditMapCanvas)) {
+    container.innerHTML = '';
+    const canvas = document.createElement('canvas');
+    container.appendChild(canvas);
+    auditMapCanvas = canvas;
+    canvas.addEventListener('click', ev => {
+      if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+      if (waypointPlacementPaused) {
+        showBanner('Waypoint placement is paused. Click "Resume Point" to add waypoints.', 'info', 2500);
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = ev.clientX - rect.left;
+      const y = ev.clientY - rect.top;
+      appendAuditWaypoint({
+        lng: MMR_BOUNDS.minLng + Math.max(0, Math.min(1, x / rect.width)) * (MMR_BOUNDS.maxLng - MMR_BOUNDS.minLng),
+        lat: MMR_BOUNDS.maxLat - Math.max(0, Math.min(1, y / rect.height)) * (MMR_BOUNDS.maxLat - MMR_BOUNDS.minLat)
+      });
+    });
+  }
+  if (!auditMapResizeBound) {
+    auditMapResizeBound = true;
+    window.addEventListener('resize', () => {
+      if (appMode === 'audit' && currentView === 'audit') {
+        syncAuditMapOverlays(false);
+      }
+    });
+  }
+  const rect = auditMapCanvas.getBoundingClientRect();
+  const width = Math.max(240, Math.round(rect.width || 600));
+  const height = Math.max(180, Math.round(rect.height || 360));
+  const dpr = Math.min((typeof window.devicePixelRatio === 'number' ? window.devicePixelRatio : 1), 2);
+  auditMapCanvas.width = Math.round(width * dpr);
+  auditMapCanvas.height = Math.round(height * dpr);
+  const ctx = auditMapCanvas.getContext('2d');
+  if (!ctx) return;
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = mapBasemapMode === 'satellite' ? '#1E293B' : '#F8FAFC';
+  ctx.fillRect(0, 0, width, height);
+
+  const spanLng = Math.max(0.05, MMR_BOUNDS.maxLng - MMR_BOUNDS.minLng);
+  const spanLat = Math.max(0.05, MMR_BOUNDS.maxLat - MMR_BOUNDS.minLat);
+  const toPx = pt => ({
+    x: 16 + ((pt.lng - MMR_BOUNDS.minLng) / spanLng) * Math.max(40, width - 32),
+    y: 16 + (1 - (pt.lat - MMR_BOUNDS.minLat) / spanLat) * Math.max(40, height - 32)
+  });
+
+  ctx.beginPath();
+  MMR_POLYGON.forEach(([lat, lng], idx) => {
+    const p = toPx({ lat, lng });
+    if (idx === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  });
+  ctx.closePath();
+  ctx.strokeStyle = '#D97706';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const pts = getCurrentPathPoints();
+  if (pts.length >= 2) {
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      const p = toPx(pt);
+      if (idx === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.strokeStyle = '#14181F';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  pts.forEach((pt, idx) => {
+    const p = toPx(pt);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = idx === 0 ? '#FDC700' : '#14181F';
+    ctx.fill();
+  });
+
+  ctx.restore();
+}
+
+function updateRoadMeta(field, value) {
+  if (isSessionReadOnly()) return;
+  if (currentSession?.isExistingRoad && field !== 'auditDate') return;
+  if (!['roadName', 'locality', 'stretchNotes', 'auditDate', 'zoning', 'density'].includes(field)) return;
+  markAuditFormDirty();
+
+  if (field === 'zoning') {
+    currentSession.zoning = normalizeZoningValue(value);
+  } else if (field === 'density') {
+    currentSession.density = normalizeDensityValue(value);
+  } else {
+    currentSession[field] = value;
+  }
+
+  const footerLabel = byId('footer-road-label');
+  if (footerLabel) footerLabel.textContent = (currentSession.roadName || '').trim() || 'this road';
+
+  if (field === 'density') {
+    if (currentSession.widthBandCode) {
+      currentSession.scores.footpath = computeMatrixWidthScore(
+        currentSession.widthBandCode,
+        currentSession.density
+      );
+    }
+    renderParameterCards();
+    renderLiveScoreSummary();
+  } else if (field === 'zoning') {
+    renderLiveScoreSummary();
+  }
+}
+
+function updateSessionReviewerName(val) {
+  if (isSessionReadOnly() || !currentSession) return;
+  markAuditFormDirty();
+  currentSession.reviewerName = String(val ?? '');
+  const inputEl = byId('reviewer-name-input');
+  if (inputEl) {
+    const hasTyped = currentSession.reviewerName.trim().length > 0;
+    inputEl.classList.toggle('bg-gray-50/80', !hasTyped);
+    inputEl.classList.toggle('font-medium', !hasTyped);
+    inputEl.classList.toggle('bg-white', hasTyped);
+    inputEl.classList.toggle('font-bold', hasTyped);
+  }
+  renderReviewerCard();
+  renderLiveScoreSummary();
+  renderActiveContextHeading();
+}
+
+function setTimingSlot(slotId) {
+  if (isSessionReadOnly() || !currentSession) return;
+  if (!TIMING_SLOTS.some(s => s.id === slotId)) return;
+  markAuditFormDirty();
+  currentSession.timingSlot = slotId;
+  renderTimingSlotButtons();
+  renderLiveScoreSummary();
+}
+
+function updateSafetyDetail(field, value) {
+  if (isSessionReadOnly() || !currentSession) return;
+  markAuditFormDirty();
+  if (!currentSession.safetyDetail) currentSession.safetyDetail = { eyes: null, lighting: null };
+  const d = currentSession.safetyDetail;
+  if (field === 'eyes') {
+    const n = Number(value);
+    const valid = (PARAMETERS.find(p => p.id === 'personal_safety')?.levels || []).map(l => l.score);
+    d.eyes = value !== '' && value !== null && valid.includes(n) ? n : null;
+  } else if (field === 'lighting') {
+    d.lighting = SAFETY_LIGHTING_OPTIONS.some(o => o.id === value) ? value : null;
+  }
+  currentSession.scores.personal_safety = computeSafetyScore(d);
+  renderLiveScoreSummary();
+  renderParameterCards();
+}
+
+function updateParameterScore(paramId, rawVal) {
+  if (isSessionReadOnly() || !currentSession) return;
+  const paramDef = PARAMETERS.find(p => p.id === paramId);
+  if (!paramDef) return;
+  if (paramId === 'personal_safety') {
+    // Programmatic path: set eyes-on-street; keep any lighting choice already made.
+    if (!currentSession.safetyDetail) currentSession.safetyDetail = { eyes: null, lighting: null };
+    if (currentSession.safetyDetail.lighting === null) currentSession.safetyDetail.lighting = 'na';
+    updateSafetyDetail('eyes', rawVal);
+    return;
+  }
+  markAuditFormDirty();
+
+  if (rawVal === '' || rawVal === null || rawVal === undefined) {
+    currentSession.scores[paramId] = null;
+    if (paramId === 'footpath') currentSession.widthBandCode = null;
+  } else if (paramId === 'footpath') {
+    const band = WIDTH_DENSITY_MATRIX.find(b => b.code === String(rawVal)) || null;
+    if (!band) return;
+    currentSession.widthBandCode = band.code;
+    currentSession.scores.footpath = computeMatrixWidthScore(
+      band.code,
+      currentSession.density
+    );
+  } else {
+    const levels = getParameterLevels(paramDef, currentSession.density);
+    const validScores = levels.map(l => l.score);
+    const numericScore = Number(rawVal);
+    if (!validScores.includes(numericScore)) return;
+    currentSession.scores[paramId] = numericScore;
+  }
+
+  renderLiveScoreSummary();
+  updateParameterCardHeaderOnly(paramId);
+}
+
+function updateParameterNote(paramId, noteText) {
+  if (isSessionReadOnly() || !currentSession) return;
+  if (!PARAMETERS.some(p => p.id === paramId)) return;
+  markAuditFormDirty();
+  currentSession.notes[paramId] = String(noteText ?? '');
+  updateParameterCardHeaderOnly(paramId);
+}
+
+function updateParameterCardHeaderOnly(paramId) {
+  const paramDef = PARAMETERS.find(p => p.id === paramId);
+  if (!paramDef) return;
+  const badgeEl = byId(`param-active-score-${paramId}`);
+  const rawScore = currentSession?.scores?.[paramId];
+  if (badgeEl) {
+    if (hasRecordedScore(rawScore)) {
+      const wPts = (Number(rawScore) * paramDef.weight) / 100;
+      badgeEl.textContent = `${Number(rawScore)} / 100 (${wPts.toFixed(1)} pts)`;
+    } else {
+      badgeEl.textContent = 'Unrecorded';
+    }
+  }
+}
+
+function renderFieldAuditView() {
+  try {
+    if (!currentSession) currentSession = createBlankSession();
+    if (trackedAuditSession !== currentSession) {
+      trackedAuditSession = currentSession;
+      auditFormDirty = false;
+    }
+    const readOnly = isSessionReadOnly();
+    const btnNew = byId('source-btn-new');
+    const btnExisting = byId('source-btn-existing');
+    const resetBlankBtn = byId('reset-blank-btn');
+    const pickerPanel = byId('existing-road-picker-panel');
+    const formContainer = byId('audit-rating-form-container');
+    const lockedNotice = byId('existing-road-locked-notice');
+    const lockedIdLabel = byId('locked-road-id-label');
+    const slotBadge = byId('timing-slot-mode-badge');
+    const footerHelper = byId('footer-form-helper');
+
+    if (slotBadge) {
+      slotBadge.textContent = readOnly ? 'Read-Only' : 'Editable';
+    }
+    if (footerHelper) {
+      footerHelper.textContent = readOnly
+        ? 'Your admin session has ended. Sign in again from the account button to save changes to this entry.'
+        : `Scores for all ${PARAMETERS.length} parameters marked with * are required; notes are optional.`;
+    }
+
+    const isEditingEntry = Boolean(currentSession.isEditingSavedEntry);
+    const editingBar = byId('editing-entry-bar');
+    const editingLabel = byId('editing-entry-label');
+    const roadSourceCard = byId('road-source-card');
+    if (editingBar) editingBar.classList.toggle('hidden', !isEditingEntry);
+    if (editingLabel) {
+      editingLabel.textContent = isEditingEntry
+        ? `${currentSession.submissionId || ''} · ${currentSession.roadName || 'Road'}`
+        : '';
+    }
+    if (roadSourceCard) roadSourceCard.classList.toggle('hidden', isEditingEntry);
+    renderEditingSiblings();
+
+    if (resetBlankBtn) {
+      resetBlankBtn.disabled = readOnly;
+      resetBlankBtn.classList.toggle('hidden', isEditingEntry);
+    }
+
+    if (roadSourceMode === 'new') {
+      showExistingPicker = false;
+      if (currentSession.isExistingRoad) {
+        currentSession.isExistingRoad = false;
+        currentSession.roadId = null;
+      }
+    } else if (!currentSession.roadName && !currentSession.bypassExistingPicker) {
+      showExistingPicker = true;
+    }
+
+    if (btnNew) {
+      btnNew.className = roadSourceMode === 'new'
+        ? 'px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition'
+        : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition';
+    }
+    if (btnExisting) {
+      btnExisting.className = roadSourceMode === 'existing'
+        ? 'px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition'
+        : 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition';
+    }
+
+    const shouldShowPicker = roadSourceMode === 'existing' && showExistingPicker;
+    if (pickerPanel) {
+      pickerPanel.classList.toggle('hidden', !shouldShowPicker);
+    }
+
+    if (shouldShowPicker) {
+      renderExistingRoadPickerList();
+      if (formContainer) formContainer.classList.add('hidden');
+      if (lockedNotice) lockedNotice.classList.add('hidden');
+      return;
+    }
+
+    if (formContainer) formContainer.classList.remove('hidden');
+
+    const isLockedExisting = roadSourceMode === 'existing' && Boolean(currentSession.isExistingRoad && currentSession.roadName);
+    if (lockedNotice) lockedNotice.classList.toggle('hidden', !isLockedExisting || isEditingEntry);
+    const lockedTitleEl = byId('locked-road-badge-title');
+    if (lockedTitleEl) {
+      lockedTitleEl.textContent = currentSession.isRatingExistingRoad
+        ? 'Rating This Road · Road Details Locked'
+        : 'Existing Road Selected · Data View';
+    }
+    if (lockedIdLabel && isLockedExisting && currentSession.roadId) {
+      lockedIdLabel.textContent = `(Road #${currentSession.roadId}${readOnly ? ' · Read-Only' : ''})`;
+    }
+
+    const lockMeta = Boolean(readOnly || isLockedExisting);
+    const roadInput = byId('input-road-name');
+    const dateInput = byId('input-audit-date');
+    const locInput = byId('input-locality');
+    const stretchInput = byId('input-stretch-notes');
+    const zoningSelect = byId('select-zoning');
+    const densitySelect = byId('select-density');
+    const revInput = byId('reviewer-name-input');
+    const footerLabel = byId('footer-road-label');
+
+    if (roadInput) {
+      roadInput.value = currentSession.roadName || '';
+      roadInput.disabled = lockMeta;
+    }
+    if (dateInput) {
+      dateInput.value = currentSession.auditDate || getTodayIsoDate();
+      dateInput.max = getTodayIsoDate();
+      dateInput.disabled = readOnly;
+    }
+    if (locInput) {
+      locInput.value = currentSession.locality || '';
+      locInput.disabled = lockMeta;
+    }
+    if (stretchInput) {
+      stretchInput.value = currentSession.stretchNotes || '';
+      stretchInput.disabled = lockMeta;
+    }
+    if (zoningSelect) {
+      zoningSelect.value = ZONING_OPTIONS.includes(currentSession.zoning) ? currentSession.zoning : '';
+      zoningSelect.disabled = lockMeta;
+    }
+    if (densitySelect) {
+      densitySelect.value = DENSITY_OPTIONS.includes(currentSession.density) ? currentSession.density : '';
+      densitySelect.disabled = lockMeta;
+    }
+    if (revInput) {
+      const typedVal = String(currentSession.reviewerName ?? '');
+      const hasTyped = typedVal.trim().length > 0;
+      revInput.value = typedVal;
+      revInput.placeholder = isSignedIn() && !isEditingEntry ? currentUserDisplayName() : sessionAnonymousReviewerName;
+      revInput.disabled = readOnly;
+      revInput.classList.toggle('bg-gray-50/80', !hasTyped);
+      revInput.classList.toggle('font-medium', !hasTyped);
+      revInput.classList.toggle('bg-white', hasTyped);
+      revInput.classList.toggle('font-bold', hasTyped);
+    }
+    if (footerLabel) {
+      footerLabel.textContent = (currentSession.roadName || '').trim() || 'this road';
+    }
+
+    setSubmitButtonVisualState(isSubmittingAudit ? 'submitting' : 'idle');
+    renderTimingSlotButtons();
+    renderReviewerCard();
+    renderReviewerAccountNudge();
+    renderLiveScoreSummary();
+    renderActiveContextHeading();
+    renderParameterCards();
+    syncAuditMapOverlays(true);
+  } catch (err) {
+    surfaceRuntimeError('Field Audit View', err);
+  }
+}
+
+function renderTimingSlotButtons() {
+  const container = byId('timing-slot-buttons');
+  if (!container || !currentSession) return;
+  const readOnly = isSessionReadOnly();
+  container.innerHTML = TIMING_SLOTS.map(slot => {
+    const isSelected = slot.id === currentSession.timingSlot;
+    return `
+      <button type="button" ${readOnly ? 'disabled' : `onclick="setTimingSlot('${slot.id}')"`}
+        class="px-3 py-2 rounded-xl border text-left transition flex items-center justify-between gap-2 ${
+          isSelected
+            ? 'bg-audit-accentSoft border-2 border-audit-accent text-audit-ink font-extrabold'
+            : 'bg-white border-audit-line text-audit-slate font-semibold hover:bg-gray-50'
+        } ${readOnly ? 'opacity-60 cursor-not-allowed' : ''}">
+        <span class="text-xs sm:text-sm text-audit-ink">${slot.label}</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function renderReviewerCard() {
+  const container = byId('reviewer-roster-list');
+  if (!container || !currentSession) return;
+  const subScore = computeSubmissionWeightedScore(currentSession);
+  container.innerHTML = `
+    <div class="flex items-center justify-between gap-2 p-3 rounded-xl border bg-audit-accentSoft/70 border-audit-accent">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[11px] font-bold shrink-0">Review ID</span>
+        <span class="text-xs font-semibold text-audit-ink truncate tabular-nums">${escapeHtml(currentSession.submissionId)}</span>
+      </div>
+      <span class="text-xs font-bold text-audit-ink tabular-nums shrink-0">${formatScoreDisplay(subScore)}</span>
+    </div>
+  `;
+}
+
+// Small note under the reviewer name: signed in -> counts toward dashboard; signed out -> optional nudge.
+function renderReviewerAccountNudge() {
+  const el = byId('reviewer-account-nudge');
+  if (!el) return;
+  if (currentSession?.isEditingSavedEntry) {
+    el.innerHTML = '';
+    return;
+  }
+  if (isSignedIn()) {
+    el.innerHTML = `
+      <div class="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-950">
+        <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+        <span>Signed in as <strong>${escapeHtml(currentUserDisplayName())}</strong>. This audit will count toward your contributions.</span>
+      </div>`;
+  } else {
+    el.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-audit-line bg-gray-50 px-3 py-2 text-[11px] text-audit-slate">
+        <span>No account needed to submit. Sign in to track roads and kilometres you review.</span>
+        <button type="button" onclick="switchView('account')" class="font-extrabold text-audit-ink underline">Sign in / Sign up</button>
+      </div>`;
+  }
+}
+
+function renderActiveContextHeading() {
+  const headingEl = byId('active-context-heading');
+  if (headingEl) headingEl.textContent = 'Rate the road';
+  const progressEl = byId('rating-progress-label');
+  if (progressEl) {
+    const done = PARAMETERS.filter(p => hasRecordedScore(currentSession?.scores?.[p.id])).length;
+    progressEl.textContent = `${done} of ${PARAMETERS.length} scored`;
+  }
+}
+
+function renderLiveScoreSummary() {
+  const container = byId('live-score-summary');
+  if (!container || !currentSession) return;
+  const subScore = computeSubmissionWeightedScore(currentSession);
+  const recordedCount = PARAMETERS.filter(p => hasRecordedScore(currentSession.scores?.[p.id])).length;
+  const activeSlotObj = TIMING_SLOTS.find(s => s.id === currentSession.timingSlot) || TIMING_SLOTS[2];
+
+  const existingSeg = currentSession.roadId
+    ? (allSegments || []).find(s => Number(s.roadId) === Number(currentSession.roadId))
+    : null;
+  const existingMedian = existingSeg ? existingSeg.overallMedian : null;
+
+  container.innerHTML = `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 flex items-center justify-between gap-3">
+      <div>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">This Submission (${escapeHtml(activeSlotObj.label)})</div>
+        <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-0.5">
+          ${formatScoreDisplay(subScore)} <span class="text-xs font-semibold text-audit-muted">${hasRecordedScore(subScore) ? '/ 100' : 'Unrecorded'}</span>
+        </div>
+        <div class="text-[11px] text-audit-muted mt-0.5 tabular-nums">${recordedCount} / ${PARAMETERS.length} parameters scored</div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 flex items-center justify-between gap-3">
+      <div>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Current Road Median Score</div>
+        <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-0.5">
+          ${formatScoreDisplay(existingMedian)} <span class="text-xs font-semibold text-audit-muted">${hasRecordedScore(existingMedian) ? '/ 100' : 'New Road'}</span>
+        </div>
+        <div class="text-[11px] text-audit-muted mt-0.5 tabular-nums">${existingSeg ? `${existingSeg.submissionCount} recorded submission(s)` : 'Will assign next Road ID'}</div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 flex items-center justify-between gap-3">
+      <div>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Zoning &amp; Density</div>
+        <div class="text-base font-extrabold text-audit-ink mt-1">
+          ${escapeHtml(normalizeZoningValue(currentSession.zoning))} · ${escapeHtml(normalizeDensityValue(currentSession.density))}
+        </div>
+        <div class="text-[11px] text-audit-muted mt-0.5 tabular-nums">${activeSlotObj.label} · ${currentSession.auditDate || getTodayIsoDate()}</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderParameterCards() {
+  const container = byId('parameters-list');
+  if (!container || !currentSession) return;
+  const readOnly = isSessionReadOnly();
+  const hasDensityChoice = DENSITY_OPTIONS.includes(currentSession.density);
+  const activeDensity = normalizeDensityValue(currentSession.density);
+
+  container.innerHTML = PARAMETERS.map((paramDef, idx) => {
+    const isWidthParam = paramDef.id === 'footpath';
+    const levels = getParameterLevels(paramDef, activeDensity);
+    const rawScore = currentSession.scores?.[paramDef.id];
+    const hasScore = hasRecordedScore(rawScore);
+    const noteVal = currentSession.notes?.[paramDef.id] || '';
+    const weightedPts = hasScore ? (Number(rawScore) * paramDef.weight) / 100 : null;
+    const weightTooltip = `Weight: ${paramDef.weight}%`;
+
+    const activeBandCode = isWidthParam
+      ? (currentSession.widthBandCode || (hasScore ? inferWidthBandCodeFromScore(Number(rawScore), activeDensity) : ''))
+      : '';
+    const selectedLevelObj = !isWidthParam && hasScore
+      ? (levels.find(l => l.score === Number(rawScore)) || null)
+      : null;
+
+    const isSafetyParam = paramDef.id === 'personal_safety';
+    const safetyDetail = isSafetyParam ? (currentSession.safetyDetail || { eyes: null, lighting: null }) : null;
+    const safetyEyes = isSafetyParam ? safetyDetail.eyes : null;
+    const safetyLightingHtml = isSafetyParam ? `
+      <div class="text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Lighting</div>
+      <p class="text-[11px] text-audit-muted mb-2.5">${escapeHtml(paramDef.hint)}</p>
+      <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-1.5 mb-5">
+        ${SAFETY_LIGHTING_OPTIONS.map(o => {
+          const on = safetyDetail.lighting === o.id;
+          return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${readOnly ? 'disabled' : ''}
+            onclick="updateSafetyDetail('lighting', '${o.id}')"
+            class="inline-flex items-center gap-1 rounded-full border px-3 py-2 text-xs font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}"><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${o.score === null ? '#9CA3AF' : scoreToColorHex(o.score)};border:1px solid rgba(20,24,31,.25)"></span>${escapeHtml(o.label)}</button>`;
+        }).join('')}
+      </div>` : '';
+
+    const levelOptionsHtml = isWidthParam
+      ? `
+        <option value="" ${!activeBandCode ? 'selected' : ''} disabled>${hasDensityChoice ? '— Choose footpath width —' : '— Select density above first —'}</option>
+        ${WIDTH_DENSITY_MATRIX.map(band => {
+          const matScore = computeMatrixWidthScore(band.code, activeDensity);
+          const isSel = activeBandCode === band.code;
+          return `
+            <option value="${escapeAttr(band.code)}" ${isSel ? 'selected' : ''}>
+              ${hasDensityChoice ? scoreEmoji(matScore) : ''}${escapeHtml(band.fullLabel)}${hasDensityChoice ? ` → ${matScore} / 100` : ''}
+            </option>
+          `;
+        }).join('')}
+      `
+      : `
+        <option value="" ${(isSafetyParam ? safetyEyes === null : (!hasScore)) ? 'selected' : ''} disabled>${isSafetyParam ? '— Choose eyes on street —' : '— Choose how easy it is to walk —'}</option>
+        ${levels.map(lvl => `
+          <option value="${lvl.score}" ${(isSafetyParam ? safetyEyes === lvl.score : (hasScore && Number(rawScore) === lvl.score)) ? 'selected' : ''}>
+            ${scoreEmoji(lvl.score)}${escapeHtml(lvl.title)}
+          </option>
+        `).join('')}
+      `;
+
+    const widthMatrixSummaryBox = isWidthParam && activeBandCode
+      ? `<div class="mt-2 rounded-lg bg-audit-accentSoft/70 border border-audit-accent/80 px-3 py-2 text-[11px] text-audit-ink tabular-nums">
+          <strong>Matrix Score (${Number(rawScore)} / 100):</strong> ${escapeHtml(describeMatrixWidthScore(activeBandCode, activeDensity))}
+        </div>`
+      : '';
+
+    // The selected option's explanation is shown once, under the dropdown (helper text / matrix box).
+    const headerDesc = '';
+
+    let safetySummaryText = '';
+    if (isSafetyParam) {
+      const eyesLevel = levels.find(l => l.score === safetyEyes) || null;
+      const lightOpt = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting) || null;
+      if (safetyEyes === null && !lightOpt) safetySummaryText = 'Pick a lighting option and an eyes-on-street level. The score is the average of the two.';
+      else if (safetyEyes === null) safetySummaryText = 'Now choose an eyes-on-street level.';
+      else if (!lightOpt) safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Now choose a lighting option.`;
+      else if (lightOpt.id === 'na') safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Lighting not assessed, so the score is eyes on street alone (${safetyEyes}).`;
+      else safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Eyes on street ${safetyEyes} + lighting ${lightOpt.score} (${lightOpt.label}) → average ${Number(rawScore)}.`;
+    }
+    const helperTextHtml = isSafetyParam
+      ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(safetySummaryText)}</p>`
+      : (!isWidthParam && selectedLevelObj
+        ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj.criteria)}</p>`
+        : '');
+
+    return `
+      <article class="bg-white rounded-2xl border ${!hasScore && !readOnly ? 'border-rose-200' : 'border-audit-line'} shadow-xs overflow-hidden">
+        <div class="p-4 sm:p-5 bg-gray-50/80 border-b border-audit-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="flex items-start gap-3">
+            <span class="w-8 h-8 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="text-base font-bold text-audit-ink">${escapeHtml(paramDef.name)}${!readOnly ? '<span class="text-rose-600">*</span>' : ''}</h3>
+                <span title="${escapeAttr(weightTooltip)}" aria-label="${escapeAttr(weightTooltip)}" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-audit-ink text-audit-accent tabular-nums cursor-help">${paramDef.weight}%</span>
+              </div>
+              ${headerDesc ? `<p class="text-xs text-audit-muted mt-1">${escapeHtml(headerDesc)}</p>` : ''}
+            </div>
+          </div>
+
+          <div class="sm:text-right shrink-0">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Score &amp; Weighted Pts</div>
+            <div id="param-active-score-${paramDef.id}" class="text-base font-extrabold text-audit-ink tabular-nums">
+              ${hasScore ? `${Number(rawScore)} / 100 (${Number(weightedPts).toFixed(1)} pts)` : 'Unrecorded'}
+            </div>
+          </div>
+        </div>
+
+        <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="${isSafetyParam ? 'lg:col-span-6' : 'lg:col-span-5'}">
+            ${safetyLightingHtml}
+            <label for="rubric-select-${paramDef.id}" class="${isWidthParam || isSafetyParam ? 'block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5' : 'sr-only'}">
+              ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : (isSafetyParam ? 'Eyes on street' : 'Observable Rubric Level (0–100)')}
+            </label>
+            ${paramDef.hint && !isSafetyParam ? `<p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>` : ''}
+            <select id="rubric-select-${paramDef.id}" ${readOnly || (isWidthParam && !hasDensityChoice) ? 'disabled' : 'required'}
+              onchange="${isSafetyParam ? "updateSafetyDetail('eyes', this.value)" : `updateParameterScore('${paramDef.id}', this.value); renderParameterCards();`}"
+              class="w-full rounded-xl border ${!hasScore && !readOnly ? 'border-rose-300' : 'border-gray-300'} bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
+              ${levelOptionsHtml}
+            </select>
+            ${widthMatrixSummaryBox}
+            ${helperTextHtml}
+          </div>
+
+          <div class="${isSafetyParam ? 'lg:col-span-6' : 'lg:col-span-7'}">
+            <label for="prompt-note-${paramDef.id}" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+              ${escapeHtml(paramDef.textFieldLabel)}
+            </label>
+            <textarea id="prompt-note-${paramDef.id}" rows="3" maxlength="400" ${readOnly ? 'disabled' : ''}
+              placeholder="${escapeHtml(paramDef.textFieldPlaceholder)}"
+              oninput="updateParameterNote('${paramDef.id}', this.value)"
+              class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">${escapeHtml(noteVal)}</textarea>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+function getMissingParameters() {
+  return PARAMETERS.filter(param => !hasRecordedScore(currentSession?.scores?.[param.id]));
+}
+
+function validateParametersComplete(showErrorBanner = true) {
+  const missing = getMissingParameters();
+  if (missing.length === 0) return true;
+  if (showErrorBanner) {
+    showBanner(`Please select a score level for all ${PARAMETERS.length} parameters before continuing.`, 'warn');
+    showSubmitFeedbackCard(`Please select a score level for all ${PARAMETERS.length} parameters before submitting.`, 'warn');
+  }
+  switchView('audit');
+  const firstMissing = missing[0];
+  setTimeout(() => {
+    const targetEl = byId(`rubric-select-${firstMissing.id}`);
+    if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (typeof targetEl.focus === 'function') targetEl.focus();
+    }
+  }, 60);
+  return false;
+}
+
+function switchView(viewName) {
+  try {
+    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms'];
+    const nextView = validViews.includes(viewName) ? viewName : 'audit';
+    appMode = 'audit';
+    currentView = nextView;
+
+    syncModeAndViewVisibility();
+
+    if (currentView === 'audit') renderFieldAuditView();
+    else if (currentView === 'analytics') renderAnalyticsView();
+    else if (currentView === 'account') renderAccountView();
+    else if (currentView === 'saved') {
+      syncExportDataPanelState();
+      renderSavedRoadsView();
+      renderAuthUiState();
+    }
+    try { window.scrollTo(0, 0); } catch (_) {}
+  } catch (err) {
+    surfaceRuntimeError('Switch Sub-View', err);
+  }
+}
+
+// =======================================================================
+// 11A. ANALYSIS VIEW ACROSS SUBMITTED ROADS & SUBMISSIONS
+// =======================================================================
+
+let analysisSortKey = 'score-desc';
+let analysisTierFilter = 'all';
+
+function setAnalysisSort(key) {
+  analysisSortKey = key || 'score-desc';
+  renderAnalyticsView();
+}
+
+function setAnalysisTierFilter(tier) {
+  analysisTierFilter = tier || 'all';
+  renderAnalyticsView();
+}
+
+function renderAnalyticsView() {
+  const container = byId('analytics-container');
+  if (!container) return;
+  if (isInitialDataLoading) {
+    container.innerHTML = loadingBlockHtml('Loading analysis…');
+    return;
+  }
+
+  try {
+    const savedEntries = loadSavedSubmissions();
+    const safeSegments = Array.isArray(allSegments) ? allSegments : [];
+    const allScores = savedEntries
+      .map(item => computeSubmissionWeightedScore(item.submission))
+      .filter(v => hasRecordedScore(v))
+      .map(Number);
+
+    const overallMedian = computeMedian(allScores);
+    const totalSubmissions = savedEntries.length;
+    const auditedRoadsCount = safeSegments.length;
+
+    const roadMedians = safeSegments
+      .map(seg => seg?.overallMedian)
+      .filter(v => hasRecordedScore(v))
+      .map(Number);
+
+    const goodRoadsCount = roadMedians.filter(s => s >= 70).length;
+    const moderateRoadsCount = roadMedians.filter(s => s >= 40 && s < 70).length;
+    const poorRoadsCount = roadMedians.filter(s => s < 40).length;
+
+    const totalMeters = safeSegments.reduce((acc, s) => acc + (Number.isFinite(Number(s?.lengthMeters)) ? Number(s.lengthMeters) : 0), 0);
+    const lengthDisplay = totalMeters >= 1000
+      ? `${(totalMeters / 1000).toFixed(2)} km`
+      : `${totalMeters} m`;
+
+    const paramStats = PARAMETERS.map(p => {
+      const vals = savedEntries
+        .map(item => item.submission?.scores?.[p.id])
+        .filter(v => hasRecordedScore(v))
+        .map(Number);
+      const med = computeMedian(vals);
+      const avg = vals.length > 0
+        ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10
+        : null;
+      return {
+        ...p,
+        median: med,
+        mean: avg,
+        count: vals.length
+      };
+    });
+
+    const slotStats = TIMING_SLOTS.map(slot => {
+      const vals = savedEntries
+        .filter(item => item.submission?.timingSlot === slot.id)
+        .map(item => computeSubmissionWeightedScore(item.submission))
+        .filter(v => hasRecordedScore(v))
+        .map(Number);
+      return {
+        ...slot,
+        median: computeMedian(vals),
+        count: vals.length
+      };
+    });
+
+    const zoningMap = new Map();
+    ZONING_OPTIONS.forEach(z => zoningMap.set(z, []));
+    safeSegments.forEach(seg => {
+      if (!seg || !hasRecordedScore(seg.overallMedian)) return;
+      const z = normalizeZoningValue(seg.zoning);
+      if (!zoningMap.has(z)) zoningMap.set(z, []);
+      zoningMap.get(z).push(Number(seg.overallMedian));
+    });
+    const zoningStats = Array.from(zoningMap.entries()).map(([zoning, vals]) => ({
+      zoning,
+      median: computeMedian(vals),
+      count: vals.length
+    }));
+
+    const densityStats = DENSITY_OPTIONS.map(d => {
+      const vals = safeSegments
+        .filter(seg => normalizeDensityValue(seg?.density) === d && hasRecordedScore(seg?.overallMedian))
+        .map(seg => Number(seg.overallMedian));
+      return {
+        density: d,
+        median: computeMedian(vals),
+        count: vals.length
+      };
+    });
+
+
+    const MIN_TILE_SAMPLE = 3;
+    const fmt1 = v => Number(v).toFixed(1);
+    const roadGroups = new Map();
+    savedEntries.forEach(item => {
+      const sub = item.submission;
+      if (!sub || sub.roadId === null || sub.roadId === undefined) return;
+      const k = String(sub.roadId);
+      if (!roadGroups.has(k)) roadGroups.set(k, []);
+      roadGroups.get(k).push(sub);
+    });
+
+    // Strongest / weakest parameter
+    const ratedParams = paramStats.filter(p => p.count >= MIN_TILE_SAMPLE && hasRecordedScore(p.median))
+      .slice().sort((a, b) => Number(b.median) - Number(a.median));
+    const strongestParam = ratedParams.length >= 2 ? ratedParams[0] : null;
+    const weakestParam = ratedParams.length >= 2 ? ratedParams[ratedParams.length - 1] : null;
+
+    // Neighbourhoods
+    const nbMap = new Map();
+    let noNeighbourhoodRoads = 0;
+    safeSegments.forEach(seg => {
+      if (!seg || !hasRecordedScore(seg.overallMedian)) return;
+      const name = canonicalNeighbourhood(seg.locality);
+      if (!name) { noNeighbourhoodRoads += 1; return; }
+      if (!nbMap.has(name)) nbMap.set(name, []);
+      nbMap.get(name).push(Number(seg.overallMedian));
+    });
+    const nbStats = Array.from(nbMap.entries())
+      .map(([name, vals]) => ({ name, median: computeMedian(vals), count: vals.length }))
+      .sort((a, b) => Number(b.median) - Number(a.median) || a.name.localeCompare(b.name));
+
+    // Accessibility and lighting, per road
+    const roadMedianOf = (subs, getter) => {
+      const vals = subs.map(getter).filter(v => hasRecordedScore(v)).map(Number);
+      return vals.length ? computeMedian(vals) : null;
+    };
+    const accRoads = [], litRoads = [];
+    roadGroups.forEach(subs => {
+      const a = roadMedianOf(subs, x => x.scores?.accessibility);
+      if (a !== null) accRoads.push(a);
+      const l = roadMedianOf(subs, x => {
+        const o = SAFETY_LIGHTING_OPTIONS.find(op => op.id === x.safetyDetail?.lighting);
+        return o ? o.score : null;
+      });
+      if (l !== null) litRoads.push(l);
+    });
+    const accGood = accRoads.filter(v => v >= 80).length;
+    const litGood = litRoads.filter(v => v >= 75).length;
+
+    // Change over time, per road (needs 2+ ratings)
+    const trendRows = [];
+    roadGroups.forEach(subs => {
+      const scored = subs
+        .map(x => ({ sub: x, score: computeSubmissionWeightedScore(x) }))
+        .filter(x => hasRecordedScore(x.score))
+        .sort((a, b) => String(a.sub.auditDate || '').localeCompare(String(b.sub.auditDate || '')) ||
+                        String(a.sub.createdAt || '').localeCompare(String(b.sub.createdAt || '')));
+      if (scored.length < 2) return;
+      const first = Number(scored[0].score), last = Number(scored[scored.length - 1].score);
+      trendRows.push({ name: scored[scored.length - 1].sub.roadName || 'Road', first, last, delta: last - first });
+    });
+    const improvedRows = trendRows.filter(r => r.delta >= 5).sort((a, b) => b.delta - a.delta).slice(0, 3);
+    const declinedRows = trendRows.filter(r => r.delta <= -5).sort((a, b) => a.delta - b.delta).slice(0, 3);
+
+    const waitingMsg = text => `<div class="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 text-center text-xs text-audit-muted">${text}</div>`;
+    const cardShell = (eyebrow, title, body) => `
+      <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">${eyebrow}</span>
+          <h3 class="text-sm sm:text-base font-bold text-audit-ink">${title}</h3>
+        </div>
+        ${body}
+      </div>`;
+
+    const spreadTotal = goodRoadsCount + moderateRoadsCount + poorRoadsCount;
+    const spreadSeg = (n, color, label) => n > 0
+      ? `<div title="${label}: ${n}" style="width:${(n / spreadTotal) * 100}%; background-color:${color}" class="h-full"></div>` : '';
+    const spreadLegend = (n, color, label) => `
+      <div class="flex items-center justify-between text-xs">
+        <span class="flex items-center gap-2 font-bold text-audit-ink"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background-color:${color}"></span>${label}</span>
+        <span class="font-extrabold tabular-nums">${n} road${n === 1 ? '' : 's'}</span>
+      </div>`;
+    const spreadHtml = cardShell('Score spread', 'How many roads are good, moderate or poor',
+      spreadTotal === 0
+        ? waitingMsg('Shows once roads have been rated.')
+        : `<div class="w-full h-4 rounded-full bg-gray-100 overflow-hidden flex">
+             ${spreadSeg(goodRoadsCount, '#15803D', 'Good')}${spreadSeg(moderateRoadsCount, '#F59E0B', 'Moderate')}${spreadSeg(poorRoadsCount, '#DC2626', 'Poor')}
+           </div>
+           <div class="space-y-1.5">
+             ${spreadLegend(goodRoadsCount, '#15803D', 'Good (70+)')}
+             ${spreadLegend(moderateRoadsCount, '#F59E0B', 'Moderate (40–69.9)')}
+             ${spreadLegend(poorRoadsCount, '#DC2626', 'Poor (below 40)')}
+           </div>`);
+
+    const paramTile = (label, p, tone) => `
+      <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3 space-y-1">
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">${label}</div>
+        <div class="text-sm font-bold text-audit-ink">${escapeHtml(p.name)}</div>
+        <div class="text-xl font-extrabold tabular-nums" style="color:${scoreToColorHex(p.median)}">${fmt1(p.median)} / 100</div>
+        <div class="text-[11px] text-audit-muted tabular-nums">${p.count} rating(s)</div>
+      </div>`;
+    const extremesHtml = cardShell('Strengths and gaps', 'Which parameter scores highest and lowest',
+      strongestParam
+        ? `<div class="grid grid-cols-2 gap-2.5">${paramTile('Highest', strongestParam)}${paramTile('Lowest', weakestParam)}</div>`
+        : waitingMsg(`Shows once at least two parameters have ${MIN_TILE_SAMPLE} or more ratings.`));
+
+    const nbRow = n => {
+      const early = n.count < MIN_TILE_SAMPLE;
+      const color = early ? '#94A3B8' : scoreToColorHex(n.median);
+      return `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0 truncate">
+              <span class="font-bold text-audit-ink">${escapeHtml(n.name)}</span>
+              <span class="text-[11px] text-audit-muted ml-1.5 tabular-nums">${n.count} road${n.count === 1 ? '' : 's'}${early ? ' · early data' : ''}</span>
+            </div>
+            <span class="font-extrabold tabular-nums shrink-0" style="color:${color}">${fmt1(n.median)} / 100</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${Math.max(0, Math.min(100, Number(n.median)))}%; background-color:${color}"></div></div>
+        </div>`;
+    };
+    const nbShown = nbStats.slice(0, 8), nbRest = nbStats.slice(8);
+    const neighbourhoodHtml = cardShell('Neighbourhoods', 'How neighbourhoods compare',
+      nbStats.length === 0
+        ? waitingMsg('Shows once roads are rated with a neighbourhood.')
+        : `<div class="space-y-3">${nbShown.map(nbRow).join('')}</div>
+           ${nbRest.length ? `<details class="text-xs"><summary class="cursor-pointer font-bold text-audit-slate underline">Show ${nbRest.length} more</summary><div class="space-y-3 mt-3">${nbRest.map(nbRow).join('')}</div></details>` : ''}
+           <p class="text-[11px] text-audit-muted">Median of road scores. Neighbourhoods with fewer than ${MIN_TILE_SAMPLE} roads are marked early data.${noNeighbourhoodRoads ? ` ${noNeighbourhoodRoads} rated road(s) have no neighbourhood.` : ''}</p>`);
+
+    const shareRow = (label, good, total, goodText) => total >= MIN_TILE_SAMPLE
+      ? `<div class="space-y-1">
+           <div class="flex items-center justify-between text-xs"><span class="font-bold text-audit-ink">${label}</span><span class="font-extrabold tabular-nums">${good} of ${total} roads</span></div>
+           <div class="w-full h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-emerald-600" style="width:${(good / total) * 100}%"></div></div>
+           <div class="text-[11px] text-audit-muted">${goodText}</div>
+         </div>`
+      : `<div class="text-xs"><span class="font-bold text-audit-ink">${label}</span>
+           <div class="text-[11px] text-audit-muted">Needs ratings on ${MIN_TILE_SAMPLE} roads (now ${total}).</div></div>`;
+    const accLitHtml = cardShell('Access and lighting', 'How many roads are easy to use and well lit',
+      `<div class="space-y-3.5">
+         ${shareRow('Easy to use for everyone', accGood, accRoads.length, 'Accessibility score 80 or more (step-free, tactile paving, signals, signs).')}
+         ${shareRow('Well lit', litGood, litRoads.length, 'Lighting rated "Well lit" or "Mostly lit".')}
+       </div>`);
+
+    const trendRow = (r, up) => `
+      <div class="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-gray-100 last:border-b-0">
+        <div class="min-w-0 truncate"><span class="font-bold text-audit-ink">${escapeHtml(r.name)}</span>
+          <span class="text-[11px] text-audit-muted ml-1.5 tabular-nums">${fmt1(r.first)} → ${fmt1(r.last)}</span></div>
+        <span class="font-extrabold tabular-nums shrink-0 ${up ? 'text-emerald-700' : 'text-red-600'}">${up ? '▲ +' : '▼ '}${fmt1(r.delta)}</span>
+      </div>`;
+    const trendHtml = cardShell('Change over time', 'Which roads are getting better or worse',
+      trendRows.length === 0
+        ? waitingMsg('Shows once a road has been rated more than once.')
+        : (improvedRows.length || declinedRows.length)
+          ? `<div>${improvedRows.map(r => trendRow(r, true)).join('')}${declinedRows.map(r => trendRow(r, false)).join('')}</div>
+             <p class="text-[11px] text-audit-muted">First rating compared with the latest. Only changes of 5 points or more are shown.</p>`
+          : waitingMsg('No road has changed by 5 points or more yet.'));
+
+    // ---- Temporal Personal Safety: how safety, eyes on street and lighting change through the day ----
+    const LIGHT_KEYS = ['well', 'mostly', 'patchy', 'unlit', 'na'];
+    const safetySlotStats = TIMING_SLOTS.map(slot => {
+      const subs = savedEntries.map(item => item.submission).filter(sub => sub && sub.timingSlot === slot.id);
+      const safetyVals = subs.map(sub => sub.scores?.personal_safety).filter(v => hasRecordedScore(v)).map(Number);
+      const eyesVals = subs.map(sub => sub.safetyDetail?.eyes).filter(v => hasRecordedScore(v)).map(Number);
+      const lightCounts = { well: 0, mostly: 0, patchy: 0, unlit: 0, na: 0 };
+      subs.forEach(sub => {
+        const l = sub.safetyDetail?.lighting;
+        if (l && Object.prototype.hasOwnProperty.call(lightCounts, l)) lightCounts[l] += 1;
+      });
+      const lightTotal = LIGHT_KEYS.reduce((a, k) => a + lightCounts[k], 0);
+      const lightAssessed = lightTotal - lightCounts.na;
+      const lightingVals = subs
+        .map(sub => SAFETY_LIGHTING_OPTIONS.find(o => o.id === sub.safetyDetail?.lighting))
+        .filter(o => o && o.score !== null)
+        .map(o => o.score);
+      return {
+        ...slot,
+        count: safetyVals.length,
+        safetyMedian: computeMedian(safetyVals),
+        eyesMedian: computeMedian(eyesVals),
+        lightingMedian: computeMedian(lightingVals),
+        lightCounts,
+        lightTotal,
+        lightAssessed,
+        wellLitShare: lightAssessed > 0 ? (lightCounts.well + lightCounts.mostly) / lightAssessed : null
+      };
+    });
+
+    // Same road rated in daylight (morning/afternoon) and after dark (evening/night)
+    const dayNightRows = [];
+    roadGroups.forEach(subs => {
+      const day = subs.filter(x => x.timingSlot === 'morning' || x.timingSlot === 'afternoon').map(x => x.scores?.personal_safety).filter(v => hasRecordedScore(v)).map(Number);
+      const dark = subs.filter(x => x.timingSlot === 'evening' || x.timingSlot === 'night').map(x => x.scores?.personal_safety).filter(v => hasRecordedScore(v)).map(Number);
+      if (!day.length || !dark.length) return;
+      const dayMed = computeMedian(day), darkMed = computeMedian(dark);
+      dayNightRows.push({ name: subs[0]?.roadName || 'Road', dayMed, darkMed, delta: darkMed - dayMed });
+    });
+    const dayNightMedianDelta = computeMedian(dayNightRows.map(r => r.delta));
+    const lessSafeAfterDark = dayNightRows.filter(r => r.delta <= -5).length;
+    const worstDayNight = dayNightRows.slice().sort((a, b) => a.delta - b.delta).slice(0, 3).filter(r => r.delta < 0);
+
+    const lightColor = { well: scoreToColorHex(100), mostly: scoreToColorHex(75), patchy: scoreToColorHex(50), unlit: scoreToColorHex(0), na: '#CBD5E1' };
+    const lightLabel = { well: 'Well lit', mostly: 'Mostly lit', patchy: 'Patchy', unlit: 'Unlit/broken', na: "Can't tell" };
+    const safetySlotRow = s => {
+      const has = hasRecordedScore(s.safetyMedian);
+      const color = has ? scoreToColorHex(s.safetyMedian) : '#94A3B8';
+      const lightBar = s.lightTotal > 0
+        ? LIGHT_KEYS.map(k => s.lightCounts[k] > 0
+          ? `<div title="${escapeAttr(lightLabel[k])}: ${s.lightCounts[k]}" style="width:${(s.lightCounts[k] / s.lightTotal) * 100}%; background-color:${lightColor[k]}" class="h-full"></div>`
+          : '').join('')
+        : '';
+      return `
+        <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-audit-ink">${escapeHtml(s.label)}</div>
+              <div class="text-[11px] text-audit-muted tabular-nums">${s.count} rating${s.count === 1 ? '' : 's'}${s.count > 0 && s.count < MIN_TILE_SAMPLE ? ' · early data' : ''}</div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-lg font-extrabold tabular-nums" style="color:${color}">${has ? `${fmt1(s.safetyMedian)}<span class="text-[11px] font-semibold text-audit-muted"> / 100</span>` : '—'}</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Personal safety</div>
+            </div>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-gray-200 overflow-hidden"><div class="h-full rounded-full" style="width:${has ? Math.max(0, Math.min(100, Number(s.safetyMedian))) : 0}%; background-color:${color}"></div></div>
+          <div class="space-y-0.5 text-[11px] tabular-nums">
+            <div class="flex items-center justify-between gap-2"><span class="text-audit-muted">Eyes on street</span> <strong class="text-audit-ink whitespace-nowrap">${hasRecordedScore(s.eyesMedian) ? `${fmt1(s.eyesMedian)} / 100` : '—'}</strong></div>
+            <div class="flex items-center justify-between gap-2"><span class="text-audit-muted">Lighting</span> <strong class="text-audit-ink whitespace-nowrap">${hasRecordedScore(s.lightingMedian) ? `${fmt1(s.lightingMedian)} / 100` : '—'}</strong></div>
+          </div>
+          <div>
+            <div class="w-full h-2 rounded-full bg-gray-200 overflow-hidden flex">${lightBar}</div>
+            <div class="text-[10px] text-audit-muted mt-1 tabular-nums">${s.lightAssessed > 0 ? `${Math.round(s.wellLitShare * 100)}% well or mostly lit (of ${s.lightAssessed} assessed)` : 'No lighting assessed yet'}</div>
+          </div>
+        </div>`;
+    };
+    const lightLegendHtml = LIGHT_KEYS.map(k => `<span class="inline-flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background-color:${lightColor[k]}"></span>${escapeHtml(lightLabel[k])}</span>`).join('');
+    const anySafetyData = safetySlotStats.some(s => s.count > 0);
+    const dayNightHtml = dayNightRows.length === 0
+      ? `<div class="text-[11px] text-audit-muted">Day vs after-dark comparison appears once the same road is rated both in daylight (morning/afternoon) and after dark (evening/night).</div>`
+      : `
+        <div class="rounded-xl border border-audit-line bg-white p-3 space-y-2">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <div class="text-xs font-extrabold text-audit-ink">Same road, daylight vs after dark</div>
+            <div class="text-[11px] text-audit-muted tabular-nums">${dayNightRows.length} road${dayNightRows.length === 1 ? '' : 's'} rated in both</div>
+          </div>
+          <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1">
+            <div class="text-sm tabular-nums"><span class="text-audit-muted text-[11px]">Median change after dark</span>
+              <strong class="${dayNightMedianDelta < 0 ? 'text-red-600' : 'text-emerald-700'}">${dayNightMedianDelta > 0 ? '+' : ''}${fmt1(dayNightMedianDelta)} pts</strong></div>
+            <div class="text-sm tabular-nums"><span class="text-audit-muted text-[11px]">Feel less safe after dark (−5 pts or more)</span>
+              <strong class="text-audit-ink">${lessSafeAfterDark} of ${dayNightRows.length}</strong></div>
+          </div>
+          ${worstDayNight.length ? `<div class="pt-1 border-t border-gray-100">${worstDayNight.map(r => `
+            <div class="flex items-center justify-between gap-2 text-xs py-1">
+              <span class="min-w-0 truncate font-bold text-audit-ink">${escapeHtml(r.name)}</span>
+              <span class="shrink-0 tabular-nums text-[11px] text-audit-muted">${fmt1(r.dayMed)} → ${fmt1(r.darkMed)} <strong class="text-red-600">▼ ${fmt1(r.delta)}</strong></span>
+            </div>`).join('')}</div>` : ''}
+        </div>`;
+    const temporalSafetyHtml = cardShell('Temporal Personal Safety Analysis', 'How safe streets feel at different times of day',
+      !anySafetyData
+        ? waitingMsg('Shows once roads have personal safety ratings.')
+        : `<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">${safetySlotStats.map(safetySlotRow).join('')}</div>
+           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-semibold text-audit-slate">${lightLegendHtml}</div>
+           ${dayNightHtml}
+           <p class="text-[11px] text-audit-muted">Personal safety is the average of eyes on street and lighting (eyes on street alone when lighting is "Can't tell"). Values are medians of individual ratings in each timing slot.</p>`);
+
+    const rankedRoads = safeSegments
+      .filter(seg => {
+        if (!seg) return false;
+        const sc = hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
+        if (analysisTierFilter === 'good') return sc !== null && sc >= 70;
+        if (analysisTierFilter === 'moderate') return sc !== null && sc >= 40 && sc < 70;
+        if (analysisTierFilter === 'poor') return sc !== null && sc < 40;
+        return true;
+      })
+      .sort((a, b) => {
+        const sa = hasRecordedScore(a.overallMedian) ? Number(a.overallMedian) : -1;
+        const sb = hasRecordedScore(b.overallMedian) ? Number(b.overallMedian) : -1;
+        if (analysisSortKey === 'score-asc') return sa - sb;
+        if (analysisSortKey === 'submissions-desc') return (b.submissionCount || 0) - (a.submissionCount || 0);
+        if (analysisSortKey === 'name-asc') return String(a.roadName || '').localeCompare(String(b.roadName || ''));
+        return sb - sa;
+      });
+
+    const kpiCardsHtml = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Citywide Walkability Score</div>
+          <div class="text-2xl font-extrabold tabular-nums mt-1" style="color:${scoreToColorHex(overallMedian)}">
+            ${hasRecordedScore(overallMedian) ? `${Number(overallMedian).toFixed(1)} <span class="text-xs font-semibold text-audit-muted">/ 100</span>` : '—'}
+          </div>
+          <div class="text-[11px] text-audit-muted mt-1 tabular-nums">Median score across ${totalSubmissions} rating(s)</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Roads audited</div>
+          <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-1">
+            ${auditedRoadsCount}
+          </div>
+          <div class="text-[11px] text-audit-muted mt-1 tabular-nums">${lengthDisplay} total route length</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Walkable Roads (70+ score)</div>
+          <div class="text-2xl font-extrabold text-emerald-700 tabular-nums mt-1">
+            ${goodRoadsCount} <span class="text-xs font-semibold text-audit-muted">/ ${auditedRoadsCount || 0}</span>
+          </div>
+          <div class="text-[11px] text-audit-muted mt-1 tabular-nums">${moderateRoadsCount} moderate · ${poorRoadsCount} poor (&lt; 40)</div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Ratings received</div>
+          <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-1">
+            ${totalSubmissions}
+          </div>
+          <div class="text-[11px] text-audit-muted mt-1 tabular-nums">Scored on ${PARAMETERS.length} parameters</div>
+        </div>
+      </div>
+    `;
+
+    const paramRowsHtml = paramStats.map(p => {
+      const hasMed = hasRecordedScore(p.median);
+      const color = hasMed ? scoreToColorHex(p.median) : '#94A3B8';
+      const pctWidth = hasMed ? Math.max(0, Math.min(100, Number(p.median))) : 0;
+      const weightTooltip = `Weight: ${p.weight}%`;
+      return `
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-bold text-audit-ink truncate">${escapeHtml(p.name)}</span>
+              <span title="${escapeAttr(weightTooltip)}" aria-label="${escapeAttr(weightTooltip)}" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-audit-slate tabular-nums shrink-0 cursor-help">${p.weight}%</span>
+            </div>
+            <div class="flex items-center gap-3 shrink-0 tabular-nums">
+              <span class="text-[11px] text-audit-muted">Mean ${hasRecordedScore(p.mean) ? `${Number(p.mean).toFixed(1)} / 100` : '—'}</span>
+              <span class="font-extrabold text-sm" style="color:${color}">${hasMed ? `${Number(p.median).toFixed(1)} / 100` : '—'}</span>
+            </div>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-gray-100 overflow-hidden">
+            <div class="h-full rounded-full transition-all" style="width:${pctWidth}%; background-color:${color}"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    const slotCardsHtml = slotStats.map(s => {
+      const hasMed = hasRecordedScore(s.median);
+      const color = hasMed ? scoreToColorHex(s.median) : '#94A3B8';
+      return `
+        <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3 space-y-1">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">${escapeHtml(s.label)}</div>
+          <div class="text-xl font-extrabold tabular-nums" style="color:${color}">
+            ${hasMed ? `${Number(s.median).toFixed(1)} / 100` : '—'}
+          </div>
+          <div class="text-[11px] text-audit-muted tabular-nums">${s.count} submission(s)</div>
+        </div>
+      `;
+    }).join('');
+
+    const zoningRowsHtml = zoningStats.map(z => {
+      const hasMed = hasRecordedScore(z.median);
+      const color = hasMed ? scoreToColorHex(z.median) : '#94A3B8';
+      return `
+        <div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0 text-xs">
+          <div>
+            <span class="font-bold text-audit-ink">${escapeHtml(z.zoning)}</span>
+            <span class="text-[11px] text-audit-muted ml-1.5 tabular-nums">(${z.count} road${z.count === 1 ? '' : 's'})</span>
+          </div>
+          <span class="font-extrabold tabular-nums" style="color:${color}">
+            ${hasMed ? `${Number(z.median).toFixed(1)} / 100` : '—'}
+          </span>
+        </div>
+      `;
+    }).join('');
+
+    const densityRowsHtml = densityStats.map(d => {
+      const hasMed = hasRecordedScore(d.median);
+      const color = hasMed ? scoreToColorHex(d.median) : '#94A3B8';
+      return `
+        <div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0 text-xs">
+          <div>
+            <span class="font-bold text-audit-ink">${escapeHtml(d.density)}</span>
+            <span class="text-[11px] text-audit-muted ml-1.5 tabular-nums">(${d.count} road${d.count === 1 ? '' : 's'})</span>
+          </div>
+          <span class="font-extrabold tabular-nums" style="color:${color}">
+            ${hasMed ? `${Number(d.median).toFixed(1)} / 100` : '—'}
+          </span>
+        </div>
+      `;
+    }).join('');
+
+    const tierButtons = [
+      { id: 'all', label: 'All Roads' },
+      { id: 'good', label: 'Good (70+)' },
+      { id: 'moderate', label: 'Moderate (40–69.9)' },
+      { id: 'poor', label: 'Poor (<40)' }
+    ];
+
+    const tierButtonsHtml = tierButtons.map(btn => {
+      const active = analysisTierFilter === btn.id;
+      return `
+        <button type="button" onclick="setAnalysisTierFilter('${btn.id}')"
+          class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+            active
+              ? 'bg-audit-accent text-audit-ink font-extrabold'
+              : 'bg-gray-100 text-audit-slate hover:bg-gray-200'
+          }">
+          ${btn.label}
+        </button>
+      `;
+    }).join('');
+
+    const rankedRoadsHtml = rankedRoads.length === 0
+      ? `<div class="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 text-center text-xs text-audit-muted">No audited roads available for the selected filter.</div>`
+      : `
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs tabular-nums">
+            <thead>
+              <tr class="border-b border-audit-line text-[11px] font-extrabold uppercase tracking-wider text-audit-muted bg-gray-50/70">
+                <th class="py-2.5 px-3">Rank</th>
+                <th class="py-2.5 px-3">Road &amp; Ward</th>
+                <th class="py-2.5 px-3">Zoning &amp; Density</th>
+                <th class="py-2.5 px-3">Submissions</th>
+                <th class="py-2.5 px-3 text-right">Median Score</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100">
+              ${rankedRoads.map((seg, idx) => {
+                const sc = hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
+                const color = scoreToColorHex(sc);
+                return `
+                  <tr class="hover:bg-gray-50/80 transition">
+                    <td class="py-3 px-3 font-bold text-audit-muted">#${idx + 1}</td>
+                    <td class="py-3 px-3">
+                      <div class="font-bold text-audit-ink">${escapeHtml(seg.roadName)}</div>
+                      <div class="text-[11px] text-audit-muted">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</div>
+                    </td>
+                    <td class="py-3 px-3 text-audit-slate">
+                      ${escapeHtml(seg.zoning)} · ${escapeHtml(seg.density)}
+                    </td>
+                    <td class="py-3 px-3 font-semibold text-audit-ink">
+                      ${seg.submissionCount}
+                    </td>
+                    <td class="py-3 px-3 text-right font-extrabold text-sm" style="color:${color}">
+                      ${sc !== null ? `${sc.toFixed(1)} / 100` : '—'}
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+    container.innerHTML = `
+      ${kpiCardsHtml}
+
+      ${buildLeaderboardCardHtml()}
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
+        ${spreadHtml}
+        ${extremesHtml}
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">What we look at</span>
+              <h3 class="text-sm sm:text-base font-bold text-audit-ink">Scores across different parameters</h3>
+            </div>
+            <span class="text-xs font-bold text-audit-muted tabular-nums">0–100</span>
+          </div>
+          <div class="space-y-3.5">${paramRowsHtml}</div>
+        </div>
+
+        <div class="lg:col-span-5 space-y-5">
+          <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
+            <div>
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Time of day</span>
+              <h3 class="text-sm sm:text-base font-bold text-audit-ink">Does the time of day change the score?</h3>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">${slotCardsHtml}</div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
+            <div>
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Type of area</span>
+              <h3 class="text-sm sm:text-base font-bold text-audit-ink">How zoning and density affect scores</h3>
+            </div>
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted mb-1">By zoning</div>
+              <div>${zoningRowsHtml}</div>
+            </div>
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted mb-1">By density</div>
+              <div>${densityRowsHtml}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      ${temporalSafetyHtml}
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+        <div class="lg:col-span-7">${neighbourhoodHtml}</div>
+        <div class="lg:col-span-5 space-y-5">${accLitHtml}${trendHtml}</div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Road ranking</span>
+            <h3 class="text-sm sm:text-base font-bold text-audit-ink">Which roads are best and worst to walk</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">${tierButtonsHtml}</div>
+            <select aria-label="Sort ranked roads" onchange="setAnalysisSort(this.value)"
+              class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs font-bold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              <option value="score-desc" ${analysisSortKey === 'score-desc' ? 'selected' : ''}>Highest Score First</option>
+              <option value="score-asc" ${analysisSortKey === 'score-asc' ? 'selected' : ''}>Lowest Score First</option>
+              <option value="submissions-desc" ${analysisSortKey === 'submissions-desc' ? 'selected' : ''}>Most Submissions</option>
+              <option value="name-asc" ${analysisSortKey === 'name-asc' ? 'selected' : ''}>Road Name (A–Z)</option>
+            </select>
+          </div>
+        </div>
+        ${rankedRoadsHtml}
+      </div>
+    `;
+  } catch (err) {
+    surfaceRuntimeError('Analysis View', err);
+  }
+}
+
+// =======================================================================
+// 11B. ACCOUNT: SIGN IN / SIGN UP, MY CONTRIBUTIONS DASHBOARD & ADMIN PANEL
+// =======================================================================
+
+let accountAuthTab = 'signin';
+let adminUsersState = 'idle';        // idle | loading | ok | error
+let adminUsersCache = [];
+let adminUsersError = '';
+let adminUserQuery = '';
+
+function setAccountAuthTab(tab) {
+  accountAuthTab = tab === 'signup' ? 'signup' : 'signin';
+  renderAccountView();
+}
+
+async function submitAccountSignIn(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  const email = String(byId('acct-email')?.value || '').trim();
+  const password = String(byId('acct-password')?.value || '');
+  const btn = byId('acct-submit-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Signing in…'; }
+  const ok = await performEmailPasswordSignIn(email, password);
+  if (!ok && btn) { btn.disabled = false; btn.textContent = 'Sign in'; }
+  if (ok) renderAccountView();
+}
+
+async function submitAccountSignUp(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  const name = String(byId('acct-username')?.value || '').trim();
+  const email = String(byId('acct-email')?.value || '').trim();
+  const password = String(byId('acct-password')?.value || '');
+  const btn = byId('acct-submit-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Creating account…'; }
+  const ok = await signUpWithEmail(name, email, password);
+  if (btn) { btn.disabled = false; btn.textContent = 'Create account'; }
+  if (ok && !isSignedIn()) {
+    accountAuthTab = 'signin';
+    renderAccountView();
+    const emailEl = byId('acct-email');
+    if (emailEl) emailEl.value = email;
+  } else if (ok) {
+    renderAccountView();
+  }
+}
+
+function formatKm(meters) {
+  const m = Number(meters) || 0;
+  if (m < 1000) return `${Math.round(m)} m`;
+  return `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km`;
+}
+
+// Everything on the contributions dashboard is worked out from the submissions already loaded.
+function computeContributionStats(uid) {
+  const all = loadSavedSubmissions().map(item => item.submission).filter(Boolean);
+  const mine = all.filter(sub => sub.userId && sub.userId === uid);
+  const roadIds = new Set(mine.map(sub => String(sub.roadId)).filter(id => id && id !== 'null'));
+
+  const pathLen = sub => computePathLengthMeters(normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord)) || 0;
+  const lengthByRoad = new Map();
+  mine.forEach(sub => {
+    const k = String(sub.roadId);
+    const seg = (allSegments || []).find(s => String(s.roadId) === k);
+    lengthByRoad.set(k, seg && Number.isFinite(Number(seg.lengthMeters)) ? Number(seg.lengthMeters) : pathLen(sub));
+  });
+  const uniqueMeters = Array.from(lengthByRoad.values()).reduce((a, b) => a + b, 0);
+  const totalMeters = mine.reduce((a, sub) => a + pathLen(sub), 0);
+
+  const neighbourhoods = new Set(mine.map(sub => canonicalNeighbourhood(sub.locality)).filter(Boolean));
+  const slots = new Set(mine.map(sub => sub.timingSlot).filter(Boolean));
+  const afterDark = mine.filter(sub => sub.timingSlot === 'evening' || sub.timingSlot === 'night').length;
+  const activeDays = new Set(mine.map(sub => sub.auditDate).filter(Boolean));
+  const lastDate = mine.map(sub => sub.auditDate || '').sort().pop() || '';
+
+  // Roads this person put on the map (their audit is the earliest on that road)
+  let roadsMapped = 0;
+  roadIds.forEach(rid => {
+    const onRoad = all.filter(sub => String(sub.roadId) === rid)
+      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    if (onRoad[0] && onRoad[0].userId === uid) roadsMapped += 1;
+  });
+
+  const scores = mine.map(sub => computeSubmissionWeightedScore(sub)).filter(v => hasRecordedScore(v)).map(Number);
+
+  // Rank among everyone who submitted with an account (same order as the leaderboard)
+  const standing = leaderboardRankFor(uid);
+
+  return {
+    mine,
+    reviews: mine.length,
+    roads: roadIds.size,
+    uniqueMeters,
+    totalMeters,
+    neighbourhoods: neighbourhoods.size,
+    neighbourhoodNames: Array.from(neighbourhoods).sort(),
+    slots,
+    afterDark,
+    activeDays: activeDays.size,
+    lastDate,
+    roadsMapped,
+    medianScoreGiven: computeMedian(scores),
+    rank: standing.rank,
+    contributors: standing.contributors,
+    cityShare: all.length ? mine.length / all.length : 0
+  };
+}
+
+function buildMilestones(st) {
+  return [
+    { id: 'first', icon: '👣', title: 'First steps', desc: 'Submit your first audit', value: st.reviews, goal: 1 },
+    { id: 'regular', icon: '🛣️', title: 'Street regular', desc: 'Review 5 different roads', value: st.roads, goal: 5 },
+    { id: 'warrior', icon: '🏅', title: 'Road warrior', desc: 'Review 25 different roads', value: st.roads, goal: 25 },
+    { id: 'km5', icon: '📏', title: '5 km of streets', desc: 'Review 5 km of distinct roads', value: Math.round(st.uniqueMeters / 100) / 10, goal: 5, unit: 'km' },
+    { id: 'pathfinder', icon: '🧭', title: 'Pathfinder', desc: 'Be the first to audit a road', value: st.roadsMapped, goal: 1 },
+    { id: 'night', icon: '🌙', title: 'Night owl', desc: 'Audit a road in the evening or at night', value: st.afterDark, goal: 1 },
+    { id: 'clock', icon: '🕓', title: 'Around the clock', desc: 'Audit in all 4 timing slots', value: st.slots.size, goal: 4 },
+    { id: 'explorer', icon: '🗺️', title: 'Explorer', desc: 'Audit in 5 neighbourhoods', value: st.neighbourhoods, goal: 5 }
+  ].map(m => ({ ...m, done: m.value >= m.goal, pct: Math.max(0, Math.min(100, (m.value / m.goal) * 100)) }));
+}
+
+function renderAccountView() {
+  const container = byId('account-container');
+  if (!container) return;
+  renderHeaderAccountButton();
+  const heading = byId('account-view-heading');
+  const kicker = byId('account-view-kicker');
+
+  if (!isSupabaseReady()) {
+    if (heading) heading.textContent = 'Accounts are unavailable right now.';
+    container.innerHTML = `
+      <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-5 text-sm text-audit-slate">
+        The database is not connected, so sign-in is switched off. You can still submit audits; they are kept in this browser.
+      </div>`;
+    return;
+  }
+
+  if (passwordRecoveryMode) {
+    if (kicker) kicker.textContent = 'Account';
+    if (heading) heading.textContent = 'Choose a new password.';
+    container.innerHTML = `
+      <form onsubmit="event.preventDefault(); setNewPassword(byId('acct-new-password').value)" class="bg-white rounded-2xl border border-audit-line shadow-xs p-5 sm:p-6 max-w-md space-y-3">
+        <label for="acct-new-password" class="block text-xs font-bold uppercase tracking-wider text-audit-slate">New password</label>
+        <input id="acct-new-password" type="password" autocomplete="new-password" minlength="8" required
+          class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+        <button type="submit" class="w-full px-4 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Save new password</button>
+      </form>`;
+    return;
+  }
+
+  if (!isSignedIn()) {
+    if (kicker) kicker.textContent = 'Account';
+    if (heading) heading.textContent = 'Sign in to track what you contribute.';
+    const isSignup = accountAuthTab === 'signup';
+    container.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-audit-line shadow-xs p-5 sm:p-6 space-y-4">
+          <div class="inline-flex rounded-xl bg-gray-100 p-1 border border-audit-line" role="tablist" aria-label="Sign in or create account">
+            <button type="button" role="tab" aria-selected="${!isSignup}" onclick="setAccountAuthTab('signin')"
+              class="px-3.5 py-1.5 rounded-lg text-xs transition ${!isSignup ? 'font-extrabold bg-audit-accent text-audit-ink' : 'font-semibold text-audit-slate hover:bg-white/70'}">Sign in</button>
+            <button type="button" role="tab" aria-selected="${isSignup}" onclick="setAccountAuthTab('signup')"
+              class="px-3.5 py-1.5 rounded-lg text-xs transition ${isSignup ? 'font-extrabold bg-audit-accent text-audit-ink' : 'font-semibold text-audit-slate hover:bg-white/70'}">Create account</button>
+          </div>
+
+          <form onsubmit="${isSignup ? 'submitAccountSignUp(event)' : 'submitAccountSignIn(event)'}" class="space-y-3">
+            ${isSignup ? `
+              <div>
+                <label for="acct-username" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Username</label>
+                <div class="relative">
+                  <span class="absolute left-3.5 top-2.5 text-sm font-bold text-audit-muted" aria-hidden="true">@</span>
+                  <input id="acct-username" type="text" required minlength="3" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false"
+                    placeholder="e.g. priya_walks" oninput="onUsernameInput(this, 'acct-username-hint')"
+                    class="w-full rounded-xl border border-gray-300 bg-white pl-8 pr-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+                </div>
+                <div id="acct-username-hint" class="mt-1 text-[11px] text-audit-muted">3–20 letters, numbers or underscores. Shown on your audits and dashboard.</div>
+              </div>` : ''}
+            <div>
+              <label for="acct-email" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Email</label>
+              <input id="acct-email" type="email" required autocomplete="email"
+                class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="acct-password" class="block text-xs font-bold uppercase tracking-wider text-audit-slate">Password</label>
+                ${!isSignup ? `<button type="button" onclick="sendPasswordReset(String(byId('acct-email')?.value || '').trim())" class="text-[11px] font-bold text-audit-slate underline">Forgot password?</button>` : ''}
+              </div>
+              <input id="acct-password" type="password" required ${isSignup ? 'minlength="8" autocomplete="new-password" placeholder="At least 8 characters"' : 'autocomplete="current-password"'}
+                class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+            </div>
+            <button id="acct-submit-btn" type="submit"
+              class="w-full px-4 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition disabled:opacity-60 disabled:cursor-wait">
+              ${isSignup ? 'Create account' : 'Sign in'}
+            </button>
+            ${isSignup ? `<p class="text-[11px] text-audit-muted leading-5">By creating an account you agree to the <button type="button" onclick="switchView('terms')" class="font-bold text-audit-ink underline">Terms of use</button>. We store only your email and username; see the <button type="button" onclick="switchView('privacy')" class="font-bold text-audit-ink underline">Privacy policy</button>.</p>` : ''}
+          </form>
+
+          <p class="text-[11px] text-audit-muted">
+            ${isSignup ? 'Already have an account?' : 'New here?'}
+            <button type="button" onclick="setAccountAuthTab('${isSignup ? 'signin' : 'signup'}')" class="font-bold text-audit-ink underline">${isSignup ? 'Sign in' : 'Create a free account'}</button>
+          </p>
+        </div>
+
+        <div class="lg:col-span-6 space-y-4">
+          <div class="bg-audit-ink text-white rounded-2xl p-5 sm:p-6 space-y-3">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">Why sign up</div>
+            <h3 class="text-base sm:text-lg font-extrabold">See the difference your walks make</h3>
+            <ul class="space-y-2 text-xs sm:text-sm text-gray-200">
+              <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>Track roads reviewed and kilometres covered</li>
+              <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>Earn milestones like Pathfinder, Night owl and Explorer</li>
+              <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>See your rank among contributors and your share of the city's data</li>
+              <li class="flex gap-2"><span class="text-audit-accent font-extrabold">✓</span>Your username is filled in as reviewer automatically</li>
+            </ul>
+          </div>
+          <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-5 space-y-2">
+            <div class="text-sm font-extrabold text-audit-ink">No account? No problem.</div>
+            <p class="text-xs text-audit-slate">Anyone can submit an audit without signing in. Audits submitted without an account are not added to a dashboard.</p>
+            <button type="button" onclick="switchAppMode('audit')" class="mt-1 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-audit-ink text-audit-accent hover:bg-gray-800 transition">Submit an audit without an account →</button>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  // ---------- Signed in: contributions dashboard ----------
+  const name = currentUserDisplayName();
+  const email = String(currentAuthSession.user.email || '');
+  const admin = isAdminUser();
+  if (kicker) kicker.textContent = admin ? 'Admin' : 'My contributions';
+  if (heading) heading.textContent = `Hi @${name}, here is what you have added.`;
+
+  if (isInitialDataLoading) {
+    container.innerHTML = loadingBlockHtml('Loading your contributions…');
+    return;
+  }
+
+  const st = computeContributionStats(currentUserId());
+  const milestones = buildMilestones(st);
+  const doneCount = milestones.filter(m => m.done).length;
+  const nextMilestone = milestones.filter(m => !m.done).sort((a, b) => b.pct - a.pct)[0] || null;
+
+  const statTile = (label, value, sub) => `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">${label}</div>
+      <div class="text-2xl font-extrabold text-audit-ink tabular-nums mt-1">${value}</div>
+      <div class="text-[11px] text-audit-muted mt-1 tabular-nums">${sub}</div>
+    </div>`;
+
+  const slotChips = TIMING_SLOTS.map(sl => {
+    const on = st.slots.has(sl.id);
+    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${on ? 'bg-audit-accent text-audit-ink' : 'bg-gray-100 text-audit-muted'}">${escapeHtml(sl.label)}</span>`;
+  }).join('');
+
+  const milestoneHtml = milestones.map(m => `
+    <div class="rounded-xl border ${m.done ? 'border-audit-accent bg-audit-accentSoft/70' : 'border-audit-line bg-gray-50/70'} p-3 space-y-1.5">
+      <div class="flex items-center gap-2">
+        <span class="text-lg leading-none ${m.done ? '' : 'grayscale opacity-60'}" aria-hidden="true">${m.icon}</span>
+        <span class="text-xs font-extrabold text-audit-ink">${escapeHtml(m.title)}</span>
+        ${m.done ? '<span class="ml-auto text-[10px] font-extrabold text-emerald-700">✓ Earned</span>' : ''}
+      </div>
+      <div class="text-[11px] text-audit-slate">${escapeHtml(m.desc)}</div>
+      ${m.done ? '' : `
+        <div class="w-full h-1.5 rounded-full bg-gray-200 overflow-hidden"><div class="h-full rounded-full bg-audit-ink" style="width:${m.pct}%"></div></div>
+        <div class="text-[10px] text-audit-muted tabular-nums">${m.value}${m.unit ? ' ' + m.unit : ''} / ${m.goal}${m.unit ? ' ' + m.unit : ''}</div>`}
+    </div>`).join('');
+
+  const recent = st.mine.slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 10);
+  const recentHtml = recent.length === 0
+    ? `<div class="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 text-center space-y-2">
+         <div class="text-sm font-bold text-audit-ink">No audits on your account yet</div>
+         <p class="text-xs text-audit-muted">Audits you submit while signed in will show up here.</p>
+         <button type="button" onclick="switchAppMode('audit')" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Submit your first audit</button>
+       </div>`
+    : `<div class="divide-y divide-gray-100">${recent.map(sub => {
+        const sc = computeSubmissionWeightedScore(sub);
+        const slotLabel = TIMING_SLOTS.find(s => s.id === sub.timingSlot)?.label || sub.timingSlot || '';
+        return `
+          <div class="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-audit-ink truncate">${escapeHtml(sub.roadName || 'Road')}</div>
+              <div class="text-[11px] text-audit-muted tabular-nums">${escapeHtml(formatReportDate(sub.auditDate))} · ${escapeHtml(slotLabel)} · ${escapeHtml(sub.locality || 'Mumbai')} · ${escapeHtml(sub.submissionId)}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(sc)}">${formatScoreDisplay(sc)}</span>
+              <button type="button" onclick="seeSubmissionOnMap('${escapeAttr(sub.submissionId)}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Map</button>
+              <button type="button" onclick="downloadReportCard('${escapeAttr(sub.submissionId)}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">PDF</button>
+            </div>
+          </div>`;
+      }).join('')}</div>`;
+
+  const profileWarning = profileLoadState === 'missing-table'
+    ? `<div class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-950">The <strong>profiles</strong> table is missing in Supabase, so roles and display names are off. Run <strong>supabase-setup.sql</strong> in the Supabase SQL editor.</div>`
+    : '';
+
+  container.innerHTML = `
+    ${profileWarning}
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-12 h-12 rounded-2xl bg-audit-accent text-audit-ink flex items-center justify-center text-lg font-extrabold shrink-0">${escapeHtml((name[0] || 'U').toUpperCase())}</div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-base font-extrabold text-audit-ink truncate">@${escapeHtml(name)}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${admin ? 'bg-audit-ink text-audit-accent' : 'bg-gray-100 text-audit-slate'}">${admin ? 'Admin' : 'Contributor'}</span>
+          </div>
+          <div class="text-xs text-audit-muted truncate">${escapeHtml(email)}</div>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-start gap-2">
+        <form onsubmit="event.preventDefault(); saveUsername(byId('acct-change-username').value)" class="flex flex-col gap-0.5">
+          <div class="flex items-center gap-2">
+            <label for="acct-change-username" class="sr-only">Username</label>
+            <div class="relative">
+              <span class="absolute left-2.5 top-1.5 text-xs font-bold text-audit-muted" aria-hidden="true">@</span>
+              <input id="acct-change-username" type="text" maxlength="20" autocapitalize="none" spellcheck="false" value="${escapeAttr(name)}"
+                oninput="onUsernameInput(this, 'acct-change-username-hint', '${escapeAttr(normalizeUsername(currentUserProfile?.username))}')"
+                class="w-40 sm:w-48 rounded-lg border border-gray-300 bg-white pl-6 pr-2.5 py-1.5 text-xs text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+            </div>
+            <button type="submit" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Change username</button>
+          </div>
+          <div id="acct-change-username-hint" class="text-[11px] text-audit-muted"></div>
+        </form>
+        <button type="button" onclick="signOutCurrentUser()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Sign out</button>
+      </div>
+      <label class="w-full md:pt-3 md:border-t md:border-gray-100 flex items-center gap-2 text-xs text-audit-slate cursor-pointer select-none">
+        <input id="acct-leaderboard-toggle" type="checkbox" ${currentUserProfile?.showOnLeaderboard === false ? '' : 'checked'} onchange="setShowOnLeaderboard(this.checked)" class="w-4 h-4 accent-audit-ink" />
+        <span>Show me on the public <button type="button" onclick="event.preventDefault(); openLeaderboard()" class="font-bold text-audit-ink underline">leaderboard</button> (only your username and totals)</span>
+      </label>
+    </div>
+
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      ${statTile('Roads reviewed', st.roads, `${st.reviews} audit${st.reviews === 1 ? '' : 's'} submitted`)}
+      ${statTile('Kilometres reviewed', formatKm(st.uniqueMeters), `${formatKm(st.totalMeters)} walked across all audits`)}
+      ${statTile('New roads added', st.roadsMapped, 'Roads you were the first to audit')}
+      ${statTile('Contributor rank', st.rank ? `#${st.rank}` : '—', `${st.rank ? `by roads, of ${st.contributors} contributor${st.contributors === 1 ? '' : 's'}` : 'Submit an audit to get ranked'} · <button type="button" onclick="openLeaderboard()" class="font-bold text-audit-ink underline">Leaderboard</button>`)}
+      ${statTile('Neighbourhoods', st.neighbourhoods, st.neighbourhoodNames.slice(0, 3).map(escapeHtml).join(', ') || 'None yet')}
+      ${statTile('After-dark audits', st.afterDark, 'Evening and night ratings are rare and valuable')}
+      ${statTile('Active days', st.activeDays, st.lastDate ? `Last audit ${escapeHtml(formatReportDate(st.lastDate))}` : 'No audits yet')}
+      ${statTile('Share of city data', `${(st.cityShare * 100).toFixed(st.cityShare > 0 && st.cityShare < 0.1 ? 1 : 0)}%`, hasRecordedScore(st.medianScoreGiven) ? `Your median score given: ${fmtScore1(st.medianScoreGiven)}` : 'Of all audits in the database')}
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Milestones</span>
+            <h3 class="text-sm sm:text-base font-bold text-audit-ink">${doneCount} of ${milestones.length} earned</h3>
+          </div>
+          <div class="flex items-center gap-1">${slotChips}</div>
+        </div>
+        ${nextMilestone ? `<div class="rounded-xl bg-audit-ink text-white px-3.5 py-2.5 text-xs"><span class="text-audit-accent font-extrabold">Next up:</span> ${escapeHtml(nextMilestone.title)} — ${escapeHtml(nextMilestone.desc.toLowerCase())}.</div>` : '<div class="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-950 font-semibold">Every milestone earned. Thank you!</div>'}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">${milestoneHtml}</div>
+      </div>
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Recent audits</span>
+          <h3 class="text-sm sm:text-base font-bold text-audit-ink">Your latest ${recent.length || ''} submission${recent.length === 1 ? '' : 's'}</h3>
+        </div>
+        ${recentHtml}
+      </div>
+    </div>
+
+    ${buildCertificateCardHtml()}
+
+    ${admin ? `<div id="admin-panel-slot">${buildAdminPanelHtml()}</div>` : ''}
+  `;
+
+  setTimeout(renderCertificatePreview, 0);
+  if (admin && adminUsersState === 'idle') loadAdminUsers();
+  if (admin && adminFlagsState === 'idle') loadAdminFlags();
+}
+
+function fmtScore1(v) {
+  return hasRecordedScore(v) ? Number(v).toFixed(1) : '—';
+}
+
+// ---------- Contributor certificate (1080 x 1350, "Sticker" design) ----------
+const CERT_W = 1080, CERT_H = 1350;
+const CERT_SITE = 'www.walkingproject.org';
+const CERT_C = { white: '#FFFFFF', y: '#FDC700', ink: '#25282D', g1: '#F2F3F5', g2: '#E3E5E8', g4: '#5F656D' };
+// The milestone shown on the certificate: the hardest one earned so far
+const CERT_MILESTONE_ORDER = ['warrior', 'km5', 'clock', 'explorer', 'regular', 'pathfinder', 'night', 'first'];
+const CERT_MILESTONE_DONE_TEXT = {
+  first: 'Submitted a first audit', regular: 'Reviewed 5 different roads', warrior: 'Reviewed 25 different roads',
+  km5: 'Reviewed 5 km of streets', pathfinder: 'First to audit a road', night: 'Audited after dark',
+  clock: 'Audited in all 4 timing slots', explorer: 'Audited in 5 neighbourhoods'
+};
+
+function certRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function certFont(ctx, size, weight = 800, spacing = 0) {
+  ctx.font = `${weight} ${size}px "Open Sans", system-ui, sans-serif`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
+}
+
+function certFitText(ctx, text, x, y, maxW, size, weight = 800, minSize = 24) {
+  let s = size;
+  certFont(ctx, s, weight);
+  while (ctx.measureText(text).width > maxW && s > minSize) { s -= 2; certFont(ctx, s, weight); }
+  ctx.fillText(text, x, y);
+}
+
+function certWrap(ctx, text, x, y, maxW, lineH) {
+  let line = '', yy = y;
+  String(text).split(' ').forEach(w => {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx.measureText(test).width > maxW && line) { ctx.fillText(line, x, yy); line = w; yy += lineH; }
+    else line = test;
+  });
+  if (line) ctx.fillText(line, x, yy);
+}
+
+function certLogo(ctx, x, y, size) {
+  ctx.fillStyle = CERT_C.y;
+  certRoundRect(ctx, x, y, size, size, size * 0.24);
+  ctx.fill();
+  const p = size * 0.24, w = size - 2 * p, h = size - 2 * p;
+  ctx.strokeStyle = CERT_C.ink; ctx.lineWidth = size * 0.07; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + p, y + p + h * 0.12); ctx.lineTo(x + p + w / 3, y + p); ctx.lineTo(x + p + 2 * w / 3, y + p + h * 0.12);
+  ctx.lineTo(x + p + w, y + p); ctx.lineTo(x + p + w, y + p + h * 0.88); ctx.lineTo(x + p + 2 * w / 3, y + p + h);
+  ctx.lineTo(x + p + w / 3, y + p + h * 0.88); ctx.lineTo(x + p, y + p + h); ctx.closePath(); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x + p + w / 3, y + p); ctx.lineTo(x + p + w / 3, y + p + h * 0.88);
+  ctx.moveTo(x + p + 2 * w / 3, y + p + h * 0.12); ctx.lineTo(x + p + 2 * w / 3, y + p + h);
+  ctx.stroke();
+}
+
+// Splits a milestone title into at most two balanced lines for the sticker
+function certSplitTitle(title) {
+  const words = String(title).split(' ');
+  if (words.length < 2) return [title];
+  let best = [title], bestLen = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const a = words.slice(0, i).join(' '), b = words.slice(i).join(' ');
+    const len = Math.max(a.length, b.length);
+    if (len < bestLen) { bestLen = len; best = [a, b]; }
+  }
+  return best;
+}
+
+function certSticker(ctx, cx, cy, r, rot, title, earned, total) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+  ctx.shadowColor = 'rgba(0,0,0,0.14)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8;
+  ctx.beginPath();
+  for (let i = 0; i <= 360; i += 3) {
+    const a = i * Math.PI / 180, rr = r + Math.sin(a * 14) * 6;
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fillStyle = CERT_C.y; ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.setLineDash([6, 8]); ctx.strokeStyle = CERT_C.ink; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(0, 0, r - 18, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  ctx.textAlign = 'center'; ctx.fillStyle = CERT_C.ink;
+  certFont(ctx, 18, 800, 3); ctx.fillText('MILESTONE', 0, -52);
+  const lines = certSplitTitle(title);
+  if (lines.length === 1) certFitText(ctx, lines[0], 0, 20, 2 * r - 70, 42, 800, 24);
+  else { certFitText(ctx, lines[0], 0, -4, 2 * r - 70, 40, 800, 24); certFitText(ctx, lines[1], 0, 42, 2 * r - 80, 40, 800, 24); }
+  certFont(ctx, 22, 700); ctx.fillText(`${earned} / ${total}`, 0, 84);
+  ctx.restore(); ctx.textAlign = 'left';
+}
+
+// The Walking Project logo comes from the <img> in the info popup (one copy in the page)
+let certLogoImagePromise = null;
+function loadWalkingProjectLogo() {
+  if (certLogoImagePromise) return certLogoImagePromise;
+  certLogoImagePromise = new Promise(resolve => {
+    const src = byId('walking-project-logo')?.src;
+    if (!src) { resolve(null); return; }
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+  return certLogoImagePromise;
+}
+
+// d: { username, milestoneTitle, earned, total, stats: [{label, value}] x6, rank, contributors, issued, logo }
+function drawContributorCertificate(ctx, d) {
+  const C = CERT_C;
+  ctx.fillStyle = C.white; ctx.fillRect(0, 0, CERT_W, CERT_H);
+  ctx.fillStyle = C.y; ctx.beginPath(); ctx.arc(1010, 120, 250, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = C.g1; ctx.beginPath(); ctx.arc(-60, 1310, 230, 0, Math.PI * 2); ctx.fill();
+
+  const L = 72, R = CERT_W - 72, W = R - L;
+  certLogo(ctx, L, 80, 60);
+  ctx.textAlign = 'left'; ctx.fillStyle = C.ink; certFont(ctx, 25, 700, 0.3);
+  ctx.fillText('Mumbai State of Walking', L + 80, 107);
+  ctx.fillStyle = C.g4; certFont(ctx, 20, 400); ctx.fillText('Certificate of contribution', L + 80, 136);
+
+  // Walking Project logo, top right, sitting on the yellow circle
+  if (d.logo) {
+    const lw = 230, lh = lw * (d.logo.naturalHeight / d.logo.naturalWidth);
+    ctx.drawImage(d.logo, R - lw, 120 - lh / 2, lw, lh);
+  }
+
+  ctx.fillStyle = C.g4; certFont(ctx, 26, 400); ctx.fillText('Awarded to', L, 270);
+  ctx.fillStyle = C.ink; certFitText(ctx, `@${d.username}`, L, 360, 620, 86, 800, 40);
+  ctx.fillStyle = C.g4; certFont(ctx, 28, 400);
+  certWrap(ctx, "for helping map how walkable Mumbai's streets are.", L, 420, 600, 40);
+
+  certSticker(ctx, 860, 400, 150, 0.16, d.milestoneTitle, d.earned, d.total);
+
+  const gy = 600, gap = 20, cw = (W - gap) / 2, ch = 156;
+  d.stats.slice(0, 6).forEach((s, i) => {
+    const x = L + (i % 2) * (cw + gap), y = gy + Math.floor(i / 2) * (ch + gap);
+    const highlight = i === 1;
+    ctx.fillStyle = highlight ? C.y : C.g1; certRoundRect(ctx, x, y, cw, ch, 30); ctx.fill();
+    ctx.fillStyle = C.ink; certFitText(ctx, String(s.value), x + 36, y + 84, cw - 72, 58, 800, 30);
+    ctx.fillStyle = highlight ? C.ink : C.g4; certFont(ctx, 22, 600); ctx.fillText(s.label, x + 36, y + 124);
+  });
+
+  ctx.setLineDash([14, 14]); ctx.strokeStyle = C.g2; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(L, 1180); ctx.lineTo(R, 1180); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = C.y; ctx.beginPath(); ctx.arc(R, 1180, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = C.g4; certFont(ctx, 22, 400);
+  ctx.fillText(`Issued ${d.issued}${d.rank ? ` · Contributor #${d.rank} of ${d.contributors}` : ''}`, L, 1240);
+  ctx.textAlign = 'right'; ctx.fillText(CERT_SITE, R, 1240); ctx.textAlign = 'left';
+}
+
+function buildCertificateData() {
+  if (!isSignedIn()) return null;
+  const st = computeContributionStats(currentUserId());
+  const milestones = buildMilestones(st);
+  const earned = milestones.filter(m => m.done);
+  if (!earned.length) return null;
+  const topId = CERT_MILESTONE_ORDER.find(id => earned.some(m => m.id === id));
+  const top = milestones.find(m => m.id === topId);
+  return {
+    username: currentUserDisplayName(),
+    milestoneTitle: top.title,
+    milestoneDone: CERT_MILESTONE_DONE_TEXT[top.id] || top.desc,
+    earned: earned.length,
+    total: milestones.length,
+    stats: [
+      { label: 'Roads reviewed', value: st.roads },
+      { label: 'Km reviewed', value: formatKm(st.uniqueMeters) },
+      { label: 'Audits', value: st.reviews },
+      { label: 'New roads added', value: st.roadsMapped },
+      { label: 'Neighbourhoods', value: st.neighbourhoods },
+      { label: 'After-dark audits', value: st.afterDark }
+    ],
+    rank: st.rank,
+    contributors: st.contributors,
+    issued: formatReportDate(getTodayIsoDate())
+  };
+}
+
+async function renderCertificateCanvas() {
+  const d = buildCertificateData();
+  if (!d) return null;
+  try {
+    if (document.fonts && document.fonts.load) {
+      await Promise.all([400, 600, 700, 800].map(w => document.fonts.load(`${w} 40px "Open Sans"`)));
+    }
+  } catch (_) {}
+  d.logo = await loadWalkingProjectLogo();
+  const canvas = document.createElement('canvas');
+  canvas.width = CERT_W; canvas.height = CERT_H;
+  drawContributorCertificate(canvas.getContext('2d'), d);
+  return { canvas, data: d };
+}
+
+function certificateFileName(ext) {
+  const safe = String(currentUserDisplayName() || 'contributor').replace(/[^a-z0-9_]/gi, '');
+  return `walking-certificate-${safe}.${ext}`;
+}
+
+function canvasToBlob(canvas, type, quality) {
+  return new Promise(resolve => canvas.toBlob(b => resolve(b), type, quality));
+}
+
+async function downloadCertificate(format) {
+  const out = await renderCertificateCanvas();
+  if (!out) {
+    showBanner('Submit your first audit while signed in to unlock your certificate.', 'info', 4500);
+    return;
+  }
+  const isJpeg = format === 'jpeg';
+  const blob = await canvasToBlob(out.canvas, isJpeg ? 'image/jpeg' : 'image/png', 0.92);
+  if (!blob) {
+    showBanner('Could not create the image in this browser.', 'warn', 4500);
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = certificateFileName(isJpeg ? 'jpg' : 'png');
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function shareCertificate() {
+  const out = await renderCertificateCanvas();
+  if (!out) return;
+  const blob = await canvasToBlob(out.canvas, 'image/png');
+  const file = blob ? new File([blob], certificateFileName('png'), { type: 'image/png' }) : null;
+  try {
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'My Mumbai State of Walking certificate' });
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+  downloadCertificate('png');
+}
+
+function canShareFiles() {
+  try {
+    const probe = new File([new Blob(['x'], { type: 'image/png' })], 'x.png', { type: 'image/png' });
+    return Boolean(navigator.canShare && navigator.canShare({ files: [probe] }));
+  } catch (_) {
+    return false;
+  }
+}
+
+function buildCertificateCardHtml() {
+  const d = buildCertificateData();
+  if (!d) {
+    return `
+      <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+        <div class="w-24 h-28 rounded-xl bg-gray-100 border border-dashed border-gray-300 flex items-center justify-center text-2xl shrink-0" aria-hidden="true">🔒</div>
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Your certificate</span>
+          <h3 class="text-sm sm:text-base font-bold text-audit-ink">Unlocks with your first audit</h3>
+          <p class="text-xs text-audit-slate mt-1">Submit an audit while signed in to get a shareable certificate with your milestone and stats.</p>
+        </div>
+      </div>`;
+  }
+  return `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row gap-5 sm:items-center">
+      <div class="shrink-0 self-center sm:self-auto">
+        <div id="certificate-preview" class="w-48 sm:w-56 rounded-xl overflow-hidden border border-audit-line bg-gray-100 shadow-lg" style="aspect-ratio: 1080 / 1350">
+          <div class="w-full h-full flex items-center justify-center"><span class="sw-spinner"></span></div>
+        </div>
+      </div>
+      <div class="space-y-3 min-w-0">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Your certificate</span>
+          <h3 class="text-sm sm:text-base font-bold text-audit-ink">Milestone: ${escapeHtml(d.milestoneTitle)} · ${d.earned} of ${d.total}</h3>
+          <p class="text-xs text-audit-slate mt-1">A 1080 × 1350 image with your username, milestone and key stats, sized for Instagram and WhatsApp. It updates as you earn more milestones.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="downloadCertificate('png')" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Download PNG</button>
+          <button type="button" onclick="downloadCertificate('jpeg')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Download JPEG</button>
+          ${canShareFiles() ? `<button type="button" onclick="shareCertificate()" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-audit-ink text-audit-accent hover:bg-gray-800 transition">Share</button>` : ''}
+        </div>
+      </div>
+    </div>`;
+}
+
+async function renderCertificatePreview() {
+  const holder = byId('certificate-preview');
+  if (!holder) return;
+  const out = await renderCertificateCanvas();
+  if (!out || !byId('certificate-preview')) return;
+  byId('certificate-preview').innerHTML = `<img src="${out.canvas.toDataURL('image/png')}" alt="Your certificate of contribution" class="w-full h-full block" />`;
+}
+
+// ---------- Admin panel ----------
+async function loadAdminUsers() {
+  if (!isAdminUser() || !isSupabaseReady()) return;
+  adminUsersState = 'loading';
+  refreshAdminPanel();
+  try {
+    const { data, error } = await supabaseClient.rpc('admin_list_users');
+    if (error) throw error;
+    adminUsersCache = Array.isArray(data) ? data : [];
+    adminUsersState = 'ok';
+  } catch (err) {
+    adminUsersState = 'error';
+    adminUsersError = String(err?.message || err || 'Unknown error');
+  }
+  refreshAdminPanel();
+}
+
+function refreshAdminPanel() {
+  const slot = byId('admin-panel-slot');
+  if (slot) slot.innerHTML = buildAdminPanelHtml();
+}
+
+function setAdminUserQuery(value) {
+  adminUserQuery = String(value || '');
+  const list = byId('admin-user-list');
+  if (list) list.innerHTML = buildAdminUserRowsHtml();
+}
+
+async function changeUserRole(userId, newRole) {
+  if (!isAdminUser()) return;
+  const user = adminUsersCache.find(u => String(u.id) === String(userId));
+  const label = user ? (user.username ? `@${user.username}` : (user.display_name || user.email || 'this user')) : 'this user';
+  const granting = newRole === 'admin';
+  const ok = await requestUserConfirmation(
+    granting ? 'Grant admin access?' : 'Remove admin access?',
+    granting
+      ? `${label} will be able to edit and delete any submission and change other users' roles.`
+      : `${label} will go back to being a contributor and lose edit/delete access.`,
+    { confirmLabel: granting ? 'Make admin' : 'Remove admin', cancelLabel: 'Cancel', tone: granting ? 'neutral' : 'danger' }
+  );
+  if (!ok) return;
+  try {
+    const { error } = await supabaseClient.rpc('admin_set_user_role', { target_user: userId, new_role: newRole });
+    if (error) throw error;
+    if (user) user.role = newRole;
+    refreshAdminPanel();
+    showBanner(granting ? `${label} is now an admin.` : `${label} is now a contributor.`, 'success', 4000);
+  } catch (err) {
+    showBanner(`Could not change the role: ${err?.message || err}`, 'warn', 6000);
+  }
+}
+
+function buildAdminUserRowsHtml() {
+  const q = adminUserQuery.trim().toLowerCase();
+  const countsByUser = new Map();
+  loadSavedSubmissions().forEach(item => {
+    const uid = item.submission?.userId;
+    if (uid) countsByUser.set(uid, (countsByUser.get(uid) || 0) + 1);
+  });
+  const rows = adminUsersCache
+    .filter(u => !q || `${u.username || ''} @${u.username || ''} ${u.display_name || ''} ${u.email || ''} ${u.role || ''}`.toLowerCase().includes(q))
+    .sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || (countsByUser.get(b.id) || 0) - (countsByUser.get(a.id) || 0));
+  if (rows.length === 0) {
+    return `<div class="py-4 text-center text-xs text-audit-muted">${adminUsersCache.length ? 'No users match.' : 'No users yet.'}</div>`;
+  }
+  return rows.map(u => {
+    const isSelf = String(u.id) === currentUserId();
+    const isAdm = u.role === 'admin';
+    const reviews = countsByUser.get(u.id) || 0;
+    return `
+      <div class="py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-extrabold text-audit-ink truncate">${u.username ? '@' + escapeHtml(u.username) : escapeHtml(u.display_name || (u.email || '').split('@')[0] || 'User')}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${isAdm ? 'bg-audit-ink text-audit-accent' : 'bg-gray-100 text-audit-slate'}">${isAdm ? 'Admin' : 'Contributor'}</span>
+            ${isSelf ? '<span class="text-[10px] font-bold text-audit-muted">(you)</span>' : ''}
+          </div>
+          <div class="text-[11px] text-audit-muted tabular-nums truncate">${escapeHtml(u.email || '')} · ${reviews} audit${reviews === 1 ? '' : 's'}${u.created_at ? ` · joined ${escapeHtml(formatReportDate(String(u.created_at).slice(0, 10)))}` : ''}</div>
+        </div>
+        <div class="shrink-0">
+          ${isSelf
+            ? '<span class="text-[11px] text-audit-muted">Another admin can change your role</span>'
+            : (isAdm
+              ? `<button type="button" onclick="changeUserRole('${escapeAttr(u.id)}', 'contributor')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">Remove admin</button>`
+              : `<button type="button" onclick="changeUserRole('${escapeAttr(u.id)}', 'admin')" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-ink text-audit-accent hover:bg-gray-800 transition">Make admin</button>`)}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function buildAdminPanelHtml() {
+  const all = loadSavedSubmissions();
+  const withAccount = all.filter(item => item.submission?.userId).length;
+  const contributors = new Set(all.map(item => item.submission?.userId).filter(Boolean)).size;
+  let usersBody = '';
+  if (adminUsersState === 'loading' || adminUsersState === 'idle') {
+    usersBody = '<div class="py-4 flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading users…</div>';
+  } else if (adminUsersState === 'error') {
+    usersBody = `<div class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-950 space-y-1">
+        <div><strong>Could not load users.</strong> ${escapeHtml(adminUsersError)}</div>
+        <div>Make sure <strong>supabase-setup.sql</strong> has been run (it creates the <code>admin_list_users</code> and <code>admin_set_user_role</code> functions).</div>
+        <button type="button" onclick="loadAdminUsers()" class="font-bold underline">Try again</button>
+      </div>`;
+  } else {
+    usersBody = `
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <input type="search" placeholder="Search users by username, email or role…" value="${escapeAttr(adminUserQuery)}" oninput="setAdminUserQuery(this.value)"
+          class="w-full sm:w-72 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+        <button type="button" onclick="loadAdminUsers()" class="self-start sm:self-auto px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
+      </div>
+      <div id="admin-user-list" class="divide-y divide-gray-100">${buildAdminUserRowsHtml()}</div>`;
+  }
+
+  return `
+    <div class="bg-white rounded-2xl border-2 border-audit-ink shadow-xs p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Admin tools</span>
+          <h3 class="text-sm sm:text-base font-bold text-audit-ink">Manage submissions and people</h3>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="openSavedTabFromHeader()" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Find &amp; edit submissions</button>
+          <button type="button" onclick="openSavedTabFromHeader(); toggleSavedFiltersPanel(true)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Advanced search</button>
+          <button type="button" onclick="exportSavedCsv()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Export CSV</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3"><div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">All audits</div><div class="text-xl font-extrabold text-audit-ink tabular-nums">${all.length}</div></div>
+        <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3"><div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">With an account</div><div class="text-xl font-extrabold text-audit-ink tabular-nums">${withAccount}</div></div>
+        <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3"><div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Without account</div><div class="text-xl font-extrabold text-audit-ink tabular-nums">${all.length - withAccount}</div></div>
+        <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3"><div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Active contributors</div><div class="text-xl font-extrabold text-audit-ink tabular-nums">${contributors}</div></div>
+      </div>
+
+      <ul class="text-[11px] text-audit-slate space-y-1">
+        <li>• In <strong>Submissions</strong> you get Edit and Delete on every entry, plus <strong>Jump to Review</strong> (type an ID and press Enter).</li>
+        <li>• On the <strong>map</strong>, the road inspector shows a Delete button for whole roads.</li>
+        <li>• These rights are enforced by the database, not just this page.</li>
+      </ul>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-audit-ink">Flagged audits${adminFlagsState === 'ok' && adminFlags.length ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${adminFlags.length}</span>` : ''}</div>
+          <button type="button" onclick="loadAdminFlags()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
+        </div>
+        <div id="admin-flags-slot" class="space-y-2 scroll-mt-24">${buildAdminFlagsHtml()}</div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="text-xs font-extrabold text-audit-ink">Users &amp; roles</div>
+        ${usersBody}
+      </div>
+    </div>`;
+}
+
+// =======================================================================
+// 11b. PUBLIC LEADERBOARD
+// =======================================================================
+let leaderboardNames = null;        // Map userId -> username (people who appear publicly)
+let leaderboardState = 'idle';      // idle | loading | ok | fallback
+let leaderboardSort = 'roads';      // roads | km | audits
+let leaderboardExpanded = false;
+const LEADERBOARD_TOP = 10, LEADERBOARD_MAX = 50;
+
+async function loadLeaderboardNames(force = false) {
+  if (!force && (leaderboardState === 'loading' || leaderboardState === 'ok')) return;
+  if (!isSupabaseReady()) { leaderboardState = 'fallback'; refreshLeaderboardCard(); return; }
+  leaderboardState = 'loading';
+  try {
+    const { data, error } = await withTimeout(supabaseClient.rpc('public_leaderboard_names'), 15000, 'Leaderboard');
+    if (error) throw error;
+    leaderboardNames = new Map((Array.isArray(data) ? data : []).filter(r => r && r.id && r.username).map(r => [String(r.id), String(r.username)]));
+    leaderboardState = 'ok';
+  } catch (err) {
+    // Database not updated yet: fall back to the reviewer names people typed on their audits
+    console.warn('Leaderboard names unavailable:', err?.message || err);
+    leaderboardNames = null;
+    leaderboardState = 'fallback';
+  }
+  refreshLeaderboardCard();
+}
+
+// One row per account that has submitted: roads, distinct km, audits
+function computeLeaderboardRows() {
+  const all = loadSavedSubmissions().map(item => item.submission).filter(Boolean);
+  const segLen = new Map((allSegments || []).map(s => [String(s.roadId), Number(s.lengthMeters)]));
+  const byUser = new Map();
+  all.forEach(sub => {
+    if (!sub.userId) return;
+    const uid = String(sub.userId);
+    if (!byUser.has(uid)) byUser.set(uid, { uid, audits: 0, roads: new Map(), lastName: '', lastAt: '' });
+    const row = byUser.get(uid);
+    row.audits += 1;
+    const rid = String(sub.roadId);
+    if (rid && rid !== 'null' && rid !== 'undefined' && !row.roads.has(rid)) {
+      const known = segLen.get(rid);
+      row.roads.set(rid, Number.isFinite(known) && known > 0
+        ? known
+        : (computePathLengthMeters(normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord)) || 0));
+    }
+    const at = String(sub.createdAt || sub.auditDate || '');
+    if (at >= row.lastAt) { row.lastAt = at; row.lastName = String(sub.reviewerName || '').trim(); }
+  });
+  return Array.from(byUser.values()).map(r => ({
+    uid: r.uid,
+    audits: r.audits,
+    roads: r.roads.size,
+    meters: Array.from(r.roads.values()).reduce((a, b) => a + b, 0),
+    fallbackName: r.lastName
+  }));
+}
+
+function sortLeaderboardRows(rows, key = leaderboardSort) {
+  const val = r => key === 'km' ? r.meters : (key === 'audits' ? r.audits : r.roads);
+  const sorted = rows.slice().sort((a, b) =>
+    val(b) - val(a) || b.roads - a.roads || b.meters - a.meters || b.audits - a.audits || a.uid.localeCompare(b.uid));
+  // Only a full tie (same main figure, roads, km and audits) shares a rank: 1, 2, 2, 4
+  let prev = null, rank = 0;
+  sorted.forEach((r, i) => {
+    const v = [val(r), r.roads, Math.round(r.meters / 10), r.audits].join('|');
+    if (v !== prev) { rank = i + 1; prev = v; }
+    r.rank = rank;
+  });
+  return sorted;
+}
+
+// Rank used on the account dashboard and certificate (roads, then km, then audits)
+function leaderboardRankFor(uid) {
+  const ranked = sortLeaderboardRows(computeLeaderboardRows(), 'roads');
+  const me = ranked.find(r => r.uid === String(uid));
+  return { rank: me ? me.rank : null, contributors: ranked.length };
+}
+
+function leaderboardVisibleRows() {
+  const ranked = sortLeaderboardRows(computeLeaderboardRows());
+  if (leaderboardState === 'ok' && leaderboardNames) {
+    return ranked.filter(r => leaderboardNames.has(r.uid)).map(r => ({ ...r, name: '@' + leaderboardNames.get(r.uid) }));
+  }
+  return ranked.map(r => ({ ...r, name: r.fallbackName || 'Contributor' }));
+}
+
+function setLeaderboardSort(key) {
+  leaderboardSort = ['roads', 'km', 'audits'].includes(key) ? key : 'roads';
+  refreshLeaderboardCard();
+}
+
+function toggleLeaderboardExpanded() {
+  leaderboardExpanded = !leaderboardExpanded;
+  refreshLeaderboardCard();
+}
+
+function openLeaderboard() {
+  switchView('analytics');
+  setTimeout(() => byId('leaderboard-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+}
+
+function refreshLeaderboardCard() {
+  const el = byId('leaderboard-card');
+  if (el) el.outerHTML = buildLeaderboardCardHtml();
+}
+
+function buildLeaderboardCardHtml() {
+  if (leaderboardState === 'idle') setTimeout(() => loadLeaderboardNames(), 0);
+  const me = currentUserId();
+  const all = loadSavedSubmissions();
+  const anonCount = all.filter(item => !item.submission?.userId).length;
+  const rowsAll = leaderboardVisibleRows();
+  // Ties make ranks repeat, so cut by position, not by rank
+  const limit = leaderboardExpanded ? LEADERBOARD_MAX : LEADERBOARD_TOP;
+  const rows = rowsAll.slice(0, limit);
+  const myRow = me ? rowsAll.find(r => r.uid === me) : null;
+  const meOutside = myRow && !rows.includes(myRow);
+  const iAmHidden = me && leaderboardState === 'ok' && leaderboardNames && !leaderboardNames.has(me)
+    && computeLeaderboardRows().some(r => r.uid === me);
+
+  const metric = r => leaderboardSort === 'km'
+    ? formatKm(r.meters)
+    : (leaderboardSort === 'audits' ? `${r.audits}` : `${r.roads}`);
+  const metricLabel = leaderboardSort === 'km' ? 'distinct km' : (leaderboardSort === 'audits' ? 'audits' : 'roads');
+  const sub = r => {
+    const bits = [];
+    if (leaderboardSort !== 'roads') bits.push(`${r.roads} road${r.roads === 1 ? '' : 's'}`);
+    if (leaderboardSort !== 'km') bits.push(formatKm(r.meters));
+    if (leaderboardSort !== 'audits') bits.push(`${r.audits} audit${r.audits === 1 ? '' : 's'}`);
+    return bits.join(' · ');
+  };
+  const rankBadge = rank => rank <= 3
+    ? `<span class="w-8 h-8 shrink-0 rounded-full ${rank === 1 ? 'bg-audit-accent text-audit-ink' : 'bg-audit-ink text-audit-accent'} text-xs font-extrabold flex items-center justify-center tabular-nums">${rank}</span>`
+    : `<span class="w-8 h-8 shrink-0 rounded-full bg-gray-100 text-audit-slate text-xs font-extrabold flex items-center justify-center tabular-nums">${rank}</span>`;
+  const rowHtml = r => {
+    const mine = r.uid === me;
+    return `
+      <li class="flex items-center gap-3 py-2.5 ${mine ? 'bg-audit-accent/15 -mx-2 px-2 rounded-xl' : ''}">
+        ${rankBadge(r.rank)}
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-sm font-extrabold text-audit-ink truncate">${escapeHtml(r.name)}</span>
+            ${mine ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[10px] font-extrabold uppercase tracking-wider">You</span>' : ''}
+          </div>
+          <div class="text-[11px] text-audit-muted tabular-nums truncate">${escapeHtml(sub(r))}</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-base sm:text-lg font-extrabold text-audit-ink tabular-nums leading-tight">${escapeHtml(metric(r))}</div>
+        </div>
+      </li>`;
+  };
+  const sortBtn = (key, label) => `<button type="button" onclick="setLeaderboardSort('${key}')" aria-pressed="${leaderboardSort === key}"
+      class="px-2.5 py-1 rounded-full text-[11px] font-extrabold transition ${leaderboardSort === key ? 'bg-audit-ink text-white' : 'text-audit-slate hover:bg-gray-100'}">${label}</button>`;
+
+  let body;
+  if (isInitialDataLoading || leaderboardState === 'loading' && rowsAll.length === 0) {
+    body = '<div class="py-6 flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading leaderboard…</div>';
+  } else if (rowsAll.length === 0) {
+    body = `<div class="py-6 text-center text-xs text-audit-muted">No one with an account has submitted an audit yet. ${me ? 'Yours could be first.' : ''}</div>`;
+  } else {
+    body = `
+      <ol class="divide-y divide-gray-100">${rows.map(rowHtml).join('')}</ol>
+      ${meOutside ? `<div class="pt-1 border-t-2 border-dashed border-gray-200"><ol>${rowHtml(myRow)}</ol></div>` : ''}
+      ${rowsAll.length > LEADERBOARD_TOP ? `<button type="button" onclick="toggleLeaderboardExpanded()" class="w-full mt-1 py-2 rounded-xl text-xs font-bold bg-gray-50 text-audit-ink hover:bg-gray-100 transition">${leaderboardExpanded ? 'Show top 10' : `Show top ${Math.min(LEADERBOARD_MAX, rowsAll.length)}`}</button>` : ''}`;
+  }
+
+  const foot = [];
+  if (iAmHidden) foot.push('You are hidden from this list. You can change that on your <button type="button" onclick="switchView(\'account\')" class="font-bold text-audit-ink underline">Account</button> page.');
+  if (!me) foot.push('Only people with an account appear here. <button type="button" onclick="switchView(\'account\')" class="font-bold text-audit-ink underline">Sign up</button> to get on the board.');
+  if (anonCount > 0) foot.push(`Plus ${anonCount} audit${anonCount === 1 ? '' : 's'} from people without an account. Thank you too.`);
+
+  return `
+    <div id="leaderboard-card" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3 scroll-mt-24">
+      <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Leaderboard</span>
+          <h3 class="text-sm sm:text-base font-bold text-audit-ink">Top contributors by ${metricLabel}</h3>
+        </div>
+        <div class="self-start sm:self-auto flex items-center gap-0.5 p-0.5 rounded-full border border-audit-line" role="group" aria-label="Rank by">
+          ${sortBtn('roads', 'Roads')}${sortBtn('km', 'Kilometres')}${sortBtn('audits', 'Audits')}
+        </div>
+      </div>
+      ${body}
+      ${foot.length ? `<div class="text-[11px] text-audit-muted space-y-0.5 pt-1">${foot.map(f => `<p>${f}</p>`).join('')}</div>` : ''}
+    </div>`;
+}
+
+async function setShowOnLeaderboard(show) {
+  if (!isSignedIn() || !isSupabaseReady()) return;
+  const uid = currentUserId();
+  try {
+    const { error } = await supabaseClient.from('profiles').update({ show_on_leaderboard: Boolean(show) }).eq('id', uid);
+    if (error) throw error;
+    currentUserProfile = { ...(currentUserProfile || { id: uid, role: 'contributor' }), showOnLeaderboard: Boolean(show) };
+    if (leaderboardNames) {
+      if (show && currentUserProfile.username) leaderboardNames.set(uid, currentUserProfile.username);
+      if (!show) leaderboardNames.delete(uid);
+    }
+    showBanner(show ? 'You are back on the public leaderboard.' : 'You are now hidden from the public leaderboard.', 'success', 3500);
+  } catch (err) {
+    const missing = /show_on_leaderboard|column|schema cache/i.test(String(err?.message || ''));
+    showBanner(missing
+      ? 'This setting needs the latest supabase-setup.sql to be run first.'
+      : `Could not save that: ${err?.message || err}`, 'warn', 6000);
+  }
+  renderAccountView();
+}
+
+// =======================================================================
+// 11c. FLAGGING AUDITS FOR REVIEW
+// =======================================================================
+const FLAG_REASONS = [
+  { id: 'location', label: 'Wrong road or location' },
+  { id: 'scores', label: 'Scores look wrong' },
+  { id: 'duplicate', label: 'Duplicate of another audit' },
+  { id: 'inappropriate', label: 'Inappropriate name or notes' },
+  { id: 'other', label: 'Something else' }
+];
+const FLAGGED_KEY = 'sow_flagged_ids';
+let flagDialogTarget = null;
+let adminFlags = [];
+let adminFlagsState = 'idle';   // idle | loading | ok | error
+let adminFlagsError = '';
+
+function flaggedByMe() {
+  try { return new Set(JSON.parse(localStorage.getItem(FLAGGED_KEY) || '[]')); } catch (_) { return new Set(); }
+}
+
+function rememberFlagged(id) {
+  try {
+    const set = flaggedByMe(); set.add(String(id));
+    localStorage.setItem(FLAGGED_KEY, JSON.stringify(Array.from(set).slice(-500)));
+  } catch (_) { /* storage blocked: fine */ }
+}
+
+// Small button used in the road inspector and the read-only submission view
+function flagButtonHtml(submissionId, variant = 'full') {
+  const id = String(submissionId || '');
+  if (!id) return '';
+  const done = flaggedByMe().has(id);
+  if (variant === 'icon') {
+    return `<button type="button" ${done ? 'disabled' : `onclick="event.stopPropagation(); openFlagDialog('${escapeAttr(id)}')"`}
+        title="${done ? 'You flagged this audit' : 'Flag this audit for review'}" aria-label="${done ? 'You flagged this audit' : 'Flag this audit for review'}"
+        class="w-7 h-7 shrink-0 rounded-lg flex items-center justify-center transition ${done ? 'text-rose-600 cursor-default' : 'text-audit-muted hover:text-rose-600 hover:bg-rose-50'}">
+        <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="${done ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"></path><path d="M5 4h11l-2 4 2 4H5"></path></svg>
+      </button>`;
+  }
+  return done
+    ? `<span class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">Flagged</span>`
+    : `<button type="button" onclick="openFlagDialog('${escapeAttr(id)}')"
+        class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:text-rose-700 hover:border-rose-300 hover:bg-rose-50 transition">Flag</button>`;
+}
+
+function openFlagDialog(submissionId) {
+  const id = String(submissionId || '');
+  const found = loadSavedSubmissions().find(item => item.submission?.submissionId === id);
+  if (!found) return;
+  flagDialogTarget = id;
+  const sub = found.submission;
+  setElText('flag-modal-target', `${sub.roadName || 'Untitled road'} · ${id}`);
+  const list = byId('flag-reason-list');
+  if (list) {
+    list.innerHTML = FLAG_REASONS.map((r, i) => `
+      <label class="flex items-center gap-3 rounded-xl border border-audit-line px-3 py-2.5 cursor-pointer hover:bg-gray-50 has-[:checked]:border-audit-ink has-[:checked]:bg-audit-accent/15">
+        <input type="radio" name="flag-reason" value="${r.id}" ${i === 0 ? 'checked' : ''} class="accent-audit-ink" />
+        <span class="text-xs sm:text-sm font-bold text-audit-ink">${r.label}</span>
+      </label>`).join('');
+  }
+  const note = byId('flag-note');
+  if (note) note.value = '';
+  setElText('flag-modal-error', '');
+  const sendBtn = byId('flag-modal-send-btn');
+  if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send flag'; }
+  byId('flag-modal')?.classList.remove('hidden');
+  syncOverlayBackdropLock();
+  setTimeout(() => byId('flag-reason-list')?.querySelector('input')?.focus(), 30);
+}
+
+function closeFlagDialog() {
+  flagDialogTarget = null;
+  byId('flag-modal')?.classList.add('hidden');
+  syncOverlayBackdropLock();
+}
+
+async function submitFlag() {
+  const id = flagDialogTarget;
+  if (!id) return;
+  const reason = document.querySelector('#flag-reason-list input[name="flag-reason"]:checked')?.value || 'other';
+  const note = String(byId('flag-note')?.value || '').trim().slice(0, 500);
+  if (reason === 'other' && !note) {
+    setElText('flag-modal-error', 'Please say briefly what is wrong.');
+    byId('flag-note')?.focus();
+    return;
+  }
+  if (!isSupabaseReady()) {
+    setElText('flag-modal-error', 'The database is not connected, so flags cannot be sent right now.');
+    return;
+  }
+  const sendBtn = byId('flag-modal-send-btn');
+  if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Sending…'; }
+  try {
+    const { error } = await withTimeout(
+      supabaseClient.from('audit_flags').insert({ audit_id: id, reason, note: note || null }), 15000, 'Flag');
+    if (error) throw error;
+    rememberFlagged(id);
+    closeFlagDialog();
+    showBanner('Thanks. The Walking Project team will review this audit.', 'success', 4500);
+    if (selectedSegmentId) renderInspectorForSegment(selectedSegmentId, byId('timing-filter-select')?.value || 'all');
+    if (currentView === 'saved') renderSavedRoadsView();
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    setElText('flag-modal-error', /audit_flags|relation|schema cache|does not exist/i.test(msg)
+      ? 'Flagging is not set up on the database yet. Please use Mail the devs instead.'
+      : `Could not send the flag: ${msg}`);
+    if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Send flag'; }
+  }
+}
+
+// ---- Admin side ----
+async function loadAdminFlags() {
+  if (!isAdminUser() || !isSupabaseReady()) return;
+  adminFlagsState = 'loading';
+  refreshAdminFlagsUi();
+  try {
+    const { data, error } = await withTimeout(
+      supabaseClient.from('audit_flags').select('id, audit_id, reason, note, created_at, user_id, status')
+        .eq('status', 'open').order('created_at', { ascending: false }), 15000, 'Flags');
+    if (error) throw error;
+    adminFlags = (Array.isArray(data) ? data : []).filter(f => f && f.status === 'open');
+    adminFlagsState = 'ok';
+  } catch (err) {
+    adminFlagsState = 'error';
+    adminFlagsError = String(err?.message || err || 'Unknown error');
+  }
+  refreshAdminFlagsUi();
+}
+
+function refreshAdminFlagsUi() {
+  const slot = byId('admin-flags-slot');
+  if (slot) slot.innerHTML = buildAdminFlagsHtml();
+  if (currentView === 'saved') renderSavedRoadsView();
+}
+
+function openFlagCountsByAudit() {
+  const m = new Map();
+  if (adminFlagsState !== 'ok') return m;
+  adminFlags.forEach(f => m.set(String(f.audit_id), (m.get(String(f.audit_id)) || 0) + 1));
+  return m;
+}
+
+function inspectFlaggedAudit(id) {
+  openSavedTabFromHeader();
+  const input = byId('saved-search-input');
+  if (input) input.value = `id:${id}`;
+  expandedSubmissionIds.add(String(id));
+  savedResultsLimit = SAVED_PAGE_SIZE;
+  renderSavedRoadsView();
+  setTimeout(() => byId(`saved-card-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+}
+
+async function closeAuditFlags(auditId, status) {
+  if (!isAdminUser()) return;
+  const n = adminFlags.filter(f => String(f.audit_id) === String(auditId)).length;
+  const ok = await requestUserConfirmation(
+    status === 'resolved' ? 'Mark as fixed?' : 'Dismiss flags?',
+    status === 'resolved'
+      ? `This closes ${n} flag${n === 1 ? '' : 's'} on ${auditId}. Use it after you have edited or deleted the audit.`
+      : `This closes ${n} flag${n === 1 ? '' : 's'} on ${auditId} without changing the audit.`,
+    { confirmLabel: status === 'resolved' ? 'Mark fixed' : 'Dismiss', cancelLabel: 'Cancel', tone: 'neutral' });
+  if (!ok) return;
+  try {
+    const { error } = await supabaseClient.from('audit_flags')
+      .update({ status, resolved_at: new Date().toISOString(), resolved_by: currentUserId() })
+      .eq('audit_id', auditId).eq('status', 'open');
+    if (error) throw error;
+    adminFlags = adminFlags.filter(f => String(f.audit_id) !== String(auditId));
+    refreshAdminFlagsUi();
+    showBanner(status === 'resolved' ? `Flags on ${auditId} marked as fixed.` : `Flags on ${auditId} dismissed.`, 'success', 3500);
+  } catch (err) {
+    showBanner(`Could not update the flags: ${err?.message || err}`, 'warn', 6000);
+  }
+}
+
+function buildAdminFlagsHtml() {
+  if (adminFlagsState === 'idle' || adminFlagsState === 'loading') {
+    return '<div class="py-4 flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading flags…</div>';
+  }
+  if (adminFlagsState === 'error') {
+    return `<div class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-950 space-y-1">
+        <div><strong>Could not load flags.</strong> ${escapeHtml(adminFlagsError)}</div>
+        <div>Make sure the latest <strong>supabase-setup.sql</strong> has been run (it creates the <code>audit_flags</code> table).</div>
+        <button type="button" onclick="loadAdminFlags()" class="font-bold underline">Try again</button>
+      </div>`;
+  }
+  if (adminFlags.length === 0) {
+    return '<div class="rounded-xl border border-dashed border-gray-300 py-4 text-center text-xs text-audit-muted">No open flags. Nothing to review.</div>';
+  }
+  const subsById = new Map(loadSavedSubmissions().map(item => [String(item.submission?.submissionId || ''), item.submission]));
+  const groups = new Map();
+  adminFlags.forEach(f => {
+    const k = String(f.audit_id);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(f);
+  });
+  const reasonLabel = id => (FLAG_REASONS.find(r => r.id === id) || { label: id }).label;
+  return Array.from(groups.entries())
+    .sort((a, b) => b[1].length - a[1].length || String(b[1][0].created_at).localeCompare(String(a[1][0].created_at)))
+    .map(([auditId, flags]) => {
+      const sub = subsById.get(auditId);
+      const reasons = new Map();
+      flags.forEach(f => reasons.set(f.reason, (reasons.get(f.reason) || 0) + 1));
+      const notes = flags.filter(f => f.note).slice(0, 3);
+      const latest = flags.map(f => String(f.created_at || '')).sort().pop();
+      return `
+        <div class="rounded-xl border border-audit-line p-3 sm:p-3.5 space-y-2">
+          <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+            <div class="min-w-0 space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold tabular-nums">${flags.length} flag${flags.length === 1 ? '' : 's'}</span>
+                <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[11px] font-bold tabular-nums">${escapeHtml(auditId)}</span>
+                <span class="text-xs font-extrabold text-audit-ink truncate">${sub ? escapeHtml(sub.roadName || 'Untitled road') : '<span class="text-audit-muted">Audit no longer exists</span>'}</span>
+              </div>
+              <div class="text-[11px] text-audit-muted tabular-nums">${sub ? `${escapeHtml(sub.locality || '')} · Reviewer: ${escapeHtml(getEffectiveReviewerName(sub.reviewerName))} · ` : ''}last flagged ${escapeHtml(formatReportDate(latest.slice(0, 10)))}</div>
+              <div class="flex flex-wrap gap-1.5">${Array.from(reasons.entries()).map(([r, c]) => `<span class="px-2 py-0.5 rounded-full bg-gray-100 text-audit-ink text-[11px] font-bold">${escapeHtml(reasonLabel(r))}${c > 1 ? ` ×${c}` : ''}</span>`).join('')}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              ${sub ? `<button type="button" onclick="inspectFlaggedAudit('${escapeAttr(auditId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Inspect</button>
+              <button type="button" onclick="loadSavedRoadForEditing('${escapeAttr(auditId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Edit</button>
+              <button type="button" onclick="closeAuditFlags('${escapeAttr(auditId)}', 'resolved')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-audit-ink text-white hover:bg-gray-800 transition">Mark fixed</button>` : ''}
+              <button type="button" onclick="closeAuditFlags('${escapeAttr(auditId)}', 'dismissed')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Dismiss</button>
+            </div>
+          </div>
+          ${notes.length ? `<ul class="space-y-1">${notes.map(f => `<li class="rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs text-audit-slate">“${escapeHtml(f.note)}”</li>`).join('')}</ul>` : ''}
+        </div>`;
+    }).join('');
+}
+
+// =======================================================================
+// 12. SUBMIT AUDIT & PUBLISH TO MAP DASHBOARD
+// =======================================================================
+
+async function submitCurrentRoadAudit() {
+  try {
+    if (isSessionReadOnly()) {
+      requireSignedInForExistingEdit();
+      return;
+    }
+    if (isSubmittingAudit) return;
+    const wasEditingSavedEntry = Boolean(currentSession?.isEditingSavedEntry);
+
+    const roadNameInput = byId('input-road-name');
+    const dateInput = byId('input-audit-date');
+    const locInput = byId('input-locality');
+    const stretchInput = byId('input-stretch-notes');
+    const zoningSelect = byId('select-zoning');
+    const densitySelect = byId('select-density');
+    const revInput = byId('reviewer-name-input');
+
+    if (roadNameInput) currentSession.roadName = roadNameInput.value;
+    if (dateInput && dateInput.value) currentSession.auditDate = dateInput.value;
+    if (currentSession.auditDate > getTodayIsoDate()) {
+      showBanner('Audit date cannot be in the future.', 'warn');
+      return;
+    }
+    if (locInput) currentSession.locality = locInput.value;
+    if (stretchInput) currentSession.stretchNotes = stretchInput.value;
+    if (zoningSelect) currentSession.zoning = zoningSelect.value;
+    if (densitySelect) currentSession.density = densitySelect.value;
+    if (revInput) currentSession.reviewerName = revInput.value;
+
+    const trimmedName = (currentSession.roadName || '').trim();
+    if (!trimmedName) {
+      showBanner('Please enter a Street / Road Name before submitting.', 'warn');
+      showSubmitFeedbackCard('Please enter a Street / Road Name before submitting.', 'warn');
+      switchView('audit');
+      if (roadNameInput && typeof roadNameInput.focus === 'function') roadNameInput.focus();
+      return;
+    }
+
+    const missingMeta = !ZONING_OPTIONS.includes(currentSession.zoning) ? ['Zoning', zoningSelect]
+      : (!DENSITY_OPTIONS.includes(currentSession.density) ? ['Density Level', densitySelect] : null);
+    if (missingMeta) {
+      const msg = `Please select ${missingMeta[0]} before submitting.`;
+      showBanner(msg, 'warn');
+      showSubmitFeedbackCard(msg, 'warn');
+      switchView('audit');
+      if (missingMeta[1] && typeof missingMeta[1].focus === 'function') missingMeta[1].focus();
+      return;
+    }
+
+    const pts = getCurrentPathPoints();
+    if (pts.length < 2) {
+      showBanner(`Please click inside MMR to place at least 2 waypoints (Start and Stop) for "${trimmedName}".`, 'warn');
+      showSubmitFeedbackCard(`Please place at least 2 waypoints inside MMR for "${trimmedName}".`, 'warn');
+      switchView('audit');
+      focusRouteCard();
+      return;
+    }
+
+    const mmrCheck = validateRouteWithinMMR(pts);
+    if (!mmrCheck.ok) {
+      showBanner(mmrCheck.message, 'warn');
+      showSubmitFeedbackCard(mmrCheck.message, 'warn');
+      switchView('audit');
+      focusRouteCard();
+      return;
+    }
+
+    if (!validateParametersComplete(true)) return;
+
+    isSubmittingAudit = true;
+    setSubmitButtonVisualState('submitting');
+
+    const assignedRoadId = await resolveRoadIdForSubmission(trimmedName, currentSession.locality);
+    const primaryReviewId = typeof currentSession.submissionId === 'string' && currentSession.submissionId.trim()
+      ? currentSession.submissionId.trim()
+      : generatePrimaryReviewId();
+
+    const typedReviewer = String(currentSession.reviewerName || '').trim();
+    const resolvedReviewerName = typedReviewer || (isSignedIn() && !wasEditingSavedEntry ? currentUserDisplayName() : getEffectiveReviewerName(''));
+    // New audits belong to the signed-in account (if any); edits keep the original contributor.
+    const ownerUserId = wasEditingSavedEntry ? (currentSession.userId || null) : currentUserId();
+
+    const finalizedSub = normalizeSubmission({
+      ...currentSession,
+      submissionId: primaryReviewId,
+      roadId: assignedRoadId,
+      roadName: trimmedName,
+      locality: (currentSession.locality || '').trim() || 'Mumbai',
+      zoning: normalizeZoningValue(currentSession.zoning),
+      density: normalizeDensityValue(currentSession.density),
+      pathCoords: pts,
+      startCoord: pts[0],
+      stopCoord: pts[pts.length - 1],
+      reviewerName: resolvedReviewerName,
+      userId: ownerUserId,
+      createdAt: wasEditingSavedEntry && currentSession.createdAt ? currentSession.createdAt : new Date().toISOString()
+    });
+
+    const existingSaved = loadSavedSubmissions();
+    const filteredSaved = existingSaved.filter(item => item.submission?.submissionId !== finalizedSub.submissionId);
+    const nextSaved = [
+      {
+        savedId: `saved-${finalizedSub.submissionId}`,
+        savedAt: finalizedSub.createdAt,
+        submission: finalizedSub
+      },
+      ...filteredSaved
+    ];
+    writeSavedSubmissions(nextSaved);
+
+    allSegments = rebuildSegmentsFromSubmissions(nextSaved);
+    persistSegmentsToStorage(allSegments);
+
+    const targetSegment = allSegments.find(s => Number(s.roadId) === Number(assignedRoadId)) || null;
+    if (targetSegment) {
+      selectedSegmentId = targetSegment.id;
+    }
+
+    const medianRating = targetSegment && hasRecordedScore(targetSegment.overallMedian)
+      ? Number(targetSegment.overallMedian)
+      : computeSubmissionWeightedScore(finalizedSub);
+
+    const cloudResult = await upsertSubmissionToSupabase(finalizedSub, medianRating, wasEditingSavedEntry);
+
+    applyFiltersAndRender();
+    if (currentView === 'saved') renderSavedRoadsView();
+    if (currentView === 'analytics') renderAnalyticsView();
+
+    waypointPlacementPaused = false;
+    currentSession = createBlankSession();
+    if (wasEditingSavedEntry) {
+      roadSourceMode = 'new';
+      showExistingPicker = false;
+    }
+
+    isSubmittingAudit = false;
+    setSubmitButtonVisualState('submitted');
+    renderFieldAuditView();
+    if (wasEditingSavedEntry) switchView('saved');
+
+    const scoreVal = computeSubmissionWeightedScore(finalizedSub);
+    const scoreLabel = hasRecordedScore(scoreVal) ? `${Number(scoreVal).toFixed(1)} / 100` : '—';
+    const syncNote = cloudResult.ok
+      ? 'Synced to Supabase.'
+      : (cloudResult.detail || 'Saved locally in this browser.');
+
+    const contributionNote = wasEditingSavedEntry
+      ? ''
+      : (isSignedIn() ? ' Added to your contributions.' : ' Tip: create a free account to track your contributions.');
+    const successMsg = `Submitted "${finalizedSub.roadName}" (${finalizedSub.submissionId} · Road #${assignedRoadId} · ${scoreLabel}). ${syncNote}${contributionNote}`;
+    showBanner(successMsg, 'success', 6000);
+    showSubmitFeedbackCard(successMsg, 'success', { reportSubmissionId: finalizedSub.submissionId });
+  } catch (err) {
+    isSubmittingAudit = false;
+    setSubmitButtonVisualState('idle');
+    surfaceRuntimeError('Submit Audit', err);
+  }
+}
+
+// =======================================================================
+// 13. SAVED SUBMISSIONS, JUMP TO REVIEW, INLINE READ-ONLY INSPECT & EXPORT
+// =======================================================================
+
+function toggleSubmissionInspection(submissionId) {
+  const idStr = String(submissionId || '').trim();
+  if (!idStr) return;
+  if (expandedSubmissionIds.has(idStr)) {
+    expandedSubmissionIds.delete(idStr);
+  } else {
+    expandedSubmissionIds.add(idStr);
+  }
+  renderSavedRoadsView();
+}
+
+function seeSubmissionOnMap(submissionId) {
+  try {
+    const idStr = String(submissionId || '').trim();
+    if (!idStr) return;
+    const saved = loadSavedSubmissions();
+    const found = saved.find(item => item.submission?.submissionId === idStr);
+    if (!found) return;
+
+    const targetRoadId = Number(found.submission?.roadId);
+    let matchingSeg = Number.isFinite(targetRoadId)
+      ? (allSegments || []).find(s => Number(s.roadId) === targetRoadId)
+      : null;
+
+    if (!matchingSeg) {
+      allSegments = rebuildSegmentsFromSubmissions(saved);
+      persistSegmentsToStorage(allSegments);
+      matchingSeg = Number.isFinite(targetRoadId)
+        ? (allSegments || []).find(s => Number(s.roadId) === targetRoadId) || null
+        : (allSegments[0] || null);
+    }
+
+    appMode = 'dashboard';
+    currentView = 'dashboard';
+    inspectorOpen = true;
+    syncModeAndViewVisibility();
+    updateInspectorVisibility();
+
+    const slotFilter = byId('timing-filter-select')?.value || 'all';
+    if (matchingSeg) {
+      selectedSegmentId = matchingSeg.id;
+      applyFiltersAndRender();
+      selectSegment(matchingSeg.id, true);
+    } else {
+      applyFiltersAndRender();
+    }
+
+    setTimeout(() => {
+      if (leafletMap) {
+        try {
+          leafletMap.invalidateSize();
+          if (matchingSeg && Array.isArray(matchingSeg.pathCoords) && matchingSeg.pathCoords.length >= 2 && window.L) {
+            leafletMap.fitBounds(window.L.latLngBounds(matchingSeg.pathCoords.map(p => [p.lat, p.lng])), {
+              padding: [55, 55],
+              maxZoom: 16
+            });
+          }
+        } catch (_) {}
+      }
+      renderSegmentSidebarList(slotFilter);
+    }, 60);
+  } catch (err) {
+    surfaceRuntimeError('See on Map', err);
+  }
+}
+
+function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safetyDetail = null) {
+  if (!hasRecordedScore(scoreVal)) return 'Unrecorded';
+  if (paramDef.id === 'personal_safety' && safetyDetail && safetyDetail.eyes !== null && safetyDetail.eyes !== undefined) {
+    const eyesLvl = paramDef.levels.find(l => Number(l.score) === Number(safetyDetail.eyes));
+    const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
+    const lightTxt = !light || light.id === 'na' ? 'not assessed' : `${light.label} (${light.score})`;
+    return `Eyes on street: ${eyesLvl ? eyesLvl.title : safetyDetail.eyes} | Lighting: ${lightTxt}`;
+  }
+  if (paramDef.id === 'footpath') {
+    const bandCode = inferWidthBandCodeFromScore(Number(scoreVal), density);
+    const band = getWidthBandByCode(bandCode);
+    return `Width Band: ${band.fullLabel}`;
+  }
+  const levels = getParameterLevels(paramDef, density);
+  const exact = levels.find(l => Number(l.score) === Number(scoreVal));
+  if (exact) return exact.title;
+  return `Score ${Number(scoreVal)} / 100`;
+}
+
+function buildReadOnlySubmissionFormHtml(sub) {
+  const density = normalizeDensityValue(sub.density);
+  const zoning = normalizeZoningValue(sub.zoning);
+  const pts = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
+  const distMeters = computePathLengthMeters(pts);
+  const lengthLabel = distMeters === null
+    ? '—'
+    : (distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km (${distMeters} m)` : `${distMeters} m`);
+  const slotLabel = TIMING_SLOTS.find(s => s.id === sub.timingSlot)?.label || sub.timingSlot || '—';
+  const weightedScore = computeSubmissionWeightedScore(sub);
+
+  const paramItemsHtml = PARAMETERS.map((p, idx) => {
+    const rawScore = sub.scores?.[p.id];
+    const hasSc = hasRecordedScore(rawScore);
+    const numericScore = hasSc ? Number(rawScore) : 0;
+    const barColor = hasSc ? scoreToColorHex(numericScore) : '#94A3B8';
+    const barWidth = hasSc ? Math.max(0, Math.min(100, numericScore)) : 0;
+    const weightedPts = hasSc ? (numericScore * p.weight) / 100 : 0;
+    const levelLabel = getParamLevelLabel(p, rawScore, density, sub.safetyDetail);
+    const noteText = String(sub.notes?.[p.id] || '').trim();
+    const weightTooltip = `Parameter weight: ${p.weight}%`;
+
+    return `
+      <div class="rounded-xl border border-audit-line bg-white p-3.5 space-y-2.5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div class="flex items-baseline gap-2 min-w-0 flex-wrap">
+            <span class="w-6 h-6 rounded-lg bg-audit-accent text-audit-ink text-[11px] font-extrabold inline-flex items-center justify-center shrink-0 tabular-nums self-center">${idx + 1}</span>
+            <span class="text-xs sm:text-sm font-bold text-audit-ink">${escapeHtml(p.name)}</span>
+            <span title="${escapeAttr(weightTooltip)}" aria-label="${escapeAttr(weightTooltip)}" class="text-[11px] font-normal text-audit-muted tabular-nums shrink-0 cursor-help">(${p.weight}% wt)</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0 tabular-nums">
+            <span class="text-[11px] text-audit-muted">${hasSc ? `${weightedPts.toFixed(1)} pts` : 'Unrecorded'}</span>
+            <span class="text-xs sm:text-sm font-extrabold" style="color:${barColor}">${hasSc ? `${numericScore} / 100` : '—'}</span>
+          </div>
+        </div>
+
+        <div class="w-full h-2.5 rounded-full bg-gray-100 overflow-hidden">
+          <div class="h-full rounded-full transition-all" style="width:${barWidth}%; background-color:${barColor}"></div>
+        </div>
+
+        <div class="text-[11px] text-audit-slate">
+          <span class="font-bold text-audit-ink">Rubric / Width:</span> ${escapeHtml(levelLabel)}
+        </div>
+
+        <div class="rounded-lg bg-gray-50 border border-gray-100 px-3 py-2 text-xs text-audit-slate">
+          <span class="font-bold text-audit-ink">${escapeHtml(p.textFieldLabel)}:</span>
+          <span>${noteText ? escapeHtml(noteText) : 'No notes recorded.'}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const combinedScore = computeSubmissionWeightedScore(sub);
+  const hasCombinedScore = hasRecordedScore(combinedScore);
+  const combinedScoreColor = hasCombinedScore ? scoreToColorHex(Number(combinedScore)) : '#6B7280';
+  const scoredParamsCount = PARAMETERS.filter(p => hasRecordedScore(sub.scores?.[p.id])).length;
+
+  return `
+    <div class="mt-4 pt-4 border-t border-audit-line space-y-4 bg-gray-50/70 rounded-xl p-3.5 sm:p-4" role="region" aria-label="Read-Only Submitted Audit Form">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-audit-ink text-audit-accent">
+            Read-Only Submitted Form
+          </span>
+          <span class="text-xs font-bold text-audit-ink tabular-nums">${escapeHtml(sub.submissionId)}</span>
+          ${sub.roadId ? `<span class="text-xs text-audit-muted tabular-nums">· Road #${escapeHtml(sub.roadId)}</span>` : ''}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${flagButtonHtml(sub.submissionId)}
+          <button type="button" onclick="downloadReportCard('${escapeAttr(sub.submissionId)}')"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-ink border border-audit-ink/20 hover:bg-gray-50 transition">
+            Report card (PDF)
+          </button>
+          <button type="button" onclick="seeSubmissionOnMap('${escapeAttr(sub.submissionId)}')"
+            class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
+            See on map
+          </button>
+          <button type="button" onclick="toggleSubmissionInspection('${escapeAttr(sub.submissionId)}')"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-200 text-audit-ink hover:bg-gray-300 transition">
+            Close
+          </button>
+        </div>
+      </div>
+
+      <!-- Read-Only Metadata Summary -->
+      <div class="rounded-xl border border-audit-line bg-white p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <div>
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Street / Road Name</span>
+          <span class="font-bold text-audit-ink">${escapeHtml(sub.roadName || 'Untitled Road')}</span>
+        </div>
+        <div>
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Ward / Area</span>
+          <span class="font-semibold text-audit-ink">${escapeHtml(sub.locality || 'Mumbai')}</span>
+        </div>
+        <div>
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audit Date &amp; Slot</span>
+          <span class="font-semibold text-audit-ink tabular-nums">${escapeHtml(sub.auditDate || '—')} · ${escapeHtml(slotLabel)}</span>
+        </div>
+        <div>
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Weighted Score</span>
+          <span class="font-extrabold text-sm text-audit-ink tabular-nums">${formatScoreDisplay(weightedScore)}${hasRecordedScore(weightedScore) ? ' / 100' : ''}</span>
+        </div>
+        <div>
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Zoning &amp; Density</span>
+          <span class="font-semibold text-audit-ink">${escapeHtml(zoning)} · ${escapeHtml(density)}</span>
+        </div>
+        <div>
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Reviewer</span>
+          <span class="font-semibold text-audit-ink">${escapeHtml(getEffectiveReviewerName(sub.reviewerName))}</span>
+        </div>
+        <div>
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Route Waypoints &amp; Length</span>
+          <span class="font-semibold text-audit-ink tabular-nums">${pts.length} pts · ${escapeHtml(lengthLabel)}</span>
+        </div>
+        <div>
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Stretch / Landmark Notes</span>
+          <span class="font-semibold text-audit-ink">${escapeHtml(sub.stretchNotes || '—')}</span>
+        </div>
+      </div>
+
+      <!-- Route map of this submission -->
+      <div class="rounded-xl border border-audit-line bg-white p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Audited route</span>
+          <span class="flex items-center gap-3 text-[11px] text-audit-slate tabular-nums">
+            <span class="inline-flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:#16A34A"></span>Start</span>
+            <span class="inline-flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-full" style="background:#DC2626"></span>Stop</span>
+            <span>${escapeHtml(lengthLabel)}</span>
+          </span>
+        </div>
+        <div class="inspect-route-map h-56 sm:h-72 w-full rounded-lg overflow-hidden bg-gray-100 border border-gray-200" data-inspect-map="${escapeAttr(sub.submissionId)}" aria-label="Map of the audited route"></div>
+      </div>
+
+      <!-- Single Consolidated Tile Containing All Parameters Separated Cleanly -->
+      <div class="rounded-2xl border border-audit-line bg-white p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2 pb-2 border-b border-audit-line">
+          <div>
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">All ${PARAMETERS.length} Weighted Parameters</span>
+            <h4 class="text-xs sm:text-sm font-extrabold text-audit-ink">Submitted Parameter Scores, Rubric Labels &amp; Notes</h4>
+          </div>
+          <span class="text-[11px] font-bold text-audit-muted tabular-nums">${scoredParamsCount} / ${PARAMETERS.length} Parameters</span>
+        </div>
+        <div class="space-y-3">
+          ${paramItemsHtml}
+        </div>
+      </div>
+
+      <!-- Combined Walkability Score Summary Above Bottom Close Button -->
+      <div class="rounded-2xl border border-audit-line bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted block">Combined Walkability Score</span>
+          <span class="text-xs text-audit-slate tabular-nums">Weighted across ${scoredParamsCount} of ${PARAMETERS.length} scored parameters</span>
+        </div>
+        <div class="text-lg sm:text-xl font-extrabold tabular-nums" style="color:${combinedScoreColor}">
+          ${hasCombinedScore ? `${Number(combinedScore).toFixed(1)} <span class="text-xs font-semibold text-audit-muted">/ 100</span>` : '—'}
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onclick="seeSubmissionOnMap('${escapeAttr(sub.submissionId)}')"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
+          See on map
+        </button>
+        <button type="button" onclick="toggleSubmissionInspection('${escapeAttr(sub.submissionId)}')"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-audit-ink text-white hover:bg-gray-800 transition">
+          Close
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+// ---- Submissions search: free text across every field + field:value tokens + filter panel ----
+const SAVED_PAGE_SIZE = 50;
+let savedResultsLimit = SAVED_PAGE_SIZE;
+let savedFiltersOpen = false;
+const inspectMapInstances = new Map();
+
+function toggleSavedFiltersPanel(force) {
+  savedFiltersOpen = typeof force === 'boolean' ? force : !savedFiltersOpen;
+  const panel = byId('saved-filters-panel');
+  const btn = byId('saved-filters-toggle-btn');
+  if (panel) panel.classList.toggle('hidden', !savedFiltersOpen);
+  if (btn) btn.setAttribute('aria-expanded', savedFiltersOpen ? 'true' : 'false');
+}
+
+function readSavedFilterValues() {
+  return {
+    slot: byId('saved-filter-slot')?.value || '',
+    zoning: byId('saved-filter-zoning')?.value || '',
+    density: byId('saved-filter-density')?.value || '',
+    score: byId('saved-filter-score')?.value || '',
+    account: byId('saved-filter-account')?.value || '',
+    from: byId('saved-filter-from')?.value || '',
+    to: byId('saved-filter-to')?.value || ''
+  };
+}
+
+function onSavedFilterChange() {
+  savedResultsLimit = SAVED_PAGE_SIZE;
+  renderSavedRoadsView();
+}
+
+function resetSavedFilters() {
+  ['saved-filter-slot', 'saved-filter-zoning', 'saved-filter-density', 'saved-filter-score', 'saved-filter-account', 'saved-filter-from', 'saved-filter-to', 'saved-search-input']
+    .forEach(id => { const el = byId(id); if (el) el.value = ''; });
+  onSavedFilterChange();
+}
+
+// Splits a query into tokens: plain words, "quoted phrases", field:value, score>70 / score<=40.
+function parseSavedSearchQuery(raw) {
+  const tokens = [];
+  const re = /([a-z#]+)\s*(>=|<=|:|>|<|=)\s*("[^"]*"|[^\s"]+)|#(\d+)|"([^"]*)"|(\S+)/gi;
+  let m;
+  const text = String(raw || '');
+  while ((m = re.exec(text)) !== null) {
+    if (m[1]) {
+      tokens.push({ field: m[1].toLowerCase(), op: m[2], value: m[3].replace(/^"|"$/g, '').toLowerCase().trim() });
+    } else if (m[4]) {
+      tokens.push({ field: 'roadid', op: ':', value: m[4] });
+    } else if (m[5] !== undefined) {
+      if (m[5].trim()) tokens.push({ field: '', op: ':', value: m[5].toLowerCase().trim() });
+    } else if (m[6]) {
+      tokens.push({ field: '', op: ':', value: m[6].toLowerCase() });
+    }
+  }
+  return tokens.filter(t => t.value !== '');
+}
+
+// Pre-computes the lower-case text of each searchable field of a submission.
+function buildSubmissionSearchIndex(sub) {
+  const slotLabel = TIMING_SLOTS.find(s => s.id === sub.timingSlot)?.label || sub.timingSlot || '';
+  const score = computeSubmissionWeightedScore(sub);
+  const notesBlob = PARAMETERS.map(p => sub.notes?.[p.id] || '').join(' ');
+  const pts = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
+  const lengthM = computePathLengthMeters(pts);
+  const lower = v => String(v ?? '').toLowerCase();
+  const fields = {
+    id: lower(sub.submissionId),
+    roadid: lower(sub.roadId),
+    road: lower(sub.roadName),
+    area: lower(`${sub.locality || ''} ${canonicalNeighbourhood(sub.locality)}`),
+    zoning: lower(normalizeZoningValue(sub.zoning)),
+    density: lower(normalizeDensityValue(sub.density)),
+    slot: lower(`${sub.timingSlot || ''} ${slotLabel}`),
+    reviewer: lower(getEffectiveReviewerName(sub.reviewerName)),
+    notes: lower(`${notesBlob} ${sub.stretchNotes || ''}`),
+    stretch: lower(sub.stretchNotes),
+    date: lower(`${sub.auditDate || ''} ${formatReportDate(sub.auditDate)}`),
+    account: sub.userId ? 'account signed-in' : 'anonymous guest'
+  };
+  fields.all = Object.values(fields).join(' ') + ` road #${fields.roadid} ${lengthM ?? ''}m`;
+  return { fields, score: hasRecordedScore(score) ? Number(score) : null };
+}
+
+const SAVED_FIELD_ALIASES = {
+  id: 'id', review: 'id', rev: 'id',
+  roadid: 'roadid', rid: 'roadid', '#': 'roadid',
+  road: 'road', name: 'road', street: 'road',
+  area: 'area', ward: 'area', locality: 'area', neighbourhood: 'area', neighborhood: 'area',
+  zoning: 'zoning', zone: 'zoning',
+  density: 'density',
+  slot: 'slot', time: 'slot', timing: 'slot',
+  reviewer: 'reviewer', by: 'reviewer', auditor: 'reviewer',
+  notes: 'notes', note: 'notes', stretch: 'stretch', landmark: 'stretch',
+  date: 'date', on: 'date'
+};
+
+function submissionMatchesTokens(index, tokens) {
+  return tokens.every(t => {
+    if (t.field === 'score') {
+      const n = Number(t.value);
+      if (!Number.isFinite(n) || index.score === null) return false;
+      if (t.op === '>') return index.score > n;
+      if (t.op === '>=') return index.score >= n;
+      if (t.op === '<') return index.score < n;
+      if (t.op === '<=') return index.score <= n;
+      return Math.abs(index.score - n) < 0.05 || String(index.score.toFixed(1)).startsWith(t.value);
+    }
+    const key = SAVED_FIELD_ALIASES[t.field];
+    if (t.field && key) {
+      if (key === 'roadid') return index.fields.roadid === t.value.replace(/^#/, '');
+      return index.fields[key].includes(t.value);
+    }
+    // Unknown "field:value" -> treat the whole thing as free text
+    const needle = t.field ? `${t.field}${t.op}${t.value}` : t.value;
+    return index.fields.all.includes(needle);
+  });
+}
+
+function submissionMatchesFilters(sub, index, f) {
+  if (f.slot && sub.timingSlot !== f.slot) return false;
+  if (f.zoning && normalizeZoningValue(sub.zoning) !== f.zoning) return false;
+  if (f.density && normalizeDensityValue(sub.density) !== f.density) return false;
+  if (f.score) {
+    const sc = index.score;
+    if (sc === null) return false;
+    if (f.score === 'good' && sc < 70) return false;
+    if (f.score === 'moderate' && (sc < 40 || sc >= 70)) return false;
+    if (f.score === 'poor' && sc >= 40) return false;
+  }
+  if (f.account === 'account' && !sub.userId) return false;
+  if (f.account === 'anonymous' && sub.userId) return false;
+  if (f.account === 'mine' && (!currentUserId() || sub.userId !== currentUserId())) return false;
+  if (f.from && String(sub.auditDate || '') < f.from) return false;
+  if (f.to && String(sub.auditDate || '') > f.to) return false;
+  return true;
+}
+
+function getFilteredSavedSubmissions() {
+  const allSaved = loadSavedSubmissions();
+  const tokens = parseSavedSearchQuery(byId('saved-search-input')?.value || '');
+  const filters = readSavedFilterValues();
+  const filtered = allSaved.filter(item => {
+    const sub = item.submission || {};
+    const index = buildSubmissionSearchIndex(sub);
+    item.__score = index.score;
+    return submissionMatchesTokens(index, tokens) && submissionMatchesFilters(sub, index, filters);
+  });
+  return { allSaved, filtered, tokens, filters };
+}
+
+function destroyInspectMaps() {
+  inspectMapInstances.forEach(m => { try { m.remove(); } catch (_) {} });
+  inspectMapInstances.clear();
+}
+
+// Draws the audited route on a small map inside each open "Inspect" panel.
+function mountInspectMaps() {
+  const containers = Array.from(document.querySelectorAll('[data-inspect-map]'));
+  if (!containers.length) return;
+  const byIdMap = new Map(loadSavedSubmissions().map(item => [String(item.submission?.submissionId || ''), item.submission]));
+  containers.forEach(el => {
+    const sub = byIdMap.get(el.getAttribute('data-inspect-map'));
+    if (!sub) return;
+    const pts = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
+    const color = scoreToColorHex(computeSubmissionWeightedScore(sub));
+    if (pts.length === 0) {
+      el.innerHTML = '<div class="h-full flex items-center justify-center text-xs text-audit-muted">No route recorded for this submission.</div>';
+      return;
+    }
+    if (window.L && typeof window.L.map === 'function') {
+      try {
+        const map = window.L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+        window.L.tileLayer(TILE_CONFIGS.street.url, { maxZoom: 19, attribution: TILE_CONFIGS.street.attribution }).addTo(map);
+        const latLngs = (pts.length >= 3 ? buildSmoothCurve(pts, 14) : pts).map(p => [p.lat, p.lng]);
+        if (latLngs.length >= 2) {
+          window.L.polyline(latLngs, { color: '#FFFFFF', weight: 9, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+          window.L.polyline(latLngs, { color, weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+        }
+        window.L.circleMarker([pts[0].lat, pts[0].lng], { radius: 6, color: '#FFFFFF', weight: 2, fillColor: '#16A34A', fillOpacity: 1 })
+          .bindTooltip('Start', { direction: 'top' }).addTo(map);
+        if (pts.length > 1) {
+          const last = pts[pts.length - 1];
+          window.L.circleMarker([last.lat, last.lng], { radius: 6, color: '#FFFFFF', weight: 2, fillColor: '#DC2626', fillOpacity: 1 })
+            .bindTooltip('Stop', { direction: 'top' }).addTo(map);
+        }
+        const bounds = window.L.latLngBounds(pts.map(p => [p.lat, p.lng]));
+        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 });
+        setTimeout(() => { try { map.invalidateSize(); map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 }); } catch (_) {} }, 60);
+        inspectMapInstances.set(el.getAttribute('data-inspect-map'), map);
+        return;
+      } catch (_) { /* fall through to the static image */ }
+    }
+    // Map library unavailable: draw a static route image instead.
+    el.innerHTML = '<div class="h-full flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Drawing route…</div>';
+    renderReportMapImage(pts, color, 900, 360).then(img => {
+      el.innerHTML = img
+        ? `<img src="${img.dataUrl}" alt="Audited route map" class="w-full h-full" style="object-fit:cover" />`
+        : '<div class="h-full flex items-center justify-center text-xs text-audit-muted">Route map unavailable.</div>';
+    }).catch(() => {
+      el.innerHTML = '<div class="h-full flex items-center justify-center text-xs text-audit-muted">Route map unavailable.</div>';
+    });
+  });
+}
+
+function showMoreSavedResults() {
+  savedResultsLimit += SAVED_PAGE_SIZE;
+  renderSavedRoadsView();
+}
+
+function renderSavedRoadsView() {
+  const container = byId('saved-roads-list');
+  if (!container) return;
+
+  renderSignedInJumpToReviewSlot();
+  destroyInspectMaps();
+
+  const summaryEl = byId('saved-results-summary');
+  const moreSlot = byId('saved-more-slot');
+  const filterCountEl = byId('saved-filters-count');
+
+  if (isInitialDataLoading) {
+    container.innerHTML = loadingBlockHtml('Loading submissions…');
+    if (summaryEl) summaryEl.textContent = '';
+    if (moreSlot) moreSlot.innerHTML = '';
+    return;
+  }
+
+  const sortBy = byId('saved-sort-select')?.value || 'newest';
+  const canManage = isAdminUser();
+  const { allSaved, filtered, tokens, filters } = getFilteredSavedSubmissions();
+
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+  if (filterCountEl) {
+    filterCountEl.textContent = String(activeFilterCount);
+    filterCountEl.classList.toggle('hidden', activeFilterCount === 0);
+  }
+
+  filtered.sort((a, b) => {
+    const subA = a.submission || {};
+    const subB = b.submission || {};
+    const scoreA = a.__score;
+    const scoreB = b.__score;
+    if (sortBy === 'oldest') return new Date(a.savedAt || 0) - new Date(b.savedAt || 0);
+    if (sortBy === 'audit-newest') return String(subB.auditDate || '').localeCompare(String(subA.auditDate || ''));
+    if (sortBy === 'audit-oldest') return String(subA.auditDate || '').localeCompare(String(subB.auditDate || ''));
+    if (sortBy === 'score-high') return (scoreB ?? -1) - (scoreA ?? -1);
+    if (sortBy === 'score-low') return (scoreA ?? 999) - (scoreB ?? 999);
+    if (sortBy === 'name-asc') return String(subA.roadName || '').localeCompare(String(subB.roadName || ''));
+    if (sortBy === 'road-id') return (Number(subA.roadId) || 0) - (Number(subB.roadId) || 0);
+    return new Date(b.savedAt || 0) - new Date(a.savedAt || 0);
+  });
+
+  const searching = tokens.length > 0 || activeFilterCount > 0;
+  if (summaryEl) {
+    summaryEl.textContent = allSaved.length === 0
+      ? ''
+      : (searching
+        ? `${filtered.length} of ${allSaved.length} submission${allSaved.length === 1 ? '' : 's'} match`
+        : `${allSaved.length} submission${allSaved.length === 1 ? '' : 's'}`);
+  }
+
+  if (filtered.length === 0) {
+    if (moreSlot) moreSlot.innerHTML = '';
+    container.innerHTML = `
+      <div class="bg-white rounded-2xl border border-dashed border-gray-300 p-8 sm:p-10 text-center space-y-2">
+        <div class="text-base font-bold text-audit-ink">
+          ${allSaved.length === 0 ? 'No saved submissions yet' : 'No submissions match your search'}
+        </div>
+        <p class="text-xs sm:text-sm text-audit-muted max-w-md mx-auto">
+          ${allSaved.length === 0 ? 'No submissions are currently in the database.' : 'Try fewer words, or reset the filters.'}
+        </p>
+        ${allSaved.length > 0 ? `<button type="button" onclick="resetSavedFilters()" class="mt-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Reset search &amp; filters</button>` : ''}
+      </div>
+    `;
+    return;
+  }
+
+  // Keep any entry that is open for inspection visible even beyond the page limit.
+  const shown = filtered.filter((item, idx) => idx < savedResultsLimit || expandedSubmissionIds.has(String(item.submission?.submissionId || '')));
+
+  if (canManage && adminFlagsState === 'idle') setTimeout(loadAdminFlags, 0);
+  const flagCounts = openFlagCountsByAudit();
+  container.innerHTML = shown.map(item => {
+    const sub = item.submission || {};
+    const subId = String(sub.submissionId || '');
+    const score = item.__score;
+    const isExpanded = expandedSubmissionIds.has(subId);
+    const actionButtonsHtml = canManage
+      ? `
+        <button type="button" onclick="toggleSubmissionInspection('${escapeAttr(subId)}')"
+          class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">
+          ${isExpanded ? 'Close' : 'Inspect'}
+        </button>
+        <button type="button" onclick="loadSavedRoadForEditing('${escapeAttr(subId)}')"
+          class="px-3 py-1.5 rounded-lg text-xs font-bold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
+          Edit
+        </button>
+        <button type="button" onclick="deleteSavedRoad('${escapeAttr(subId)}')"
+          class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
+          Delete
+        </button>
+      `
+      : `
+        <button type="button" onclick="toggleSubmissionInspection('${escapeAttr(subId)}')"
+          class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">
+          ${isExpanded ? 'Close' : 'Inspect'}
+        </button>
+      `;
+    const openFlags = canManage ? (flagCounts.get(subId) || 0) : 0;
+    const flagChip = openFlags
+      ? `<button type="button" onclick="switchView('account'); setTimeout(() => byId('admin-flags-slot')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)" class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">${openFlags} flag${openFlags === 1 ? '' : 's'}</button>`
+      : '';
+    const accountChip = sub.userId
+      ? (sub.userId === currentUserId()
+        ? '<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">You</span>'
+        : '<span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-slate text-[10px] font-bold">Account</span>')
+      : '';
+
+    return `
+      <article id="saved-card-${escapeAttr(subId)}" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 transition">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[11px] font-bold tabular-nums">${escapeHtml(subId)}</span>
+              ${sub.roadId ? `<span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-slate text-[11px] font-bold tabular-nums">Road #${escapeHtml(sub.roadId)}</span>` : ''}
+              ${accountChip}
+              ${flagChip}
+              <span class="text-sm sm:text-base font-extrabold text-audit-ink truncate">${escapeHtml(sub.roadName || 'Untitled Road')}</span>
+              <span class="text-xs text-audit-muted">${escapeHtml(sub.locality || 'Mumbai')} · ${escapeHtml(normalizeZoningValue(sub.zoning))} · ${escapeHtml(normalizeDensityValue(sub.density))}</span>
+            </div>
+            <div class="text-xs text-audit-muted tabular-nums">
+              ${escapeHtml(sub.auditDate || '')} · ${escapeHtml((sub.timingSlot || '').toUpperCase())} · Reviewer: ${escapeHtml(getEffectiveReviewerName(sub.reviewerName))}
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <div class="text-right mr-1">
+              <div class="text-lg font-extrabold tabular-nums" style="color:${score !== null ? scoreToColorHex(score) : '#14181F'}">${formatScoreDisplay(score)}</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${score !== null ? 'Score / 100' : 'Unscored'}</div>
+            </div>
+            ${actionButtonsHtml}
+          </div>
+        </div>
+
+        ${isExpanded ? buildReadOnlySubmissionFormHtml(sub) : ''}
+      </article>
+    `;
+  }).join('');
+
+  if (moreSlot) {
+    const remaining = filtered.length - shown.length;
+    moreSlot.innerHTML = remaining > 0
+      ? `<div class="flex flex-col items-center gap-1.5">
+           <button type="button" onclick="showMoreSavedResults()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-audit-ink border border-audit-line hover:bg-gray-50 shadow-xs transition">
+             Show ${Math.min(SAVED_PAGE_SIZE, remaining)} more
+           </button>
+           <span class="text-[11px] text-audit-muted tabular-nums">Showing ${shown.length} of ${filtered.length}</span>
+         </div>`
+      : '';
+  }
+
+  setTimeout(mountInspectMaps, 0);
+}
+
+function jumpToReviewFromFilter(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  if (!isAdminUser()) {
+    showBanner('Jump to Review is an admin tool. Sign in with an admin account.', 'warn', 4500);
+    return;
+  }
+  const inputEl = byId('saved-search-input');
+  const query = String(inputEl?.value || '').trim();
+  if (!query) {
+    showBanner('Type a Review ID (e.g., REV-...) or road name in the filter box first.', 'info', 3000);
+    inputEl?.focus?.();
+    return;
+  }
+
+  const qLower = query.toLowerCase();
+  const { filtered } = getFilteredSavedSubmissions();
+  // Prefer an exact Review ID, then the first entry the search returns.
+  const match = filtered.find(item => String(item.submission?.submissionId || '').toLowerCase() === qLower) || filtered[0];
+
+  if (!match) {
+    showBanner(`No review entry found matching "${query}".`, 'warn', 3500);
+    return;
+  }
+
+  // Make sure the matching card is rendered even if it sits past the "Show more" limit.
+  savedResultsLimit = Math.max(savedResultsLimit, filtered.length);
+  renderSavedRoadsView();
+  const targetId = String(match.submission.submissionId);
+  const cardEl = byId(`saved-card-${targetId}`);
+  if (cardEl && typeof cardEl.scrollIntoView === 'function') {
+    cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    cardEl.classList.add('ring-2', 'ring-audit-accent');
+    setTimeout(() => cardEl.classList.remove('ring-2', 'ring-audit-accent'), 2200);
+  }
+  showBanner(`Jumped to ${targetId} (${match.submission.roadName || 'Road'}).`, 'success', 3000);
+}
+
+async function loadSavedRoadForEditing(submissionId) {
+  const session = await verifyAdminSession('edit saved submissions');
+  if (!session) return;
+  const saved = loadSavedSubmissions();
+  const found = saved.find(item => item.submission?.submissionId === submissionId);
+  if (!found) return;
+  waypointPlacementPaused = false;
+  roadSourceMode = found.submission?.isExistingRoad ? 'existing' : 'new';
+  showExistingPicker = false;
+  currentSession = normalizeSubmission({
+    ...found.submission,
+  });
+  currentSession.isEditingSavedEntry = true;
+  hideSubmitFeedbackCard();
+  appMode = 'audit';
+  currentView = 'audit';
+  syncModeAndViewVisibility();
+  renderFieldAuditView();
+  showBanner(`Loaded ${submissionId} (${currentSession.roadName || 'Road'}) for editing.`, 'info', 3500);
+  setTimeout(() => {
+    if (leafletMapInstance) {
+      try { leafletMapInstance.invalidateSize(); } catch (_) {}
+    }
+  }, 50);
+}
+
+function renderEditingSiblings() {
+  const wrapEl = byId('editing-entry-siblings');
+  const listEl = byId('editing-entry-siblings-list');
+  if (!wrapEl || !listEl) return;
+  const roadId = Number(currentSession?.roadId);
+  if (!currentSession?.isEditingSavedEntry || !Number.isFinite(roadId)) {
+    wrapEl.classList.add('hidden');
+    listEl.innerHTML = '';
+    return;
+  }
+  const entries = loadSavedSubmissions()
+    .map(item => item.submission)
+    .filter(sub => sub && Number(sub.roadId) === roadId)
+    .sort((a, b) => String(b.auditDate || '').localeCompare(String(a.auditDate || '')));
+  if (entries.length < 2) {
+    wrapEl.classList.add('hidden');
+    listEl.innerHTML = '';
+    return;
+  }
+  wrapEl.classList.remove('hidden');
+  listEl.innerHTML = entries.map(sub => {
+    const id = String(sub.submissionId || '');
+    const isCurrent = id === currentSession.submissionId;
+    const slotLabel = TIMING_SLOTS.find(sl => sl.id === sub.timingSlot)?.label || sub.timingSlot || '';
+    const text = `${id} · ${sub.auditDate || ''} · ${slotLabel} · ${getEffectiveReviewerName(sub.reviewerName)}`;
+    return isCurrent
+      ? `<span aria-current="true" class="px-2.5 py-1 rounded-lg bg-audit-ink text-audit-accent text-[11px] font-bold tabular-nums">${escapeHtml(text)} (editing)</span>`
+      : `<button type="button" onclick="guardLeaveAuditForm(() => loadSavedRoadForEditing('${escapeAttr(id)}'))" class="px-2.5 py-1 rounded-lg bg-white border border-audit-line text-audit-ink text-[11px] font-semibold tabular-nums hover:bg-gray-50 transition">${escapeHtml(text)}</button>`;
+  }).join('');
+}
+
+function cancelEditingSavedEntry() {
+  waypointPlacementPaused = false;
+  currentSession = createBlankSession();
+  roadSourceMode = 'new';
+  showExistingPicker = false;
+  switchView('saved');
+}
+
+async function deleteSavedRoad(submissionId) {
+  const session = await verifyAdminSession('delete saved submissions');
+  if (!session) return;
+
+  const confirmed = await requestUserConfirmation(
+    'Delete Submission',
+    `Delete submission ${submissionId}? This cannot be undone.`
+  );
+  if (!confirmed) return;
+
+  const cloudRes = await deleteSubmissionFromSupabase(submissionId);
+  if (!cloudRes.ok && isSupabaseReady()) {
+    showBanner(cloudRes.detail || 'Could not delete entry from Supabase.', 'warn');
+    return;
+  }
+
+  expandedSubmissionIds.delete(String(submissionId));
+  const next = loadSavedSubmissions().filter(item => item.submission?.submissionId !== submissionId);
+  writeSavedSubmissions(next);
+  allSegments = rebuildSegmentsFromSubmissions(next);
+  persistSegmentsToStorage(allSegments);
+  applyFiltersAndRender();
+  renderSavedRoadsView();
+  if (currentView === 'analytics') renderAnalyticsView();
+  showBanner(`Deleted ${submissionId}.`, 'info', 3000);
+}
+
+function exportSavedJson() {
+  const saved = loadSavedSubmissions();
+  const payload = saved.map(item => ({
+    submissionId: item.submission.submissionId,
+    roadId: item.submission.roadId ?? null,
+    savedAt: item.savedAt,
+    weightedScore: computeSubmissionWeightedScore(item.submission),
+    submission: item.submission
+  }));
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `mumbai-walking-audit-${getTodayIsoDate()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportSavedCsv() {
+  const saved = loadSavedSubmissions();
+  const headers = [
+    'review_id', 'road_id', 'saved_at', 'road_name', 'locality', 'zoning', 'density', 'audit_date',
+    'timing_slot', 'reviewer_name', 'route_length_m', 'weighted_score',
+    ...PARAMETERS.flatMap(p => [`${p.id}_score`, `${p.id}_note`])
+  ];
+  const escapeCsv = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const rows = saved.map(item => {
+    const s = item.submission || {};
+    const pts = normalizePathCoords(s.pathCoords, s.startCoord, s.stopCoord);
+    const len = computePathLengthMeters(pts);
+    const wScore = computeSubmissionWeightedScore(s);
+    return [
+      s.submissionId, s.roadId ?? '', item.savedAt, s.roadName, s.locality,
+      normalizeZoningValue(s.zoning), normalizeDensityValue(s.density),
+      s.auditDate, s.timingSlot, getEffectiveReviewerName(s.reviewerName),
+      len ?? '', hasRecordedScore(wScore) ? Number(wScore).toFixed(1) : '',
+      ...PARAMETERS.flatMap(p => [hasRecordedScore(s.scores?.[p.id]) ? s.scores[p.id] : '', s.notes?.[p.id] || ''])
+    ].map(escapeCsv).join(',');
+  });
+  const blob = new Blob([[headers.map(escapeCsv).join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `mumbai-walking-audit-${getTodayIsoDate()}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// =======================================================================
+// 14. MOBILE PULL-TO-RELOAD GESTURE & BOOTSTRAP
+// =======================================================================
+
+function initMobilePullToReload() {
+  try {
+    const indicator = byId('mobile-ptr-indicator');
+    const spinner = byId('mobile-ptr-spinner');
+    const label = byId('mobile-ptr-label');
+    if (!indicator || !spinner || !label) return;
+
+    const PULL_THRESHOLD = 76;
+    let startY = 0;
+    let tracking = false;
+    let pullDistance = 0;
+    let isRefreshing = false;
+
+    const isAtTop = () => {
+      const scrollTop = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0;
+      return scrollTop <= 2;
+    };
+
+    const setPullVisual = (dist, ready) => {
+      if (dist <= 0) {
+        indicator.style.transform = 'translate(-50%, -4rem)';
+        return;
+      }
+      const clamped = Math.min(dist, 96);
+      indicator.style.transform = `translate(-50%, ${Math.round(clamped * 0.65 - 12)}px)`;
+      label.textContent = ready ? 'Release to reload' : 'Pull down to reload';
+    };
+
+    document.addEventListener('touchstart', e => {
+      if (isRefreshing || !e.touches || e.touches.length !== 1) return;
+      if (!isAtTop()) return;
+      startY = e.touches[0].clientY;
+      pullDistance = 0;
+      tracking = true;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', e => {
+      if (!tracking || isRefreshing || !e.touches || e.touches.length !== 1) return;
+      if (!isAtTop()) {
+        tracking = false;
+        setPullVisual(0, false);
+        return;
+      }
+      const deltaY = e.touches[0].clientY - startY;
+      if (deltaY > 6) {
+        pullDistance = deltaY;
+        setPullVisual(pullDistance, pullDistance >= PULL_THRESHOLD);
+      }
+    }, { passive: true });
+
+    const finishTouch = async () => {
+      if (!tracking) return;
+      tracking = false;
+      if (pullDistance >= PULL_THRESHOLD && !isRefreshing) {
+        isRefreshing = true;
+        spinner.classList.add('ptr-spinning');
+        label.textContent = 'Reloading...';
+        indicator.style.transform = 'translate(-50%, 10px)';
+        try {
+          await verifyActiveAuthSession();
+          await refreshFromCloud(true);
+        } finally {
+          setTimeout(() => {
+            spinner.classList.remove('ptr-spinning');
+            isRefreshing = false;
+            pullDistance = 0;
+            setPullVisual(0, false);
+          }, 350);
+        }
+      } else {
+        pullDistance = 0;
+        setPullVisual(0, false);
+      }
+    };
+
+    document.addEventListener('touchend', finishTouch, { passive: true });
+    document.addEventListener('touchcancel', finishTouch, { passive: true });
+  } catch (err) {
+    console.warn('initMobilePullToReload guard:', err);
+  }
+}
+
+function initApp() {
+  try {
+    const wpLogoSrc = byId('walking-project-logo')?.src;
+    if (wpLogoSrc) document.querySelectorAll('img[data-wp-logo]').forEach(img => { img.src = wpLogoSrc; });
+    populateWeightsModalBreakdown();
+    renderScoreDemo();
+    updateSupabaseStatusDisplay('checking');
+
+    // Start strictly empty until live Supabase sync completes
+    allSegments = [];
+    filteredSegments = [];
+    selectedSegmentId = null;
+    writeSavedSubmissions([]);
+    persistSegmentsToStorage([]);
+    updateSavedCountBadge();
+
+    initDashboardMap();
+    applySegmentListCollapsed();
+    updateInspectorVisibility();
+    syncExportDataPanelState();
+    initMobilePullToReload();
+
+    appMode = 'dashboard';
+    currentView = 'audit';
+    syncModeAndViewVisibility();
+
+    currentSession = createBlankSession();
+    renderFieldAuditView();
+    renderSavedRoadsView();
+    renderAuthUiState();
+    applyFiltersAndRender();
+
+    if (isSupabaseReady()) {
+      supabaseClient.auth.onAuthStateChange((event, session) => {
+        const prevUser = currentUserId();
+        currentAuthSession = session || null;
+        if (!session) {
+          currentUserProfile = null;
+          profileLoadState = 'idle';
+          adminUsersState = 'idle';
+          adminUsersCache = [];
+        }
+        if (event === 'PASSWORD_RECOVERY') {
+          passwordRecoveryMode = true;
+          setTimeout(() => switchView('account'), 0);
+        }
+        // Supabase advises not to await other Supabase calls inside this callback, so defer the profile load.
+        setTimeout(async () => {
+          if (session && (prevUser !== currentUserId() || !currentUserProfile)) {
+            await loadCurrentUserProfile();
+            adminUsersState = 'idle';
+          }
+          renderAuthUiState();
+          if (event === 'SIGNED_IN' && prevUser !== currentUserId() && /access_token|code=/.test(window.location.href)) {
+            // Arrived from an email confirmation link: tidy the URL and say hello.
+            try { history.replaceState(null, '', getAuthRedirectUrl()); } catch (_) {}
+            if (appMode === 'dashboard') showToast(`Signed in as ${currentUserDisplayName()}.`, 'success');
+            else renderFieldAuditView();
+          }
+        }, 0);
+      });
+      // Audits are public, so load them at once; the sign-in check runs alongside.
+      refreshFromCloud(false);
+      verifyActiveAuthSession();
+    } else {
+      refreshFromCloud(false); // shows "could not load" with a Try again button
+    }
+
+    // Safety net: never leave the loading spinners running indefinitely
+    setTimeout(() => {
+      if (isInitialDataLoading) {
+        markDataLoaded(true, 'Loading is taking much longer than usual. Check your connection and try again.');
+        applyFiltersAndRender();
+        if (currentView === 'saved') renderSavedRoadsView();
+        if (currentView === 'analytics') renderAnalyticsView();
+        if (currentView === 'account') renderAccountView();
+      }
+    }, DATA_LOAD_TIMEOUT_MS + 5000);
+  } catch (err) {
+    surfaceRuntimeError('Application Initialization', err);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', initApp);
