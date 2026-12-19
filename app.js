@@ -1629,6 +1629,44 @@ function distToLineXY(q, lineXY) {
   return best;
 }
 
+// Does a route cover point q? Alongside the route it counts within OVERLAP_NEAR_M, but past the
+// route's ends only within a few metres, so a rating doesn't spill onto road it never reached.
+const ROUTE_END_SLACK_M = 8;
+function routeCoversXY(q, lineXY) {
+  for (let i = 1; i < lineXY.length; i++) {
+    const a = lineXY[i - 1], b = lineXY[i];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const L2 = dx * dx + dy * dy;
+    const t = L2 ? ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2 : 0;
+    const beyondStart = i === 1 && t < 0, beyondEnd = i === lineXY.length - 1 && t > 1;
+    const tc = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(q.x - (a.x + tc * dx), q.y - (a.y + tc * dy));
+    if (d <= (beyondStart || beyondEnd ? ROUTE_END_SLACK_M : OVERLAP_NEAR_M)) return true;
+  }
+  return false;
+}
+
+// Closest point on a line (local metres) to q
+function projectToLineXY(q, lineXY) {
+  let best = null, bestD = Infinity;
+  for (let i = 1; i < lineXY.length; i++) {
+    const a = lineXY[i - 1], b = lineXY[i];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const L2 = dx * dx + dy * dy;
+    let t = L2 ? ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const p = { x: a.x + t * dx, y: a.y + t * dy };
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+function snapToDrawn(q, drawnXY) {
+  let best = q, bestD = Infinity;
+  drawnXY.forEach(l => { const p = projectToLineXY(q, l); if (p) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bestD) { bestD = d; best = p; } } });
+  return best;
+}
+
 function bboxXY(lines, pad = 0) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   lines.forEach(l => l.forEach(q => { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }));
@@ -1664,29 +1702,112 @@ function buildRoadGeometry(routes) {
   sorted.slice(1).forEach(route => {
     const samples = densifyRoute(route, 8);
     let run = [];
-    const flush = () => {
+    let runStartsOnLine = false;
+    const flush = (endsOnLine = false) => {
+      // Join the added part onto the line that is already drawn, so there is no gap
+      if (run.length && runStartsOnLine) run[0] = snapToDrawn(run[0], drawnXY);
+      if (run.length && endsOnLine) run[run.length - 1] = snapToDrawn(run[run.length - 1], drawnXY);
       if (run.length >= 2) {
         const lenM = run.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - run[i].x, q.y - run[i].y), 0);
         if (lenM >= OVERLAP_NEAR_M) { extras.push(run.map(fromXY)); drawnXY.push(run.slice()); }
       }
       run = [];
+      runStartsOnLine = false;
     };
     samples.forEach((q, i) => {
       const far = drawnXY.every(l => distToLineXY(q, l) > OVERLAP_NEAR_M);
       if (far) {
         // start the added part from the last point on the line, so it joins up
-        if (!run.length && i > 0) run.push(samples[i - 1]);
+        if (!run.length && i > 0) { run.push(samples[i - 1]); runStartsOnLine = true; }
         run.push(q);
       } else if (run.length) {
         run.push(q);
-        flush();
+        flush(true);
       }
     });
-    flush();
+    flush(false);
   });
   const lengthMeters = Math.round((computePathLengthMeters(main) || 0)
     + extras.reduce((s, e) => s + (computePathLengthMeters(e) || 0), 0));
   return { main, extras, lengthMeters };
+}
+
+// Split a road's lines into parts wherever the set of ratings that cover them changes.
+// A rating covers a point if its traced route passes within OVERLAP_NEAR_M of it.
+// Parts shorter than ROAD_PART_MIN_M are folded into a neighbour. Each part keeps the
+// indices of the ratings that cover it, so its colour is the median of just those.
+const ROAD_PART_MIN_M = 30;
+function computeRoadParts(lines, routes, currentFlags = null) {
+  const routesXY = (routes || []).map(r => (Array.isArray(r) ? r : []).map(toXY));
+  const routeBoxes = routesXY.map(r => (r.length >= 2 ? bboxXY([r], OVERLAP_NEAR_M) : null));
+  const parts = [];
+  (lines || []).forEach((line, lineIndex) => {
+    const samples = densifyRoute(line, 10);
+    if (samples.length < 2) return;
+    const keys = samples.map(q => {
+      const covers = [];
+      routesXY.forEach((r, idx) => {
+        const bx = routeBoxes[idx];
+        if (!bx || q.x < bx.x0 || q.x > bx.x1 || q.y < bx.y0 || q.y > bx.y1) return;
+        if (routeCoversXY(q, r)) covers.push(idx);
+      });
+      return covers;
+    });
+    // runs of the same covering set; only ratings that still count split the road,
+    // and stretches covered only by old ratings form their own (grey) parts
+    let runs = [];
+    keys.forEach((covers, i) => {
+      const live = currentFlags ? covers.filter(c => currentFlags[c]) : covers;
+      const key = live.length ? live.join(',') : (covers.length ? 'old' : '');
+      const last = runs[runs.length - 1];
+      if (last && last.key === key) last.idx.push(i);
+      else runs.push({ key, covers, idx: [i] });
+    });
+    const runLen = run => {
+      const a = Math.max(0, run.idx[0] - 1), b = run.idx[run.idx.length - 1];
+      let s = 0; for (let k = a + 1; k <= b; k++) s += Math.hypot(samples[k].x - samples[k - 1].x, samples[k].y - samples[k - 1].y);
+      return s;
+    };
+    // fold short (or uncovered) runs into the longer neighbour, then join runs that now match
+    let changed = true;
+    while (changed && runs.length > 1) {
+      changed = false;
+      for (let r = 0; r < runs.length; r++) {
+        const run = runs[r];
+        if (runLen(run) >= ROAD_PART_MIN_M && run.covers.length) continue;
+        const prev = runs[r - 1], next = runs[r + 1];
+        const into = !prev ? next : (!next ? prev : (runLen(prev) >= runLen(next) ? prev : next));
+        if (!into) continue;
+        if (into === prev) prev.idx.push(...run.idx); else next.idx.unshift(...run.idx);
+        runs.splice(r, 1);
+        for (let k = runs.length - 1; k > 0; k--) {
+          if (runs[k].key === runs[k - 1].key) { runs[k - 1].idx.push(...runs[k].idx); runs.splice(k, 1); }
+        }
+        changed = true;
+        break;
+      }
+    }
+    runs.forEach((run, r) => {
+      // each part ends on the first point of the next part, so neighbouring colours meet with no gap
+      const from = run.idx[0], to = r < runs.length - 1 ? runs[r + 1].idx[0] : run.idx[run.idx.length - 1];
+      const ptsXY = samples.slice(from, to + 1);
+      if (ptsXY.length < 2) return;
+      const latlngs = ptsXY.map(fromXY);
+      parts.push({ lineIndex, latlngs, covers: run.covers, lengthMeters: Math.round(computePathLengthMeters(latlngs) || 0) });
+    });
+  });
+  // Number parts from one end of the road to the other, along the main line's direction
+  const main = (lines || [])[0];
+  if (Array.isArray(main) && main.length >= 2) {
+    const s = toXY(main[0]), e = toXY(main[main.length - 1]);
+    const ux = e.x - s.x, uy = e.y - s.y, len = Math.hypot(ux, uy) || 1;
+    const along = part => {
+      const m = toXY(part.latlngs[Math.floor(part.latlngs.length / 2)]);
+      return ((m.x - s.x) * ux + (m.y - s.y) * uy) / len;
+    };
+    parts.sort((p, q) => along(p) - along(q));
+  }
+  return parts;
 }
 
 function buildSmoothCurve(pts, segmentsPerSpan = 14) {
@@ -1737,9 +1858,9 @@ function normalizeRoadKey(name, locality) {
   return `${String(name || '').trim().toLowerCase().replace(/\s+/g, ' ')}|${String(locality || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
 }
 
-function allocateNextNumericRoadId(roadName, locality) {
+function allocateNextNumericRoadId(roadName, locality, opts = {}) {
   const key = normalizeRoadKey(roadName, locality);
-  if (key.replace('|', '').trim()) {
+  if (opts.reuseByName !== false && key.replace('|', '').trim()) {
     const existingSeg = (allSegments || []).find(s => normalizeRoadKey(s.roadName, s.locality) === key && Number.isFinite(Number(s.roadId)) && Number(s.roadId) >= 1);
     if (existingSeg) return Math.round(Number(existingSeg.roadId));
   }
@@ -1760,8 +1881,13 @@ async function resolveRoadIdForSubmission(trimmedName, locality) {
     return Math.round(Number(currentSession.roadId));
   }
 
+  // Same name and neighbourhood only joins a road whose line this route actually touches;
+  // a separate stretch with the same name becomes its own road.
   const key = normalizeRoadKey(trimmedName, locality);
-  const existingMatch = (allSegments || []).find(s => normalizeRoadKey(s.roadName, s.locality) === key && Number.isFinite(Number(s.roadId)) && Number(s.roadId) >= 1);
+  const routePts = getCurrentPathPoints();
+  const existingMatch = (allSegments || []).find(s => normalizeRoadKey(s.roadName, s.locality) === key
+    && Number.isFinite(Number(s.roadId)) && Number(s.roadId) >= 1
+    && overlapShare(routePts, segmentLines(s)) > 0);
   if (existingMatch) {
     return Math.round(Number(existingMatch.roadId));
   }
@@ -1771,13 +1897,13 @@ async function resolveRoadIdForSubmission(trimmedName, locality) {
       const { data, error } = await supabaseClient.rpc('get_next_road_id');
       const rpcNum = Number(data);
       if (!error && Number.isFinite(rpcNum) && rpcNum >= 1) {
-        const localNext = allocateNextNumericRoadId(trimmedName, locality);
+        const localNext = allocateNextNumericRoadId(trimmedName, locality, { reuseByName: false });
         return Math.max(Math.round(rpcNum), localNext);
       }
     } catch (_) {}
   }
 
-  return allocateNextNumericRoadId(trimmedName, locality);
+  return allocateNextNumericRoadId(trimmedName, locality, { reuseByName: false });
 }
 
 let memoryStorageFallback = {};
@@ -2132,12 +2258,49 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
     .map(group => {
       const geom = buildRoadGeometry(group.routes);
       const { routes, ...rest } = group;
-      return finalizeSegmentMedians({ ...rest, pathCoords: geom.main, extraPaths: geom.extras, lengthMeters: geom.lengthMeters });
+      const mainDrawn = geom.main.length >= 3 ? buildSmoothCurve(geom.main, 14) : geom.main;
+      const parts = computeRoadParts([mainDrawn, ...geom.extras], routes, group.submissions.map(isRatingCurrent)).map(part => {
+        const allRecs = part.covers.map(i => group.submissions[i]).filter(Boolean);
+        const recs = allRecs.filter(isRatingCurrent);
+        const slotMedians = {};
+        TIMING_SLOTS.forEach(slot => {
+          slotMedians[slot.id] = computeMedian(recs.filter(r => r.slotId === slot.id).map(r => r.score).filter(v => hasRecordedScore(v)));
+        });
+        return {
+          ...part,
+          ratingCount: recs.length,
+          median: computeMedian(recs.map(r => r.score).filter(v => hasRecordedScore(v))),
+          slotMedians,
+          lastRatedDate: newestDate(allRecs),
+          stale: recs.length === 0,
+          faded: recs.length > 0 && recs.every(r => ratingAgeDays(r) > RATING_FADE_DAYS)
+        };
+      });
+      return finalizeSegmentMedians({ ...rest, pathCoords: geom.main, extraPaths: geom.extras, lengthMeters: geom.lengthMeters, parts });
     });
 }
 
+// ---- How old a rating is ----
+const RATING_MAX_AGE_DAYS = 730;   // older ratings stop counting towards the map
+const RATING_FADE_DAYS = 365;      // roads and parts whose newest rating is older than this are faded
+function ratingAgeDays(rec) {
+  const d = String(rec?.auditDate || rec?.createdAt || '').slice(0, 10);
+  const t = Date.parse(d);
+  if (!Number.isFinite(t)) return 0;
+  return Math.floor((Date.now() - t) / 86400000);
+}
+function isRatingCurrent(rec) { return ratingAgeDays(rec) <= RATING_MAX_AGE_DAYS; }
+function newestDate(recs) {
+  return (recs || []).map(r => String(r?.auditDate || '').slice(0, 10)).filter(Boolean).sort().pop() || '';
+}
+
 function finalizeSegmentMedians(seg) {
-  const subs = Array.isArray(seg.submissions) ? seg.submissions : [];
+  const allSubs = Array.isArray(seg.submissions) ? seg.submissions : [];
+  // Only ratings from the last two years count towards the scores shown
+  const subs = allSubs.filter(isRatingCurrent);
+  const lastRatedDate = newestDate(allSubs);
+  const stale = subs.length === 0 && allSubs.length > 0;
+  const faded = !stale && subs.every(r => ratingAgeDays(r) > RATING_FADE_DAYS);
   const slotMedians = {};
   TIMING_SLOTS.forEach(slot => {
     const vals = subs
@@ -2156,10 +2319,10 @@ function finalizeSegmentMedians(seg) {
     paramMedians[p.id] = computeMedian(vals);
   });
 
-  const latestSub = subs[0] || null;
+  const latestSub = allSubs[0] || null;
   const zoning = normalizeZoningValue(latestSub?.zoning || seg.zoning);
   const density = normalizeDensityValue(latestSub?.density || seg.density);
-  const roadSize = (subs.find(s => ROAD_SIZE_IDS.includes(s.roadSize)) || {}).roadSize || null;
+  const roadSize = (allSubs.find(s => ROAD_SIZE_IDS.includes(s.roadSize)) || {}).roadSize || null;
 
   return {
     ...seg,
@@ -2169,8 +2332,12 @@ function finalizeSegmentMedians(seg) {
     slotMedians,
     overallMedian,
     paramMedians,
-    submissionCount: subs.length,
-    reviewerCount: new Set(subs.map(s => s.reviewerName)).size
+    submissionCount: allSubs.length,
+    currentCount: subs.length,
+    reviewerCount: new Set(allSubs.map(s => s.reviewerName)).size,
+    lastRatedDate,
+    stale,
+    faded
   };
 }
 
@@ -2671,6 +2838,7 @@ let baseTileLayer = null;
 let isSatelliteBasemap = false;
 let segmentLayersGroup = null;
 let layerBySegmentId = new Map();
+const popupPartIndexBySeg = new Map();   // which part of a road was last tapped (for its popup)
 let dashboardFallbackCanvas = null;
 
 let allSegments = [];
@@ -2772,6 +2940,19 @@ function renderDashboardFallbackCanvas() {
         ctx.stroke();
       }
 
+      if (Array.isArray(seg.parts) && seg.parts.length) {
+        seg.parts.forEach(part => {
+          const ps = part.latlngs.map(toScreen);
+          ctx.beginPath();
+          ps.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+          ctx.strokeStyle = scoreToColorHex(getActiveScoreForPart(part, seg, slotFilter));
+          ctx.lineWidth = isSel ? 6 : 4.5;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+        });
+        return;
+      }
       ctx.beginPath();
       traceAll();
       ctx.strokeStyle = color;
@@ -2857,6 +3038,21 @@ function setBasemapLayer(satellite) {
 
 function toggleBasemap() {
   setBasemapLayer(!isSatelliteBasemap);
+}
+
+function confidenceStyle(item, isSelected) {
+  const base = { weight: isSelected ? 7 : 5.5, opacity: 0.94, dashArray: null };
+  if (!item) return base;
+  if (item.stale) return { ...base, color: '#9CA3AF', opacity: 0.75, dashArray: '2 9', weight: isSelected ? 6 : 4.5 };
+  const one = (item.ratingCount ?? item.currentCount) === 1;
+  return { ...base, opacity: item.faded ? 0.45 : 0.94, dashArray: one ? '10 7' : null };
+}
+
+function getActiveScoreForPart(part, seg, slotFilter) {
+  if (!part) return getActiveScoreForSegment(seg, slotFilter);
+  if (!slotFilter || slotFilter === 'all') return part.median ?? getActiveScoreForSegment(seg, slotFilter);
+  const v = part.slotMedians?.[slotFilter];
+  return v !== undefined && v !== null ? v : (part.median ?? null);
 }
 
 function getActiveScoreForSegment(seg, slotFilter) {
@@ -3006,15 +3202,23 @@ function renderPolylinesOnMap(slotFilter) {
         segmentLayersGroup.addLayer(halo);
       }
 
-      const polyline = window.L.polyline(latLngs, {
-        color,
-        weight: isSelected ? 7 : 5.5,
-        opacity: 0.94,
-        lineCap: 'round',
-        lineJoin: 'round'
-      });
+      // One road, drawn as parts coloured by the ratings that cover each part
+      const parts = Array.isArray(seg.parts) && seg.parts.length ? seg.parts : null;
+      const pieceLayers = parts
+        ? parts.map((part, idx) => {
+            const pl = window.L.polyline(part.latlngs.map(p => [p.lat, p.lng]), {
+              color: scoreToColorHex(getActiveScoreForPart(part, seg, slotFilter)),
+              lineCap: 'round', lineJoin: 'round',
+              ...confidenceStyle(part, isSelected)
+            });
+            pl._sowPartIndex = idx;
+            return pl;
+          })
+        : [window.L.polyline(latLngs, { color, lineCap: 'round', lineJoin: 'round', ...confidenceStyle(seg, isSelected) })];
+      const polyline = window.L.featureGroup(pieceLayers);
 
-      polyline.bindPopup(() => buildPopupHtml(seg, slotFilter), { maxWidth: 300, autoPan: true });
+      polyline.bindPopup(() => buildPopupHtml(seg, slotFilter, parts ? parts[popupPartIndexBySeg.get(seg.id) ?? 0] : null), { maxWidth: 300, minWidth: 256, autoPan: true });
+      polyline.on('click', e => { if (e.layer && Number.isInteger(e.layer._sowPartIndex)) popupPartIndexBySeg.set(seg.id, e.layer._sowPartIndex); });
 
       polyline.on('dblclick', e => {
         if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
@@ -3025,7 +3229,8 @@ function renderPolylinesOnMap(slotFilter) {
       });
 
       polyline.on('mouseout', () => {
-        if (seg.id !== selectedSegmentId) polyline.setStyle({ weight: 5.5, opacity: 0.94 });
+        if (seg.id === selectedSegmentId) return;
+        polyline.eachLayer(l => l.setStyle(confidenceStyle(parts ? parts[l._sowPartIndex] : seg, false)));
       });
 
       polyline.on('click', e => {
@@ -3074,13 +3279,20 @@ function renderPolylinesOnMap(slotFilter) {
   }
 }
 
-function buildPopupHtml(seg, slotFilter) {
+function buildPopupHtml(seg, slotFilter, part = null) {
   const score = getActiveScoreForSegment(seg, slotFilter);
   const color = scoreToColorHex(score);
   const formattedScore = score !== null ? `${score.toFixed(1)} / 100` : 'Unscored';
+  const showPart = part && Array.isArray(seg.parts) && seg.parts.length > 1;
+  const partScore = showPart ? getActiveScoreForPart(part, seg, slotFilter) : null;
+  const partHtml = showPart ? `
+      <div class="flex items-center justify-between gap-3 rounded-lg bg-audit-accentSoft/60 border border-audit-accent/60 px-2.5 py-1.5">
+        <span class="text-[11px] font-semibold text-audit-slate">This part · ${part.lengthMeters} m · ${part.ratingCount} rating${part.ratingCount === 1 ? '' : 's'}</span>
+        <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(partScore)}">${partScore !== null ? partScore.toFixed(1) : '—'}</span>
+      </div>` : '';
 
   return `
-    <div class="p-3.5 space-y-2 text-audit-ink">
+    <div class="p-3.5 space-y-2 text-audit-ink" style="min-width:256px">
       <div class="flex items-start justify-between gap-2">
         <div>
           <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</div>
@@ -3089,15 +3301,17 @@ function buildPopupHtml(seg, slotFilter) {
         </div>
       </div>
 
-      <div class="flex items-center justify-between rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
-        <span class="text-[11px] font-semibold text-audit-slate">Median Walkability Score</span>
-        <span class="text-sm font-extrabold tabular-nums" style="color:${color}">${formattedScore}</span>
+      ${partHtml}
+      <div class="flex items-center justify-between gap-3 rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
+        <span class="text-[11px] font-semibold text-audit-slate">${showPart ? 'Whole road' : 'Median Walkability Score'}</span>
+        <span class="text-sm font-extrabold tabular-nums whitespace-nowrap" style="color:${color}">${formattedScore}</span>
       </div>
 
       <div class="flex items-center justify-between text-[11px] text-audit-muted tabular-nums">
-        <span>${seg.submissionCount} submission(s)</span>
+        <span>${seg.submissionCount} rating${seg.submissionCount === 1 ? '' : 's'}${seg.lastRatedDate ? ` · last rated ${escapeHtml(formatReportDate(seg.lastRatedDate))}` : ''}</span>
         <span>${seg.lengthMeters ? `${seg.lengthMeters} m` : 'Segment'}</span>
       </div>
+      ${freshnessNoteHtml(seg, showPart ? part : null)}
 
       <button type="button" onclick="openInspectorForSegment('${escapeAttr(seg.id)}')"
         class="w-full mt-1 py-1.5 px-3 rounded-lg bg-audit-ink hover:bg-gray-800 text-audit-accent text-xs font-extrabold transition">
@@ -3622,11 +3836,14 @@ function renderInspectorForSegment(segId, slotFilter) {
       <div class="w-full h-2.5 rounded-full bg-black/10 overflow-hidden">
         <div class="h-full rounded-full transition-all" style="width:${activeScore !== null ? Math.max(0, Math.min(100, activeScore)) : 0}%; background-color:${barColor}"></div>
       </div>
+      ${freshnessNoteHtml(seg)}
       ${bySideHtml(seg)}
+      ${byPartHtml(seg, slotFilter)}
 
       <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-audit-slate tabular-nums">
         <div><span class="text-audit-muted">Road ID:</span> <strong>#${escapeHtml(seg.roadId)}</strong></div>
         <div><span class="text-audit-muted">Audited Route Length:</span> <strong>${seg.lengthMeters ? `${seg.lengthMeters} m` : '—'}</strong></div>
+        <div class="col-span-2"><span class="text-audit-muted">Last rated:</span> <strong>${seg.lastRatedDate ? escapeHtml(formatReportDate(seg.lastRatedDate)) : '—'}</strong>${seg.currentCount !== seg.submissionCount ? ` <span class="text-audit-muted">· ${seg.submissionCount - seg.currentCount} older than 2 years, not counted</span>` : ''}</div>
         <div><span class="text-audit-muted">Waypoints:</span> <strong>${safePathCoords.length}</strong></div>
         <div><span class="text-audit-muted">Submissions:</span> <strong>${seg.submissionCount}</strong></div>
       </div>
@@ -5307,9 +5524,25 @@ function switchToOverlappingRoad(segId) {
   setTimeout(() => { try { leafletMapInstance?.invalidateSize(); } catch (_) {} }, 50);
 }
 
+// Gentle note when a traced route is long: shorter ratings are more precise
+const LONG_ROUTE_M = 500;
+function renderLongRouteNote() {
+  const box = byId('long-route-note');
+  if (!box) return;
+  const isNew = currentSession && !currentSession.isExistingRoad && !currentSession.isEditingSavedEntry && !isSessionReadOnly();
+  const len = isNew ? (computePathLengthMeters(getCurrentPathPoints()) || 0) : 0;
+  const show = len > LONG_ROUTE_M;
+  box.classList.toggle('hidden', !show);
+  box.innerHTML = show ? `<div class="rounded-xl border border-audit-line bg-gray-50 px-3.5 py-2.5 text-xs text-audit-slate">
+      <strong class="text-audit-ink">Long stretch (${len >= 1000 ? (len / 1000).toFixed(1) + ' km' : len + ' m'}).</strong>
+      Ratings are most useful for one block at a time, junction to junction, ideally under ${LONG_ROUTE_M} m. If conditions change along the way, consider rating it as separate stretches.
+    </div>` : '';
+}
+
 function syncAuditMapOverlays(fitToLine = false) {
   renderRoadSidesField();
   renderOverlapWarning();
+  renderLongRouteNote();
   updateBasemapToggleButtonText();
   updateAuditLineSummaryDom();
   if (useLeafletEsri && syncLeafletMapOverlays(fitToLine)) return;
@@ -5544,6 +5777,36 @@ function drawSideFootpathsOnAuditMap() {
 function sideDescription(sub) {
   if (!sub || sub.sideMode !== 'one' || !SIDE_LABELS[sub.side]) return '';
   return `Footpath ${SIDE_CHIP[sub.side].toLowerCase()}`;
+}
+
+// Short note on how much to trust a road's or part's colour
+function freshnessNoteHtml(seg, part = null) {
+  const item = part || seg;
+  if (!item) return '';
+  let msg = '';
+  if (item.stale) msg = `No ratings from the last two years${part ? ' for this part' : ''}, so ${part ? 'it is' : 'the road is'} shown in grey. A fresh rating will bring it back.`;
+  else if ((item.ratingCount ?? item.currentCount) === 1) msg = `Based on a single rating${part ? ' for this part' : ''}, so treat the colour with care.`;
+  else if (item.faded) msg = `Last rated over a year ago, so the line is faded.`;
+  return msg ? `<div class="rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5 text-[11px] text-audit-slate">${msg}</div>` : '';
+}
+
+// Road sidebar: each part of a long road with its own score
+function byPartHtml(seg, slotFilter) {
+  const parts = Array.isArray(seg?.parts) ? seg.parts : [];
+  if (parts.length < 2) return '';
+  const rows = parts.map((part, i) => {
+    const sc = part.stale ? null : getActiveScoreForPart(part, seg, slotFilter);
+    return `<li class="flex items-center gap-2 text-[11px] ${part.faded ? 'opacity-70' : ''}">
+        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${part.stale ? '#9CA3AF' : scoreToColorHex(sc)}"></span>
+        <span class="text-audit-slate">Part ${i + 1}</span>
+        <span class="text-audit-muted tabular-nums">${part.lengthMeters} m · ${part.stale ? 'no recent ratings' : `${part.ratingCount} rating${part.ratingCount === 1 ? '' : 's'}`}${part.faded ? ' · over a year old' : ''}</span>
+        <strong class="ml-auto tabular-nums" style="color:${scoreToColorHex(sc)}">${sc !== null ? sc.toFixed(1) : '—'}</strong>
+      </li>`;
+  }).join('');
+  return `<div class="space-y-1">
+      <div class="text-[11px] font-bold text-audit-ink inline-flex items-center">By part${hintIcon('Different people rated different stretches of this road. Each part is coloured by the median of only the ratings that cover it. Tap a part on the map to see its score.')}</div>
+      <ul class="space-y-1">${rows}</ul>
+    </div>`;
 }
 
 // Road sidebar: medians of ratings that cover one side only (the map colour still uses every rating)
@@ -9003,6 +9266,9 @@ function renderSavedRoadsView() {
     const flagChip = openFlags
       ? `<button type="button" onclick="switchView('account'); setTimeout(() => byId('admin-flags-slot')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)" class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">${openFlags} flag${openFlags === 1 ? '' : 's'}</button>`
       : '';
+    const oldChip = !isRatingCurrent(sub)
+      ? '<span class="px-2 py-0.5 rounded-md bg-gray-200 text-audit-slate text-[10px] font-bold" title="Ratings older than two years no longer count towards the map">Over 2 years old · not counted</span>'
+      : '';
     const accountChip = sub.userId
       ? (sub.userId === currentUserId()
         ? '<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">You</span>'
@@ -9018,6 +9284,7 @@ function renderSavedRoadsView() {
               ${sub.roadId ? `<span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-slate text-[11px] font-bold tabular-nums">Road #${escapeHtml(sub.roadId)}</span>` : ''}
               ${accountChip}
               ${flagChip}
+              ${oldChip}
               <span class="text-sm sm:text-base font-extrabold text-audit-ink truncate">${escapeHtml(sub.roadName || 'Untitled Road')}</span>
               ${zoningBadgeHtml(normalizeZoningValue(sub.zoning))}
               <span class="text-xs text-audit-muted">${escapeHtml(sub.locality || 'Mumbai')} · ${escapeHtml(normalizeDensityValue(sub.density))}${sub.roadSize ? ` · ${escapeHtml(roadSizeShort(sub.roadSize))}` : ''}${sideDescription(sub) ? ` · ${escapeHtml(sideDescription(sub))}` : ''}</span>
