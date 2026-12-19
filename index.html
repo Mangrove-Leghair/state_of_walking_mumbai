@@ -890,7 +890,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261220e" />
+  <link rel="stylesheet" href="tailwind.css?v=20261220i" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1113,7 +1113,7 @@
         <div id="map-legend-row" class="pointer-events-auto flex items-stretch gap-2 max-w-full">
         <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 py-2 shadow-lg w-64 sm:w-72 flex flex-col justify-center">
           <div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-audit-ink mb-1">
-            <span class="whitespace-nowrap inline-flex items-center">Walkability<span class="legend-badgood">&nbsp;rating</span><button type="button" class="ctx-hint" data-hint="Each road's score out of 100, combining 9 parameters such as footpath width, crossings, shade and safety. Red is poor, green is good." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button></span>
+            <span class="whitespace-nowrap inline-flex items-center">Walkability<span class="legend-badgood">&nbsp;rating</span><button type="button" class="ctx-hint" data-hint="Each road's score out of 100, combining 9 parameters such as footpath width, crossings, shade and safety. Red is poor, green is good. A dashed line is based on a single rating; a faded line was last rated over a year ago; a grey dotted line has no ratings from the last two years and needs a fresh one." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button></span>
             <span class="legend-badgood text-audit-muted normal-case tracking-normal font-bold">Bad → Good</span>
           </div>
           <div class="h-2 w-full rounded-full" style="background: linear-gradient(90deg, #4A0404 0%, #991B1B 25%, #D97706 50%, #4D7C0F 75%, #16A34A 100%);"></div>
@@ -1401,7 +1401,7 @@
                         Audited Street Route
                       </span>
                       <span id="map-click-instruction" class="text-[11px] text-audit-muted">
-                        Click the map to place the start of your route.
+                        Click the map to place the start of your route. Rate one block at a time, junction to junction.
                       </span>
                     </div>
                     <div id="path-edit-controls" class="flex items-center gap-1.5 flex-wrap">
@@ -1425,6 +1425,7 @@
                     </div>
                   </div>
 
+                  <div id="long-route-note" class="hidden"></div>
                   <div id="overlap-warning" class="hidden"></div>
                   <div id="existing-roads-legend" class="hidden items-center gap-2 text-[11px] text-audit-slate">
                     <span class="inline-block w-6 h-1.5 rounded-full" style="background:#3B82F6;opacity:.6"></span>
@@ -2173,6 +2174,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261220e"></script>
+  <script src="app.js?v=20261220i"></script>
 </body>
 </html>
