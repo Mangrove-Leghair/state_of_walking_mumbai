@@ -5784,9 +5784,9 @@ function freshnessNoteHtml(seg, part = null) {
   const item = part || seg;
   if (!item) return '';
   let msg = '';
-  if (item.stale) msg = `No ratings from the last two years${part ? ' for this part' : ''}, so ${part ? 'it is' : 'the road is'} shown in grey. A fresh rating will bring it back.`;
-  else if ((item.ratingCount ?? item.currentCount) === 1) msg = `Based on a single rating${part ? ' for this part' : ''}, so treat the colour with care.`;
-  else if (item.faded) msg = `Last rated over a year ago, so the line is faded.`;
+  if (item.stale) msg = 'No ratings in 2 years. Needs a fresh rating.';
+  else if ((item.ratingCount ?? item.currentCount) === 1) msg = 'Only 1 rating so far.';
+  else if (item.faded) msg = 'Last rated over a year ago.';
   return msg ? `<div class="rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5 text-[11px] text-audit-slate">${msg}</div>` : '';
 }
 
