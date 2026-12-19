@@ -743,6 +743,17 @@ function pickZoning(z) {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+// Road size: vehicle lanes in both directions, or a street with no vehicles at all
+const ROAD_SIZE_OPTIONS = [
+  { id: 'pedestrian', label: 'Pedestrian-only (no vehicles)', short: 'Pedestrian-only' },
+  { id: 'lane', label: 'Lane or gali (1 lane)', short: '1 lane' },
+  { id: '2', label: '2 lanes', short: '2 lanes' },
+  { id: '4', label: '4 lanes', short: '4 lanes' },
+  { id: '6plus', label: '6 or more lanes', short: '6+ lanes' }
+];
+const ROAD_SIZE_IDS = ROAD_SIZE_OPTIONS.map(o => o.id);
+function roadSizeShort(id) { return (ROAD_SIZE_OPTIONS.find(o => o.id === id) || {}).short || ''; }
+
 const DENSITY_OPTIONS = [
   'Low Density',
   'Medium Density',
@@ -750,6 +761,17 @@ const DENSITY_OPTIONS = [
 ];
 
 const WIDTH_DENSITY_MATRIX = [
+  {
+    code: 'none',
+    label: 'No footpath, shared with traffic',
+    fullLabel: 'No footpath, people walk among traffic',
+    criteria: 'There is no footpath and vehicles use the street, so people have to walk on the road or its edge.',
+    scores: {
+      'Low Density': 0,
+      'Medium Density': 0,
+      'High Density': 0
+    }
+  },
   {
     code: 'lt_0_9',
     label: '< 0.9 m',
@@ -837,6 +859,17 @@ const WIDTH_DENSITY_MATRIX = [
       'Medium Density': 100,
       'High Density': 100
     }
+  },
+  {
+    code: 'pedestrian',
+    label: 'Pedestrian-only street',
+    fullLabel: 'Pedestrian-only street (set by Road size)',
+    criteria: 'The whole street is for people on foot: vehicles are banned or physically kept out, so no separate footpath is needed.',
+    scores: {
+      'Low Density': 100,
+      'Medium Density': 100,
+      'High Density': 100
+    }
   }
 ];
 
@@ -906,9 +939,11 @@ function inferWidthBandCodeFromScore(scoreVal, density = 'Medium Density') {
   const d = normalizeDensityValue(density);
   const n = Number(scoreVal);
   if (!Number.isFinite(n)) return '2_0_to_3_0';
-  let bestBand = WIDTH_DENSITY_MATRIX[0];
+  const isSpecial = code => code === 'none' || code === 'pedestrian';
+  let bestBand = WIDTH_DENSITY_MATRIX.find(b => !isSpecial(b.code));
   let bestDiff = Infinity;
   WIDTH_DENSITY_MATRIX.forEach(band => {
+    if (isSpecial(band.code)) return;
     const s = computeMatrixWidthScore(band.code, d);
     const diff = Math.abs(s - n);
     if (diff < bestDiff) {
@@ -1060,6 +1095,7 @@ const PARAMETERS = [
     id: 'footpath',
     name: 'Footpath width',
     weight: 17,
+    hint: 'No footpath and vehicles use the street? Choose "No footpath, people walk among traffic". For a street with no vehicles, set Road size to pedestrian-only instead.',
     textFieldLabel: 'Footpath width Notes',
     textFieldPlaceholder: 'Describe total footpath width or any obstacles on the edge...',
     levels: getWidthLevelsForDensity('Medium Density')
@@ -1068,7 +1104,7 @@ const PARAMETERS = [
     id: 'continuity',
     name: 'Continuity, Kerbs & Obstacles',
     weight: 13,
-    hint: 'Common obstacles: vendors, parking, bus stops, poles, entrance ramps. Count them only if they get in the way of walking. Ramps count only at crossings and junctions.',
+    hint: 'Common obstacles: vendors, parking, bus stops, poles, entrance ramps. Count them only if they get in the way of walking. Ramps count only at crossings and junctions. Where the footpath is missing for part of the stretch, treat each gap as a place you must step off.',
     textFieldLabel: 'Continuity, Kerbs & Obstacles Notes',
     textFieldPlaceholder: 'Note gaps in the footpath, missing crossing ramps, or what is in the way...',
     levels: [
@@ -1728,6 +1764,14 @@ function createBlankSession(options = {}) {
     zoning,
     density,
     widthBandCode: typeof opts.widthBandCode === 'string' ? opts.widthBandCode : null,
+    noFootpath: opts.widthBandCode === 'none',
+    roadSize: ROAD_SIZE_IDS.includes(opts.roadSize) ? opts.roadSize : null,
+    sideMode: opts.sideMode === 'one' ? 'one' : 'both',
+    side: ['N', 'S', 'E', 'W'].includes(opts.side) ? opts.side : null,
+    sideRole: ['worse', 'other'].includes(opts.sideRole) ? opts.sideRole : null,
+    // Existing roads keep their road size, unless they never had one
+    roadSizeFromRoad: Boolean(opts.isExistingRoad && ROAD_SIZE_IDS.includes(opts.roadSize)),
+    pedestrianStreet: opts.roadSize === 'pedestrian' || opts.widthBandCode === 'pedestrian',
     pathCoords,
     startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
     stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
@@ -1780,9 +1824,13 @@ function normalizeSubmission(raw) {
 
   const rawFootpathScore = raw.scores?.footpath ?? raw.params?.footpath?.score;
   const hasRawFootpath = rawFootpathScore !== null && rawFootpathScore !== undefined && rawFootpathScore !== '' && Number.isFinite(Number(rawFootpathScore));
-  const inferredBand = typeof raw.widthBandCode === 'string' && WIDTH_DENSITY_MATRIX.some(b => b.code === raw.widthBandCode)
+  let inferredBand = typeof raw.widthBandCode === 'string' && WIDTH_DENSITY_MATRIX.some(b => b.code === raw.widthBandCode)
     ? raw.widthBandCode
     : (hasRawFootpath ? inferWidthBandCodeFromScore(Number(rawFootpathScore), density) : null);
+
+  const normRoadSize = ROAD_SIZE_IDS.includes(raw.roadSize) ? raw.roadSize : (inferredBand === 'pedestrian' ? 'pedestrian' : null);
+  if (normRoadSize === 'pedestrian') inferredBand = 'pedestrian';
+  else if (inferredBand === 'pedestrian') inferredBand = null;
 
   const scores = {};
   const notes = {};
@@ -1802,6 +1850,8 @@ function normalizeSubmission(raw) {
       const hasSc = rawScore !== null && rawScore !== undefined && rawScore !== '';
       const parsed = hasSc ? Number(rawScore) : null;
       scores[p.id] = hasSc && validScores.includes(parsed) ? parsed : null;
+      // No footpath means there is no path to be continuous
+      if (p.id === 'continuity' && inferredBand === 'none') scores.continuity = 0;
     }
     notes[p.id] = typeof raw.notes?.[p.id] === 'string'
       ? raw.notes[p.id]
@@ -1826,6 +1876,12 @@ function normalizeSubmission(raw) {
     zoning,
     density,
     widthBandCode: inferredBand,
+    noFootpath: inferredBand === 'none',
+    roadSize: normRoadSize,
+    pedestrianStreet: normRoadSize === 'pedestrian',
+    sideMode: raw.sideMode === 'one' ? 'one' : 'both',
+    side: raw.sideMode === 'one' && ['N', 'S', 'E', 'W'].includes(raw.side) ? raw.side : null,
+    sideRole: raw.sideMode === 'one' ? (raw.sideRole === 'other' ? 'other' : 'worse') : null,
     pathCoords,
     startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
     stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
@@ -1937,6 +1993,9 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
       zoning: normalizedSub.zoning,
       density: normalizedSub.density,
       widthBandCode: normalizedSub.widthBandCode,
+      roadSize: normalizedSub.roadSize || null,
+      side: normalizedSub.sideMode === 'one' ? normalizedSub.side : null,
+      sideRole: normalizedSub.sideRole || null,
       reviewerName: getEffectiveReviewerName(normalizedSub.reviewerName),
       userId: normalizedSub.userId || null,
       score,
@@ -1990,11 +2049,13 @@ function finalizeSegmentMedians(seg) {
   const latestSub = subs[0] || null;
   const zoning = normalizeZoningValue(latestSub?.zoning || seg.zoning);
   const density = normalizeDensityValue(latestSub?.density || seg.density);
+  const roadSize = (subs.find(s => ROAD_SIZE_IDS.includes(s.roadSize)) || {}).roadSize || null;
 
   return {
     ...seg,
     zoning,
     density,
+    roadSize,
     slotMedians,
     overallMedian,
     paramMedians,
@@ -2046,6 +2107,9 @@ async function upsertSubmissionToSupabase(sub, medianRating, isEdit = false) {
       locality: (sub.locality || 'Mumbai').trim(),
       zoning: sub.zoning,
       density: sub.density,
+      width_band: sub.widthBandCode || null,
+      road_size: sub.roadSize || null,
+      road_side: sub.sideMode === 'one' && SIDE_LABELS[sub.side] ? sub.side : 'both',
       personal_safety: hasRecordedScore(sub.scores?.personal_safety) ? Number(sub.scores.personal_safety) : null,
       accessibility: hasRecordedScore(sub.scores?.accessibility) ? Number(sub.scores.accessibility) : null,
       safety_eyes: sub.safetyDetail && sub.safetyDetail.eyes !== null && sub.safetyDetail.eyes !== undefined ? Number(sub.safetyDetail.eyes) : null,
@@ -2058,6 +2122,12 @@ async function upsertSubmissionToSupabase(sub, medianRating, isEdit = false) {
     };
     if (!fullRow.user_id) delete fullRow.user_id;
     let { error } = await writeRow(fullRow);
+
+    // Database not updated for width_band yet: retry without it before falling back further
+    if (error && /width_band|road_size|road_side/i.test(String(error.message || ''))) {
+      const { width_band, road_size, road_side, ...withoutNew } = fullRow;
+      ({ error } = await writeRow(withoutNew));
+    }
 
     if (error && /column|schema cache/i.test(String(error.message || ''))) {
       const fallbackRow = {
@@ -2446,6 +2516,7 @@ function buildRatingSessionForSegment(seg, bypassPicker) {
     locality: seg.locality,
     zoning: seg.zoning,
     density: seg.density,
+    roadSize: seg.roadSize,
     auditDate: getTodayIsoDate(),
     stretchNotes: seg.stretchNotes || '',
     pathCoords: seg.pathCoords,
@@ -3421,7 +3492,8 @@ function renderInspectorForSegment(segId, slotFilter) {
         <span class="px-2 py-0.5 rounded-md bg-white/90 border border-audit-line font-bold text-audit-ink">
           Density: ${escapeHtml(seg.density)}
         </span>
-        <span class="text-audit-slate">${hintIcon('Zoning is the main land use along the road. Density is how many people walk there: busier streets need wider footpaths to score well.')}</span>
+        ${seg.roadSize ? `<span class="px-2 py-0.5 rounded-md bg-white/90 border border-audit-line font-bold text-audit-ink">${escapeHtml(roadSizeShort(seg.roadSize))}</span>` : ''}
+        <span class="text-audit-slate">${hintIcon('Zoning is the main land use along the road. Density is how many people walk there: busier streets need wider footpaths to score well. Road size is the number of vehicle lanes, or pedestrian-only.')}</span>
       </div>
 
       <div class="flex items-baseline justify-between gap-3">
@@ -3436,6 +3508,7 @@ function renderInspectorForSegment(segId, slotFilter) {
       <div class="w-full h-2.5 rounded-full bg-black/10 overflow-hidden">
         <div class="h-full rounded-full transition-all" style="width:${activeScore !== null ? Math.max(0, Math.min(100, activeScore)) : 0}%; background-color:${barColor}"></div>
       </div>
+      ${bySideHtml(seg)}
 
       <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-audit-slate tabular-nums">
         <div><span class="text-audit-muted">Road ID:</span> <strong>#${escapeHtml(seg.roadId)}</strong></div>
@@ -4086,7 +4159,7 @@ async function buildReportCardPdf(submissionId) {
     const has = hasRecordedScore(val);
     const rgb = has ? hexToRgbArray(scoreToColorHex(Number(val))) : C.muted;
     let criteria = '';
-    if (has && p.id !== 'footpath') {
+    if (has && p.id !== 'footpath' && !(p.id === 'continuity' && (sub.noFootpath || sub.widthBandCode === 'none'))) {
       const critScore = p.id === 'personal_safety' && sub.safetyDetail && sub.safetyDetail.eyes !== null ? sub.safetyDetail.eyes : val;
       criteria = getParameterLevels(p, density).find(l => Number(l.score) === Number(critScore))?.criteria || '';
     }
@@ -4094,7 +4167,7 @@ async function buildReportCardPdf(submissionId) {
     const textX = M + PAD + BADGE_W + 4;
     const textW = M + CW - PAD - rightW - 3 - textX;
     const nameLines = wrap(p.name, textW, 11.5, 'bold');
-    const levelLines = wrap(getParamLevelLabel(p, val, density, sub.safetyDetail), textW, 9.5, 'normal');
+    const levelLines = wrap(getParamLevelLabel(p, val, density, sub.safetyDetail, sub), textW, 9.5, 'normal');
     const critLines = criteria ? wrap(criteria, textW, 9, 'normal') : [];
     const stackH = nameLines.length * lh(11.5) + levelLines.length * lh(9.5) + critLines.length * lh(9);
     const noteLines = noteText ? wrap(`Notes: ${noteText}`, CW - 2 * PAD - 9, 9.5, 'normal') : [];
@@ -4271,6 +4344,13 @@ function showSubmitFeedbackCard(message, tone = 'success', opts = {}) {
   }
   const mapBtn = byId('view-on-map-btn');
   if (mapBtn) mapBtn.classList.toggle('hidden', tone !== 'success');
+  const otherBtn = byId('rate-other-side-btn');
+  if (otherBtn) {
+    const sid = opts && opts.otherSideFrom ? String(opts.otherSideFrom) : '';
+    otherBtn.dataset.submissionId = sid;
+    otherBtn.textContent = opts && opts.otherSideLabel ? `Rate the ${opts.otherSideLabel} too` : 'Rate the other side too';
+    otherBtn.classList.toggle('hidden', !sid || tone !== 'success');
+  }
   card.className = 'rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 submit-flash ';
   if (tone === 'success') {
     card.className += 'bg-emerald-50 text-emerald-950 border-emerald-300';
@@ -4459,6 +4539,7 @@ function resetFreshBlankSession() {
         locality: seg.locality,
         zoning: seg.zoning,
         density: seg.density,
+        roadSize: seg.roadSize,
         auditDate: seg.auditDate || getTodayIsoDate(),
         stretchNotes: seg.stretchNotes || '',
         pathCoords: seg.pathCoords,
@@ -4863,6 +4944,7 @@ function syncLeafletMapOverlays(fitToLine = false) {
 
     if (fitToLine && boundsPts.length >= 2) map.fitBounds(boundsPts, { padding: [28, 28], maxZoom: 16 });
     else if (fitToLine && boundsPts.length === 1) map.setView(boundsPts[0], Math.max(map.getZoom(), 14));
+    drawSideFootpathsOnAuditMap();
     return true;
   } catch (_) {
     return false;
@@ -4870,6 +4952,7 @@ function syncLeafletMapOverlays(fitToLine = false) {
 }
 
 function syncAuditMapOverlays(fitToLine = false) {
+  renderRoadSidesField();
   updateBasemapToggleButtonText();
   updateAuditLineSummaryDom();
   if (useLeafletEsri && syncLeafletMapOverlays(fitToLine)) return;
@@ -4959,12 +5042,287 @@ function syncAuditMapOverlays(fitToLine = false) {
   ctx.restore();
 }
 
+// ---- Sides of the road ----
+// Sides are stored as compass footpaths (N/S/E/W) but named by the traffic beside them.
+// Traffic keeps left in India, so the west footpath of a north–south road runs along the northbound lane.
+const SIDE_LABELS = { W: 'Northbound side', E: 'Southbound side', N: 'Eastbound side', S: 'Westbound side' };
+const SIDE_CHIP = { W: 'Along northbound lane', E: 'Along southbound lane', N: 'Along eastbound lane', S: 'Along westbound lane' };
+const SIDE_COMPASS = { W: 'west footpath', E: 'east footpath', N: 'north footpath', S: 'south footpath' };
+const SIDE_OPPOSITE = { N: 'S', S: 'N', E: 'W', W: 'E' };
+
+// Which pair of sides a traced route has: a road running north–south has an east and a west side
+function routeSidePair(points) {
+  const pts = Array.isArray(points) ? points.filter(p => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)) : [];
+  if (pts.length < 2) return null;
+  const a = pts[0], b = pts[pts.length - 1];
+  const dLat = b.lat - a.lat;
+  const dLng = (b.lng - a.lng) * Math.cos((a.lat * Math.PI) / 180);
+  if (Math.abs(dLat) < 1e-7 && Math.abs(dLng) < 1e-7) return null;
+  return Math.abs(dLng) >= Math.abs(dLat) ? ['N', 'S'] : ['W', 'E'];
+}
+
+// Unit vectors (east, north) for each compass footpath
+const SIDE_VEC = { N: [0, 1], S: [0, -1], E: [1, 0], W: [-1, 0] };
+
+// Route direction from Start to Stop in local metres (east, north)
+function routeVectorMeters(pts) {
+  if (!Array.isArray(pts) || pts.length < 2) return null;
+  const a = pts[0], b = pts[pts.length - 1];
+  const dx = (b.lng - a.lng) * 111320 * Math.cos((a.lat * Math.PI) / 180);
+  const dy = (b.lat - a.lat) * 110540;
+  const len = Math.hypot(dx, dy);
+  return len > 0 ? { dx: dx / len, dy: dy / len } : null;
+}
+
+// Which compass footpath is on your left when walking from Start to Stop
+function leftSideCode(pts, pair) {
+  const v = routeVectorMeters(pts);
+  if (!v || !pair) return null;
+  const left = [-v.dy, v.dx];
+  return pair.reduce((best, code) => {
+    const d = SIDE_VEC[code][0] * left[0] + SIDE_VEC[code][1] * left[1];
+    return d > best.d ? { code, d } : best;
+  }, { code: null, d: -Infinity }).code;
+}
+
+// Small diagram of the traced road, turned to match the map, with two tappable footpaths
+function sideDiagramSvg(pts, pair, selected, readOnly) {
+  const v = routeVectorMeters(pts);
+  const leftCode = leftSideCode(pts, pair);
+  if (!v || !leftCode) return '';
+  const rightCode = pair.find(c => c !== leftCode);
+  const W = 340, H = 210, cx = W / 2, cy = H / 2;
+  const ux = v.dx, uy = -v.dy;          // along the road, in screen coordinates (y down)
+  const nx = uy, ny = -ux;              // towards the left footpath, in screen coordinates
+  const roadHalf = 16, fpGap = 3, fpW = 12;
+  // Road length that fits the box whichever way it points (room left for Start/Stop and labels)
+  const L = Math.min(110, (W / 2 - 44) / Math.max(Math.abs(ux), 0.01), (H / 2 - 34) / Math.max(Math.abs(uy), 0.01));
+  const pt = (a, b) => `${(cx + ux * a + nx * b).toFixed(1)},${(cy + uy * a + ny * b).toFixed(1)}`;
+  const quad = (b0, b1) => `${pt(-L, b0)} ${pt(L, b0)} ${pt(L, b1)} ${pt(-L, b1)}`;
+  const fp = (code, sign) => {
+    const on = selected === code;
+    const b0 = sign * (roadHalf + fpGap), b1 = sign * (roadHalf + fpGap + fpW);
+    return `<polygon points="${quad(b0, b1)}" fill="${on ? '#FDC700' : '#E5E7EB'}" stroke="${on ? '#14181F' : '#9CA3AF'}" stroke-width="${on ? 2 : 1.2}"
+        ${readOnly ? '' : `onclick="setRoadSide('${code}')" style="cursor:pointer"`} role="button" aria-label="${escapeAttr(SIDE_CHIP[code] + ', ' + SIDE_COMPASS[code])}"><title>${escapeHtml(SIDE_CHIP[code])} (${escapeHtml(SIDE_COMPASS[code])})</title></polygon>`;
+  };
+  // Lane arrows: traffic keeps left, so the lane next to the left footpath flows from Start to Stop
+  const arrow = (along0, along1, off) => {
+    const [x0, y0] = pt(along0, off).split(',').map(Number), [x1, y1] = pt(along1, off).split(',').map(Number);
+    const ang = Math.atan2(y1 - y0, x1 - x0), h = 5;
+    const hx1 = x1 - h * Math.cos(ang - 0.5), hy1 = y1 - h * Math.sin(ang - 0.5);
+    const hx2 = x1 - h * Math.cos(ang + 0.5), hy2 = y1 - h * Math.sin(ang + 0.5);
+    return `<path d="M${x0},${y0} L${x1},${y1} M${hx1.toFixed(1)},${hy1.toFixed(1)} L${x1},${y1} L${hx2.toFixed(1)},${hy2.toFixed(1)}" stroke="#FFFFFF" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>`;
+  };
+  // Label beside its footpath: to the side for upright roads, above/below for flat ones
+  const label = (code, sign) => {
+    const dirX = nx * sign, dirY = ny * sign;
+    let [x, y] = pt(0, sign * (roadHalf + fpGap + fpW + 8)).split(',').map(Number);
+    let anchor = 'middle';
+    if (dirX > 0.45) anchor = 'start';
+    else if (dirX < -0.45) anchor = 'end';
+    if (anchor === 'middle') y += dirY > 0 ? 8 : -16;
+    else y -= 4;
+    x = Math.max(anchor === 'end' ? 120 : 6, Math.min(anchor === 'start' ? W - 120 : W - 6, x));
+    y = Math.max(12, Math.min(H - 16, y));
+    const on = selected === code;
+    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="${on ? 800 : 700}" fill="#14181F" ${readOnly ? '' : `onclick="setRoadSide('${code}')" style="cursor:pointer"`}>${escapeHtml(SIDE_CHIP[code])}<tspan x="${x.toFixed(1)}" dy="12" font-size="9.5" font-weight="600" fill="#6B7280">${escapeHtml(SIDE_COMPASS[code])}</tspan></text>`;
+  };
+  // Start/Stop words sit just past the ends of the road, along its line
+  const endLabel = (word, sign) => {
+    let [x, y] = pt(sign * (L + 25), 0).split(',').map(Number);
+    x = Math.max(16, Math.min(W - 16, x)); y = Math.max(10, Math.min(H - 4, y + 3.5));
+    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#14181F">${word}</text>`;
+  };
+  const [sx, sy] = pt(-L - 2, 0).split(',').map(Number);
+  const [ex, ey] = pt(L + 2, 0).split(',').map(Number);
+  return `<svg viewBox="0 0 ${W} ${H}" class="w-full max-w-sm h-auto select-none" role="group" aria-label="Choose a footpath">
+      <polygon points="${quad(-roadHalf, roadHalf)}" fill="#4B5563"/>
+      <line x1="${pt(-L, 0).split(',')[0]}" y1="${pt(-L, 0).split(',')[1]}" x2="${pt(L, 0).split(',')[0]}" y2="${pt(L, 0).split(',')[1]}" stroke="#FDC700" stroke-width="1.5" stroke-dasharray="7 6"/>
+      ${arrow(-34, 6, roadHalf / 2)}${arrow(34, -6, -roadHalf / 2)}
+      ${fp(leftCode, 1)}${fp(rightCode, -1)}
+      <circle cx="${sx}" cy="${sy}" r="7" fill="#FDC700" stroke="#14181F" stroke-width="2"/>
+      <circle cx="${ex}" cy="${ey}" r="7" fill="#14181F" stroke="#FFFFFF" stroke-width="2"/>
+      ${endLabel('Start', -1)}${endLabel('Stop', 1)}
+      ${label(leftCode, 1)}${label(rightCode, -1)}
+      <g transform="translate(${W - 18},20)"><path d="M0,-11 L5,4 L0,1 L-5,4 Z" fill="#14181F"/><text x="0" y="16" text-anchor="middle" font-size="9" font-weight="800" fill="#14181F">N</text></g>
+    </svg>`;
+}
+
+// On the route map: both footpaths as lines beside the route; the chosen one in yellow
+let leafletSideLayers = [];
+function drawSideFootpathsOnAuditMap() {
+  const map = leafletMapInstance;
+  leafletSideLayers.forEach(l => { try { l.remove(); } catch (_) {} });
+  leafletSideLayers = [];
+  if (!map || !window.L || !currentSession || currentSession.sideMode !== 'one') return;
+  const pts = getCurrentPathPoints();
+  const pair = routeSidePair(pts);
+  if (!pair) return;
+  const smooth = pts.length >= 3 ? buildSmoothCurve(pts, 14) : pts;
+  const lat0 = smooth[0].lat;
+  const mx = 111320 * Math.cos((lat0 * Math.PI) / 180), my = 110540;
+  const offsetLine = (code) => {
+    const [vx, vy] = SIDE_VEC[code];
+    return smooth.map((p, i) => {
+      const a = smooth[Math.max(0, i - 1)], b = smooth[Math.min(smooth.length - 1, i + 1)];
+      let tx = (b.lng - a.lng) * mx, ty = (b.lat - a.lat) * my;
+      const len = Math.hypot(tx, ty) || 1; tx /= len; ty /= len;
+      let nxm = -ty, nym = tx;                     // a normal to the road here
+      if (nxm * vx + nym * vy < 0) { nxm = -nxm; nym = -nym; } // point it towards the chosen footpath
+      const d = 11;
+      return [p.lat + (nym * d) / my, p.lng + (nxm * d) / mx];
+    });
+  };
+  pair.forEach(code => {
+    const on = currentSession.side === code;
+    const line = window.L.polyline(offsetLine(code), {
+      color: on ? '#FDC700' : '#9CA3AF', weight: on ? 6 : 4, opacity: on ? 1 : 0.8, dashArray: on ? null : '6 6', lineCap: 'round'
+    }).addTo(map);
+    line.bindTooltip(`${SIDE_CHIP[code]} (${SIDE_COMPASS[code]})`, { sticky: true });
+    if (!isSessionReadOnly()) line.on('click', (e) => { if (e && e.originalEvent) window.L.DomEvent.stop(e.originalEvent); setRoadSide(code); });
+    leafletSideLayers.push(line);
+  });
+}
+
+function sideDescription(sub) {
+  if (!sub || sub.sideMode !== 'one' || !SIDE_LABELS[sub.side]) return '';
+  return `${SIDE_LABELS[sub.side]}${sub.sideRole === 'other' ? ' (other side)' : ' (worse)'}`;
+}
+
+// Road sidebar: medians of ratings that cover one side only (the map colour still uses every rating)
+function bySideHtml(seg) {
+  const recs = (seg && Array.isArray(seg.submissions) ? seg.submissions : []).filter(r => SIDE_LABELS[r.side] && hasRecordedScore(r.score));
+  if (!recs.length) return '';
+  const groups = new Map();
+  recs.forEach(r => { if (!groups.has(r.side)) groups.set(r.side, []); groups.get(r.side).push(Number(r.score)); });
+  const parts = Array.from(groups.entries()).map(([side, vals]) => {
+    const med = computeMedian(vals);
+    return `<span class="inline-flex items-baseline gap-1"><span class="text-audit-slate">${escapeHtml(SIDE_LABELS[side])}</span><strong class="tabular-nums" style="color:${scoreToColorHex(med)}">${med.toFixed(1)}</strong><span class="text-audit-muted">(${vals.length})</span></span>`;
+  });
+  return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+      <span class="font-bold text-audit-ink inline-flex items-center">By side${hintIcon('Medians of ratings that cover one side of the road only. The number in brackets is how many ratings. The road\'s colour on the map still uses every rating.')}</span>
+      ${parts.join('<span class="text-audit-line">|</span>')}
+    </div>`;
+}
+
+function renderRoadSidesField() {
+  const box = byId('road-sides-field');
+  if (!box || !currentSession) return;
+  const readOnly = isSessionReadOnly();
+  const mode = currentSession.sideMode === 'one' ? 'one' : 'both';
+  const pair = routeSidePair(getCurrentPathPoints());
+  if (currentSession.side && (!pair || !pair.includes(currentSession.side))) currentSession.side = null;
+  const chip = (on, label, onclick) => `<button type="button" role="radio" aria-checked="${on}" ${readOnly ? 'disabled' : ''} onclick="${onclick}"
+      class="px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accentSoft border-audit-accent text-audit-ink ring-1 ring-audit-accent' : 'bg-white border-gray-300 text-audit-slate hover:bg-gray-50'}">${label}</button>`;
+  const isOther = currentSession.sideRole === 'other';
+  let html = `<div role="radiogroup" aria-label="Sides of the road" class="grid grid-cols-2 gap-2">
+      ${chip(mode === 'both', 'Yes, similar', "setRoadSideMode('both')")}
+      ${chip(mode === 'one', isOther ? 'No, rating one side' : 'No, one side is worse', "setRoadSideMode('one')")}
+    </div>`;
+  if (mode === 'one') {
+    if (!pair) {
+      html += `<p class="text-[11px] font-semibold text-audit-ink bg-audit-accentSoft/70 border border-audit-accent/60 rounded-lg px-2.5 py-1.5">Trace the road on the map from where you started to where you stopped. A small drawing will appear here so you can tap the worse footpath.</p>`;
+    } else {
+      html += `<div class="rounded-xl border border-audit-line bg-gray-50 p-3 space-y-1">
+          <div class="text-[11px] font-bold text-audit-slate">${isOther ? 'Tap the footpath you are rating.' : 'Tap the footpath that is worse.'}
+            <span class="font-semibold text-audit-muted">The road is drawn the way it runs on the map, from Start to Stop.</span></div>
+          <div class="flex justify-center">${sideDiagramSvg(getCurrentPathPoints(), pair, currentSession.side, readOnly)}</div>
+          <div class="text-[11px] text-center font-bold ${currentSession.side ? 'text-audit-ink' : 'text-audit-muted'}">${currentSession.side ? `Selected: ${SIDE_CHIP[currentSession.side]} (${SIDE_COMPASS[currentSession.side]})` : 'No footpath selected yet'}</div>
+        </div>
+        <p class="text-[11px] text-audit-muted">${isOther
+          ? 'This rating is for the other side of the road. Change anything that is different from your first rating.'
+          : 'Answer the rest of the form for this footpath. After you submit, you can rate the other side too if you like.'}</p>`;
+    }
+  }
+  box.innerHTML = html;
+  drawSideFootpathsOnAuditMap();
+}
+
+function setRoadSideMode(mode) {
+  if (!currentSession || isSessionReadOnly()) return;
+  markAuditFormDirty();
+  currentSession.sideMode = mode === 'one' ? 'one' : 'both';
+  if (currentSession.sideMode === 'both') { currentSession.side = null; currentSession.sideRole = null; }
+  else if (!currentSession.sideRole) currentSession.sideRole = 'worse';
+  renderRoadSidesField();
+}
+
+function setRoadSide(code) {
+  if (!currentSession || isSessionReadOnly() || !SIDE_LABELS[code]) return;
+  markAuditFormDirty();
+  currentSession.side = code;
+  renderRoadSidesField();
+}
+
+// After rating the worse side: a second rating for the other side, starting from the first one's answers
+function startOtherSideRating(submissionId) {
+  try {
+    const found = loadSavedSubmissions().find(item => item.submission?.submissionId === String(submissionId || ''));
+    if (!found) return;
+    const first = found.submission;
+    const seg = (allSegments || []).find(s => Number(s.roadId) === Number(first.roadId));
+    if (!seg) return;
+    waypointPlacementPaused = false;
+    roadSourceMode = 'existing';
+    showExistingPicker = false;
+    const session = buildRatingSessionForSegment(seg, true);
+    session.scores = { ...first.scores };
+    session.notes = { ...first.notes };
+    session.safetyDetail = first.safetyDetail ? { ...first.safetyDetail } : session.safetyDetail;
+    session.widthBandCode = first.widthBandCode;
+    session.noFootpath = Boolean(first.noFootpath);
+    session.timingSlot = first.timingSlot;
+    session.auditDate = first.auditDate || session.auditDate;
+    session.reviewerName = first.reviewerName && !isSignedIn() ? first.reviewerName : '';
+    if (!session.roadSize && first.roadSize) { session.roadSize = first.roadSize; session.pedestrianStreet = first.roadSize === 'pedestrian'; }
+    session.sideMode = 'one';
+    session.side = SIDE_OPPOSITE[first.side] || null;
+    session.sideRole = 'other';
+    currentSession = session;
+    hideSubmitFeedbackCard();
+    appMode = 'audit';
+    currentView = 'audit';
+    syncModeAndViewVisibility();
+    renderFieldAuditView();
+    markAuditFormDirty();
+    showBanner(`Rating the ${SIDE_LABELS[session.side] || 'other side'} of "${seg.roadName}". Your first answers are filled in: change what is different.`, 'info', 5500);
+    setTimeout(() => byId('road-sides-field')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
+  } catch (err) {
+    surfaceRuntimeError('Rate the other side', err);
+  }
+}
+
+// Road size changes which footpath options make sense
+function applyRoadSize(value) {
+  if (!currentSession) return;
+  const size = ROAD_SIZE_IDS.includes(value) ? value : null;
+  const wasPedestrian = Boolean(currentSession.pedestrianStreet);
+  currentSession.roadSize = size;
+  currentSession.pedestrianStreet = size === 'pedestrian';
+  if (currentSession.pedestrianStreet) {
+    // The whole street is walkable: footpath width is full marks
+    if (currentSession.noFootpath) currentSession.scores.continuity = null;
+    currentSession.noFootpath = false;
+    currentSession.widthBandCode = 'pedestrian';
+    currentSession.scores.footpath = computeMatrixWidthScore('pedestrian', currentSession.density);
+  } else if (wasPedestrian || currentSession.widthBandCode === 'pedestrian') {
+    currentSession.widthBandCode = null;
+    currentSession.scores.footpath = null;
+  }
+}
+
 function updateRoadMeta(field, value) {
   if (isSessionReadOnly()) return;
-  if (currentSession?.isExistingRoad && field !== 'auditDate') return;
-  if (!['roadName', 'locality', 'stretchNotes', 'auditDate', 'zoning', 'density'].includes(field)) return;
+  if (currentSession?.isExistingRoad && field !== 'auditDate' && !(field === 'roadSize' && !currentSession.roadSizeFromRoad)) return;
+  if (!['roadName', 'locality', 'stretchNotes', 'auditDate', 'zoning', 'density', 'roadSize'].includes(field)) return;
   markAuditFormDirty();
 
+  if (field === 'roadSize') {
+    applyRoadSize(value);
+    renderParameterCards();
+    renderLiveScoreSummary();
+    return;
+  }
   if (field === 'zoning') {
     currentSession.zoning = normalizeZoningValue(value);
   } else if (field === 'density') {
@@ -5048,16 +5406,27 @@ function updateParameterScore(paramId, rawVal) {
 
   if (rawVal === '' || rawVal === null || rawVal === undefined) {
     currentSession.scores[paramId] = null;
-    if (paramId === 'footpath') currentSession.widthBandCode = null;
+    if (paramId === 'footpath') {
+      if (currentSession.noFootpath) currentSession.scores.continuity = null;
+      currentSession.widthBandCode = null;
+      currentSession.noFootpath = false;
+    }
   } else if (paramId === 'footpath') {
-    const band = WIDTH_DENSITY_MATRIX.find(b => b.code === String(rawVal)) || null;
+    if (currentSession.pedestrianStreet) return;
+    const band = WIDTH_DENSITY_MATRIX.find(b => b.code === String(rawVal) && b.code !== 'pedestrian') || null;
     if (!band) return;
+    const wasNone = Boolean(currentSession.noFootpath);
     currentSession.widthBandCode = band.code;
+    currentSession.noFootpath = band.code === 'none';
     currentSession.scores.footpath = computeMatrixWidthScore(
       band.code,
       currentSession.density
     );
+    // No footpath: continuity is 0. Going back to a real width clears that automatic 0.
+    if (currentSession.noFootpath) currentSession.scores.continuity = 0;
+    else if (wasNone) currentSession.scores.continuity = null;
   } else {
+    if (paramId === 'continuity' && currentSession.noFootpath) return;
     const levels = getParameterLevels(paramDef, currentSession.density);
     const validScores = levels.map(l => l.score);
     const numericScore = Number(rawVal);
@@ -5221,6 +5590,15 @@ function renderFieldAuditView() {
       densitySelect.value = DENSITY_OPTIONS.includes(currentSession.density) ? currentSession.density : '';
       densitySelect.disabled = lockMeta;
     }
+    const roadSizeSelect = byId('select-road-size');
+    if (roadSizeSelect) {
+      if (roadSizeSelect.options.length < 2) {
+        roadSizeSelect.insertAdjacentHTML('beforeend', ROAD_SIZE_OPTIONS.map(o => `<option value="${o.id}">${escapeHtml(o.label)}</option>`).join(''));
+      }
+      roadSizeSelect.value = ROAD_SIZE_IDS.includes(currentSession.roadSize) ? currentSession.roadSize : '';
+      roadSizeSelect.disabled = Boolean(readOnly || (isLockedExisting && currentSession.roadSizeFromRoad));
+    }
+    renderRoadSidesField();
     if (revInput) {
       const typedVal = String(currentSession.reviewerName ?? '');
       const hasTyped = typedVal.trim().length > 0;
@@ -5353,7 +5731,7 @@ function renderLiveScoreSummary() {
       <div>
         <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Zoning &amp; Density</div>
         <div class="text-base font-extrabold text-audit-ink mt-1 flex flex-wrap items-center gap-2">
-          ${zoningBadgeHtml(normalizeZoningValue(currentSession.zoning))}<span>${escapeHtml(normalizeDensityValue(currentSession.density))}</span>
+          ${zoningBadgeHtml(normalizeZoningValue(currentSession.zoning))}<span>${escapeHtml(normalizeDensityValue(currentSession.density))}${currentSession.roadSize ? ` · ${escapeHtml(roadSizeShort(currentSession.roadSize))}` : ''}</span>
         </div>
         <div class="text-[11px] text-audit-muted mt-0.5 tabular-nums">${activeSlotObj.label} · ${currentSession.auditDate || getTodayIsoDate()}</div>
       </div>
@@ -5384,6 +5762,20 @@ function renderParameterCards() {
       ? (levels.find(l => l.score === Number(rawScore)) || null)
       : null;
 
+    const noFootpath = Boolean(currentSession.noFootpath);
+    const lockedByNoFootpath = noFootpath && paramDef.id === 'continuity';
+    const pedestrianStreet = Boolean(currentSession.pedestrianStreet);
+    const PED_NOTES = {
+      intersection: 'Pedestrian street: rate the crossings where this street meets roads with traffic, at its ends and side streets.',
+      continuity: 'Pedestrian street: rate obstacles across the whole street, such as vendors, parked bikes or stalls.',
+      surface: 'Pedestrian street: rate the surface of the street itself.',
+      accessibility: 'Pedestrian street: rate how easy the whole street is for wheelchairs, prams and walking aids.'
+    };
+    const roadEdgeNote = noFootpath && (paramDef.id === 'surface' || paramDef.id === 'accessibility')
+      ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">No footpath here: ${paramDef.id === 'surface' ? 'rate the surface at the edge of the road, where people actually walk.' : 'rate how usable the road edge is for wheelchairs, prams and walking aids.'}</p>`
+      : (pedestrianStreet && PED_NOTES[paramDef.id]
+        ? `<p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mb-2">${PED_NOTES[paramDef.id]}</p>`
+        : '');
     const isSafetyParam = paramDef.id === 'personal_safety';
     const safetyDetail = isSafetyParam ? (currentSession.safetyDetail || { eyes: null, lighting: null }) : null;
     const safetyEyes = isSafetyParam ? safetyDetail.eyes : null;
@@ -5399,10 +5791,12 @@ function renderParameterCards() {
         }).join('')}
       </div>` : '';
 
-    const levelOptionsHtml = isWidthParam
+    const levelOptionsHtml = isWidthParam && pedestrianStreet
+      ? `<option value="pedestrian" selected>${scoreEmoji(100)}Pedestrian-only street → 100 / 100 (set by Road size)</option>`
+      : isWidthParam
       ? `
         <option value="" ${!activeBandCode ? 'selected' : ''} disabled>${hasDensityChoice ? '— Choose footpath width —' : '— Select density above first —'}</option>
-        ${WIDTH_DENSITY_MATRIX.map(band => {
+        ${WIDTH_DENSITY_MATRIX.filter(band => band.code !== 'pedestrian').map(band => {
           const matScore = computeMatrixWidthScore(band.code, activeDensity);
           const isSel = activeBandCode === band.code;
           return `
@@ -5412,6 +5806,8 @@ function renderParameterCards() {
           `;
         }).join('')}
       `
+      : lockedByNoFootpath
+      ? `<option value="0" selected>${scoreEmoji(0)}0 · No footpath (set by Footpath width)</option>`
       : `
         <option value="" ${(isSafetyParam ? safetyEyes === null : (!hasScore)) ? 'selected' : ''} disabled>${isSafetyParam ? '— Choose eyes on street —' : '— Choose how easy it is to walk —'}</option>
         ${levels.map(lvl => `
@@ -5421,7 +5817,7 @@ function renderParameterCards() {
         `).join('')}
       `;
 
-    const widthMatrixSummaryBox = isWidthParam && activeBandCode
+    const widthMatrixSummaryBox = isWidthParam && activeBandCode && !pedestrianStreet
       ? `<div class="mt-2 rounded-lg bg-audit-accentSoft/70 border border-audit-accent/80 px-3 py-2 text-[11px] text-audit-ink tabular-nums">
           <strong>Matrix Score (${Number(rawScore)} / 100):</strong> ${escapeHtml(describeMatrixWidthScore(activeBandCode, activeDensity))}
         </div>`
@@ -5440,7 +5836,9 @@ function renderParameterCards() {
       else if (lightOpt.id === 'na') safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Lighting not assessed, so the score is eyes on street alone (${safetyEyes}).`;
       else safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Eyes on street ${safetyEyes} + lighting ${lightOpt.score} (${lightOpt.label}) → average ${Number(rawScore)}.`;
     }
-    const helperTextHtml = isSafetyParam
+    const helperTextHtml = lockedByNoFootpath
+      ? `<p class="text-[11px] text-audit-muted mt-1.5">There is no footpath, so continuity scores 0. Choose a width under Footpath width to rate it.</p>`
+      : isSafetyParam
       ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(safetySummaryText)}</p>`
       : (!isWidthParam && selectedLevelObj
         ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj.criteria)}</p>`
@@ -5474,8 +5872,10 @@ function renderParameterCards() {
             <label for="rubric-select-${paramDef.id}" class="${isWidthParam || isSafetyParam ? 'block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5' : 'sr-only'}">
               ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : (isSafetyParam ? 'Eyes on street' : 'Observable Rubric Level (0–100)')}
             </label>
-            ${paramDef.hint && !isSafetyParam ? `<p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>` : ''}
-            <select id="rubric-select-${paramDef.id}" ${readOnly || (isWidthParam && !hasDensityChoice) ? 'disabled' : 'required'}
+            ${roadEdgeNote}
+            ${isWidthParam && pedestrianStreet ? `<p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mb-2">Pedestrian-only street: the whole street is walkable, so footpath width scores 100. Change Road size to rate a footpath.</p>` : ''}
+            ${paramDef.hint && !isSafetyParam && !lockedByNoFootpath && !(isWidthParam && pedestrianStreet) ? `<p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>` : ''}
+            <select id="rubric-select-${paramDef.id}" ${readOnly || lockedByNoFootpath || (isWidthParam && pedestrianStreet) || (isWidthParam && !hasDensityChoice) ? 'disabled' : 'required'}
               onchange="${isSafetyParam ? "updateSafetyDetail('eyes', this.value)" : `updateParameterScore('${paramDef.id}', this.value); renderParameterCards();`}"
               class="w-full rounded-xl border ${!hasScore && !readOnly ? 'border-rose-300' : 'border-gray-300'} bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
               ${levelOptionsHtml}
@@ -7496,7 +7896,9 @@ async function submitCurrentRoadAudit() {
     }
 
     const missingMeta = !ZONING_OPTIONS.includes(currentSession.zoning) ? ['Zoning', byId('zoning-chips')?.querySelector('button') || zoningSelect]
-      : (!DENSITY_OPTIONS.includes(currentSession.density) ? ['Density Level', densitySelect] : null);
+      : (!DENSITY_OPTIONS.includes(currentSession.density) ? ['Density Level', densitySelect]
+        : (!ROAD_SIZE_IDS.includes(currentSession.roadSize) ? ['Road size', byId('select-road-size')]
+          : (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side] ? ['which side you are rating', byId('road-sides-field')?.querySelector('button')] : null)));
     if (missingMeta) {
       const msg = `Please select ${missingMeta[0]} before submitting.`;
       showBanner(msg, 'warn');
@@ -7611,7 +8013,12 @@ async function submitCurrentRoadAudit() {
       : (isSignedIn() ? ' Added to your contributions.' : ' Tip: create a free account to track your contributions.');
     const successMsg = `Submitted "${finalizedSub.roadName}" (${finalizedSub.submissionId} · Road #${assignedRoadId} · ${scoreLabel}). ${syncNote}${contributionNote}`;
     showBanner(successMsg, 'success', 6000);
-    showSubmitFeedbackCard(successMsg, 'success', { reportSubmissionId: finalizedSub.submissionId });
+    const offerOtherSide = !wasEditingSavedEntry && finalizedSub.sideMode === 'one' && finalizedSub.sideRole === 'worse' && SIDE_LABELS[finalizedSub.side];
+    showSubmitFeedbackCard(successMsg, 'success', {
+      reportSubmissionId: finalizedSub.submissionId,
+      otherSideFrom: offerOtherSide ? finalizedSub.submissionId : '',
+      otherSideLabel: offerOtherSide ? SIDE_LABELS[SIDE_OPPOSITE[finalizedSub.side]].toLowerCase() : ''
+    });
   } catch (err) {
     isSubmittingAudit = false;
     setSubmitButtonVisualState('idle');
@@ -7689,8 +8096,13 @@ function seeSubmissionOnMap(submissionId) {
   }
 }
 
-function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safetyDetail = null) {
+function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safetyDetail = null, sub = null) {
   if (!hasRecordedScore(scoreVal)) return 'Unrecorded';
+  const noFootpath = Boolean(sub && (sub.noFootpath || sub.widthBandCode === 'none'));
+  if (noFootpath && paramDef.id === 'continuity') return '0 · No footpath';
+  if (paramDef.id === 'footpath' && sub && WIDTH_DENSITY_MATRIX.some(b => b.code === sub.widthBandCode)) {
+    return `Width Band: ${getWidthBandByCode(sub.widthBandCode).fullLabel}`;
+  }
   if (paramDef.id === 'personal_safety' && safetyDetail && safetyDetail.eyes !== null && safetyDetail.eyes !== undefined) {
     const eyesLvl = paramDef.levels.find(l => Number(l.score) === Number(safetyDetail.eyes));
     const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
@@ -7726,7 +8138,7 @@ function buildReadOnlySubmissionFormHtml(sub) {
     const barColor = hasSc ? scoreToColorHex(numericScore) : '#94A3B8';
     const barWidth = hasSc ? Math.max(0, Math.min(100, numericScore)) : 0;
     const weightedPts = hasSc ? (numericScore * p.weight) / 100 : 0;
-    const levelLabel = getParamLevelLabel(p, rawScore, density, sub.safetyDetail);
+    const levelLabel = getParamLevelLabel(p, rawScore, density, sub.safetyDetail, sub);
     const noteText = String(sub.notes?.[p.id] || '').trim();
     const weightTooltip = `Parameter weight: ${p.weight}%`;
 
@@ -8192,7 +8604,7 @@ function renderSavedRoadsView() {
               ${flagChip}
               <span class="text-sm sm:text-base font-extrabold text-audit-ink truncate">${escapeHtml(sub.roadName || 'Untitled Road')}</span>
               ${zoningBadgeHtml(normalizeZoningValue(sub.zoning))}
-              <span class="text-xs text-audit-muted">${escapeHtml(sub.locality || 'Mumbai')} · ${escapeHtml(normalizeDensityValue(sub.density))}</span>
+              <span class="text-xs text-audit-muted">${escapeHtml(sub.locality || 'Mumbai')} · ${escapeHtml(normalizeDensityValue(sub.density))}${sub.roadSize ? ` · ${escapeHtml(roadSizeShort(sub.roadSize))}` : ''}${sideDescription(sub) ? ` · ${escapeHtml(sideDescription(sub))}` : ''}</span>
             </div>
             <div class="text-xs text-audit-muted tabular-nums">
               ${escapeHtml(sub.auditDate || '')} · ${escapeHtml((sub.timingSlot || '').toUpperCase())} · Reviewer: ${escapeHtml(getEffectiveReviewerName(sub.reviewerName))}
