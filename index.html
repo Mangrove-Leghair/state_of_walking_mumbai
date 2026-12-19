@@ -886,7 +886,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261219n" />
+  <link rel="stylesheet" href="tailwind.css?v=20261219u" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1179,6 +1179,10 @@
                 Submit rating
               </span>
               <h2 class="text-sm sm:text-lg font-bold text-audit-ink">Rate the walkability of a road.</h2>
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-audit-slate text-[11px] font-bold" title="Typical time to fill in the whole form">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+                About 5 minutes
+              </span>
             </div>
           </div>
           <div id="road-source-toggle" class="flex sm:inline-flex shrink-0 rounded-xl bg-gray-100 p-1 border border-audit-line" role="group" aria-label="New road or existing road">
@@ -1246,6 +1250,14 @@
                   <button type="button" onclick="guardLeaveAuditForm(() => returnToExistingRoadList())" class="underline font-bold text-audit-ink">
                     Change Road
                   </button>
+                </div>
+
+                <!-- Sides of the road: asked first -->
+                <div class="space-y-2 pb-4 border-b border-audit-line">
+                  <span class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate">
+                    Are both sides of the road similar?<button type="button" class="ctx-hint" data-hint="If one side of the road is clearly worse, rate that side. After submitting, you can also rate the other side, but you don't have to. Each side is named by the traffic beside it (traffic keeps left), with the compass footpath underneath. On a one-way road, go by the compass name." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
+                  </span>
+                  <div id="road-sides-field" class="space-y-2"></div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1326,6 +1338,18 @@
                       <option value="High Density">High Density</option>
                     </select>
                     <span class="block text-[11px] text-audit-muted mt-1">Scores footpath width directly from the Width × Density matrix.</span>
+                  </div>
+
+                  <div>
+                    <label for="select-road-size" class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                      Road size<button type="button" class="ctx-hint" data-hint="Count the vehicle lanes in both directions together. Choose pedestrian-only if vehicles are banned or physically kept out of the whole street." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
+                    </label>
+                    <select id="select-road-size"
+                      onchange="updateRoadMeta('roadSize', this.value)"
+                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
+                      <option value="" selected disabled>Select road size</option>
+                    </select>
+                    <span class="block text-[11px] text-audit-muted mt-1">Vehicle lanes in both directions.</span>
                   </div>
                 </div>
 
@@ -1431,6 +1455,10 @@
                     <path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"></path>
                   </svg>
                   <span id="download-report-label">Download report card</span>
+                </button>
+                <button id="rate-other-side-btn" type="button" onclick="startOtherSideRating(this.dataset.submissionId)"
+                  class="hidden px-3 py-1.5 rounded-lg bg-audit-accent text-audit-ink text-xs font-extrabold hover:bg-audit-accentHover transition shrink-0">
+                  Rate the other side too
                 </button>
                 <button id="view-on-map-btn" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))"
                   class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition shrink-0">
@@ -2137,6 +2165,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261219n"></script>
+  <script src="app.js?v=20261219u"></script>
 </body>
 </html>
