@@ -1589,6 +1589,106 @@ function computePathLengthMeters(pts) {
   return Math.round(total);
 }
 
+// =======================================================================
+// ROUTE GEOMETRY: one clean line per road, and how much two routes overlap
+// =======================================================================
+const OVERLAP_NEAR_M = 25;        // points this close to another line count as "on" it
+const OVERLAP_WARN_SHARE = 0.3;   // warn / list when at least this share of a route overlaps
+const GEO_LAT0 = 19.07;           // reference latitude for local metres across the MMR
+const GEO_MX = 111320 * Math.cos((GEO_LAT0 * Math.PI) / 180), GEO_MY = 110540;
+
+function toXY(p) { return { x: p.lng * GEO_MX, y: p.lat * GEO_MY }; }
+function fromXY(q) { return { lat: q.y / GEO_MY, lng: q.x / GEO_MX }; }
+
+// Points every `step` metres along a route (taps can be far apart, so sample the straight parts too)
+function densifyRoute(pts, step = 10) {
+  const out = [];
+  if (!Array.isArray(pts) || pts.length < 2) return out;
+  for (let i = 1; i < pts.length; i++) {
+    const a = toXY(pts[i - 1]), b = toXY(pts[i]);
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const n = Math.max(1, Math.ceil(len / step));
+    for (let k = i === 1 ? 0 : 1; k <= n; k++) {
+      out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+    }
+  }
+  return out;
+}
+
+function distToLineXY(q, lineXY) {
+  let best = Infinity;
+  for (let i = 1; i < lineXY.length; i++) {
+    const a = lineXY[i - 1], b = lineXY[i];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const L2 = dx * dx + dy * dy;
+    let t = L2 ? ((q.x - a.x) * dx + (q.y - a.y) * dy) / L2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(q.x - (a.x + t * dx), q.y - (a.y + t * dy));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function bboxXY(lines, pad = 0) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  lines.forEach(l => l.forEach(q => { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }));
+  return { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad };
+}
+function bboxesTouch(a, b) { return a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1; }
+
+// Share (0–1) of route A (lat/lng points) that lies within OVERLAP_NEAR_M of any of the lines (lat/lng)
+function overlapShare(routePts, lines) {
+  const samples = densifyRoute(routePts, 10);
+  const linesXY = (lines || []).filter(l => Array.isArray(l) && l.length >= 2).map(l => l.map(toXY));
+  if (!samples.length || !linesXY.length) return 0;
+  if (!bboxesTouch(bboxXY([samples]), bboxXY(linesXY, OVERLAP_NEAR_M))) return 0;
+  const near = samples.filter(q => linesXY.some(l => distToLineXY(q, l) <= OVERLAP_NEAR_M)).length;
+  return near / samples.length;
+}
+
+// All lines of a road: its main route plus any added parts
+function segmentLines(seg) {
+  const main = Array.isArray(seg?.pathCoords) && seg.pathCoords.length >= 2 ? [seg.pathCoords] : [];
+  return main.concat(Array.isArray(seg?.extraPaths) ? seg.extraPaths.filter(p => p.length >= 2) : []);
+}
+
+// One road, many traced routes: the longest becomes the main line; from the others, only the
+// parts more than OVERLAP_NEAR_M away from what is already drawn are added.
+function buildRoadGeometry(routes) {
+  const valid = (routes || []).filter(r => Array.isArray(r) && r.length >= 2);
+  if (!valid.length) return { main: [], extras: [], lengthMeters: null };
+  const sorted = valid.slice().sort((a, b) => (computePathLengthMeters(b) || 0) - (computePathLengthMeters(a) || 0));
+  const main = sorted[0];
+  const drawnXY = [main.map(toXY)];
+  const extras = [];
+  sorted.slice(1).forEach(route => {
+    const samples = densifyRoute(route, 8);
+    let run = [];
+    const flush = () => {
+      if (run.length >= 2) {
+        const lenM = run.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - run[i].x, q.y - run[i].y), 0);
+        if (lenM >= OVERLAP_NEAR_M) { extras.push(run.map(fromXY)); drawnXY.push(run.slice()); }
+      }
+      run = [];
+    };
+    samples.forEach((q, i) => {
+      const far = drawnXY.every(l => distToLineXY(q, l) > OVERLAP_NEAR_M);
+      if (far) {
+        // start the added part from the last point on the line, so it joins up
+        if (!run.length && i > 0) run.push(samples[i - 1]);
+        run.push(q);
+      } else if (run.length) {
+        run.push(q);
+        flush();
+      }
+    });
+    flush();
+  });
+  const lengthMeters = Math.round((computePathLengthMeters(main) || 0)
+    + extras.reduce((s, e) => s + (computePathLengthMeters(e) || 0), 0));
+  return { main, extras, lengthMeters };
+}
+
 function buildSmoothCurve(pts, segmentsPerSpan = 14) {
   if (!Array.isArray(pts) || pts.length < 3) return Array.isArray(pts) ? pts : [];
   const curved = [];
@@ -1770,6 +1870,8 @@ function createBlankSession(options = {}) {
     side: ['N', 'S', 'E', 'W'].includes(opts.side) ? opts.side : null,
     sideRole: ['worse', 'other'].includes(opts.sideRole) ? opts.sideRole : null,
     alsoRateOtherSide: false,
+    // Rated roads this new route overlaps that the reviewer said are a different stretch
+    overlapDismissed: Array.isArray(opts.overlapDismissed) ? opts.overlapDismissed.map(Number).filter(Number.isFinite) : [],
     // Existing roads keep their road size, unless they never had one
     roadSizeFromRoad: Boolean(opts.isExistingRoad && ROAD_SIZE_IDS.includes(opts.roadSize)),
     pedestrianStreet: opts.roadSize === 'pedestrian' || opts.widthBandCode === 'pedestrian',
@@ -1883,6 +1985,7 @@ function normalizeSubmission(raw) {
     sideMode: raw.sideMode === 'one' ? 'one' : 'both',
     side: raw.sideMode === 'one' && ['N', 'S', 'E', 'W'].includes(raw.side) ? raw.side : null,
     sideRole: raw.sideMode === 'one' ? (raw.sideRole === 'other' ? 'other' : 'worse') : null,
+    overlapDismissed: Array.isArray(raw.overlapDismissed) ? raw.overlapDismissed.map(Number).filter(Number.isFinite) : [],
     pathCoords,
     startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
     stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
@@ -2016,15 +2119,21 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
         stretchNotes: normalizedSub.stretchNotes || '',
         pathCoords: pts,
         lengthMeters: computePathLengthMeters(pts),
+        routes: [],
         submissions: []
       });
     }
+    grouped.get(roadId).routes.push(pts);
     grouped.get(roadId).submissions.push(record);
   });
 
   return Array.from(grouped.values())
     .sort((a, b) => Number(a.roadId) - Number(b.roadId))
-    .map(group => finalizeSegmentMedians(group));
+    .map(group => {
+      const geom = buildRoadGeometry(group.routes);
+      const { routes, ...rest } = group;
+      return finalizeSegmentMedians({ ...rest, pathCoords: geom.main, extraPaths: geom.extras, lengthMeters: geom.lengthMeters });
+    });
 }
 
 function finalizeSegmentMedians(seg) {
@@ -2650,10 +2759,12 @@ function renderDashboardFallbackCanvas() {
       const color = scoreToColorHex(score);
       const isSel = seg.id === selectedSegmentId;
       const pts = seg.pathCoords.map(toScreen);
+      const extraScreens = (seg.extraPaths || []).map(p => p.map(toScreen));
+      const traceAll = () => [pts, ...extraScreens].forEach(line => line.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
 
       if (isSel) {
         ctx.beginPath();
-        pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+        traceAll();
         ctx.strokeStyle = 'rgba(253, 199, 0, 0.75)';
         ctx.lineWidth = 11;
         ctx.lineCap = 'round';
@@ -2662,7 +2773,7 @@ function renderDashboardFallbackCanvas() {
       }
 
       ctx.beginPath();
-      pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      traceAll();
       ctx.strokeStyle = color;
       ctx.lineWidth = isSel ? 6 : 4.5;
       ctx.lineCap = 'round';
@@ -2878,8 +2989,10 @@ function renderPolylinesOnMap(slotFilter) {
       const isSelected = seg.id === selectedSegmentId;
 
       const displayCoords = seg.pathCoords.length >= 3 ? buildSmoothCurve(seg.pathCoords, 14) : seg.pathCoords;
-      const latLngs = displayCoords.map(pt => [pt.lat, pt.lng]);
-      if (latLngs.length < 2) return;
+      const mainLatLngs = displayCoords.map(pt => [pt.lat, pt.lng]);
+      if (mainLatLngs.length < 2) return;
+      const extraLatLngs = (seg.extraPaths || []).map(p => p.map(pt => [pt.lat, pt.lng])).filter(p => p.length >= 2);
+      const latLngs = extraLatLngs.length ? [mainLatLngs, ...extraLatLngs] : mainLatLngs;
 
       if (isSelected) {
         const halo = window.L.polyline(latLngs, {
@@ -3039,7 +3152,7 @@ function selectSegment(segId, panToSegment = false) {
 
   if (panToSegment && leafletMap && window.L && Array.isArray(seg.pathCoords) && seg.pathCoords.length >= 2) {
     try {
-      const bounds = window.L.latLngBounds(seg.pathCoords.map(p => [p.lat, p.lng]));
+      const bounds = window.L.latLngBounds(segmentLines(seg).flat().map(p => [p.lat, p.lng]));
       leafletMap.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
     } catch (_) {}
   }
@@ -3053,7 +3166,7 @@ function fitMapToAllSegments() {
   const allPts = [];
   (filteredSegments || []).forEach(seg => {
     if (Array.isArray(seg?.pathCoords)) {
-      seg.pathCoords.forEach(pt => allPts.push([pt.lat, pt.lng]));
+      segmentLines(seg).flat().forEach(pt => allPts.push([pt.lat, pt.lng]));
     }
   });
   try {
@@ -4636,7 +4749,9 @@ function drawPickerMap(matches, query = '') {
     (allSegments || []).forEach(seg => {
       if (!seg || !Array.isArray(seg.pathCoords) || seg.pathCoords.length < 2) return;
       const pts = seg.pathCoords.length >= 3 ? buildSmoothCurve(seg.pathCoords, 14) : seg.pathCoords;
-      const latLngs = pts.map(p => [p.lat, p.lng]);
+      const mainLL = pts.map(p => [p.lat, p.lng]);
+      const extraLL = (seg.extraPaths || []).map(p => p.map(q => [q.lat, q.lng])).filter(p => p.length >= 2);
+      const latLngs = extraLL.length ? [mainLL, ...extraLL] : mainLL;
       const on = matchIds.has(seg.id);
       const med = hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
       const color = scoreToColorHex(med);
@@ -4653,7 +4768,7 @@ function drawPickerMap(matches, query = '') {
       line.on('mouseover', () => { line.setStyle({ weight: 9 }); halo.setStyle({ weight: 14 }); });
       line.on('mouseout', () => { line.setStyle({ weight: 6 }); halo.setStyle({ weight: 10 }); });
       pickerLines.set(seg.id, { line, halo, on });
-      if (on) latLngs.forEach(ll => boundsPts.push(ll));
+      if (on) [mainLL, ...extraLL].flat().forEach(ll => boundsPts.push(ll));
     });
     if (boundsPts.length && pickerLastQuery !== query) {
       pickerMap.fitBounds(window.L.latLngBounds(boundsPts), { padding: [28, 28], maxZoom: 16 });
@@ -4952,8 +5067,224 @@ function syncLeafletMapOverlays(fitToLine = false) {
   }
 }
 
+// ---- Admin: overlapping roads ----
+let overlapDecisions = new Set();      // "a|b" pairs marked keep both
+let overlapDecisionsState = 'idle';    // idle | loading | ok | missing
+
+async function loadOverlapDecisions() {
+  if (!isAdminUser() || !isSupabaseReady()) return;
+  overlapDecisionsState = 'loading';
+  try {
+    const { data, error } = await withTimeout(supabaseClient.from('road_overlap_decisions').select('road_a, road_b, decision'), 15000, 'Overlaps');
+    if (error) throw error;
+    overlapDecisions = new Set((Array.isArray(data) ? data : []).map(r => `${Number(r.road_a)}|${Number(r.road_b)}`));
+    overlapDecisionsState = 'ok';
+  } catch (err) {
+    overlapDecisionsState = 'missing';
+  }
+  refreshAdminOverlaps();
+}
+
+function refreshAdminOverlaps() {
+  const slot = byId('admin-overlaps-slot');
+  if (slot) slot.innerHTML = buildAdminOverlapsHtml();
+}
+
+function pairKey(a, b) { const x = Number(a), y = Number(b); return x < y ? `${x}|${y}` : `${y}|${x}`; }
+
+function findOverlappingRoadPairs() {
+  const segs = (allSegments || []).filter(s => segmentLines(s).length);
+  const boxes = segs.map(s => bboxXY(segmentLines(s).map(l => l.map(toXY)), OVERLAP_NEAR_M));
+  const pairs = [];
+  for (let i = 0; i < segs.length; i++) {
+    for (let k = i + 1; k < segs.length; k++) {
+      if (!bboxesTouch(boxes[i], boxes[k])) continue;
+      const a = segs[i], b = segs[k];
+      if (overlapDecisions.has(pairKey(a.roadId, b.roadId))) continue;
+      const shareA = overlapShare(a.pathCoords, segmentLines(b));
+      const shareB = overlapShare(b.pathCoords, segmentLines(a));
+      if (Math.max(shareA, shareB) >= OVERLAP_WARN_SHARE) pairs.push({ a, b, shareA, shareB });
+    }
+  }
+  return pairs.sort((p, q) => Math.max(q.shareA, q.shareB) - Math.max(p.shareA, p.shareB));
+}
+
+function buildAdminOverlapsHtml() {
+  if (isInitialDataLoading) return '<div class="py-4 flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Checking roads…</div>';
+  const pairs = findOverlappingRoadPairs();
+  const note = overlapDecisionsState === 'missing'
+    ? '<div class="text-[11px] text-audit-muted">"Keep both" choices are only remembered in this browser until the latest supabase-setup.sql is run (it adds the road_overlap_decisions table).</div>'
+    : '';
+  if (!pairs.length) return '<div class="rounded-xl border border-dashed border-gray-300 py-4 text-center text-xs text-audit-muted">No overlapping roads.</div>' + note;
+  const roadLabel = s => `<span class="font-extrabold text-audit-ink">${escapeHtml(s.roadName)}</span> <span class="text-audit-muted">#${s.roadId} · ${escapeHtml(s.locality)} · ${s.submissionCount} rating${s.submissionCount === 1 ? '' : 's'}</span>`;
+  return pairs.map(({ a, b, shareA, shareB }) => {
+    // Suggest keeping the road with more ratings
+    const [keep, fold] = b.submissionCount > a.submissionCount ? [b, a] : [a, b];
+    return `
+      <div class="rounded-xl border border-audit-line p-3 sm:p-3.5 space-y-2">
+        <div class="text-xs space-y-0.5">
+          <div>${roadLabel(a)}</div>
+          <div>${roadLabel(b)}</div>
+          <div class="text-[11px] text-audit-muted tabular-nums">${Math.round(shareA * 100)}% of #${a.roadId} runs along #${b.roadId}; ${Math.round(shareB * 100)}% of #${b.roadId} runs along #${a.roadId}.</div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" onclick="showOverlapPairOnMap(${a.roadId}, ${b.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">View on map</button>
+          <button type="button" onclick="mergeRoads(${fold.roadId}, ${keep.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Merge into ${escapeHtml(keep.roadName)} #${keep.roadId}</button>
+          <button type="button" onclick="mergeRoads(${keep.roadId}, ${fold.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Merge into #${fold.roadId} instead</button>
+          <button type="button" onclick="keepBothRoads(${a.roadId}, ${b.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Keep both</button>
+        </div>
+      </div>`;
+  }).join('') + note;
+}
+
+function showOverlapPairOnMap(idA, idB) {
+  const segA = (allSegments || []).find(s => Number(s.roadId) === Number(idA));
+  const segB = (allSegments || []).find(s => Number(s.roadId) === Number(idB));
+  if (!segA) return;
+  switchAppMode('dashboard');
+  setTimeout(() => {
+    selectSegment(segA.id, false);
+    try {
+      const pts = [...segmentLines(segA), ...(segB ? segmentLines(segB) : [])].flat().map(p => [p.lat, p.lng]);
+      if (leafletMap && window.L && pts.length) leafletMap.fitBounds(window.L.latLngBounds(pts), { padding: [40, 40], maxZoom: 17 });
+    } catch (_) {}
+  }, 150);
+}
+
+async function keepBothRoads(idA, idB) {
+  if (!isAdminUser()) return;
+  const key = pairKey(idA, idB);
+  const [a, b] = key.split('|').map(Number);
+  overlapDecisions.add(key);
+  refreshAdminOverlaps();
+  if (!isSupabaseReady()) return;
+  try {
+    const { error } = await supabaseClient.from('road_overlap_decisions').insert({ road_a: a, road_b: b, decision: 'keep_both' });
+    if (error && !/duplicate|unique/i.test(String(error.message || ''))) throw error;
+    showBanner(`Roads #${a} and #${b} will be kept as separate roads.`, 'success', 3500);
+  } catch (err) {
+    overlapDecisionsState = 'missing';
+    refreshAdminOverlaps();
+    showBanner('Kept for now, but the choice could not be saved to the database (run the latest supabase-setup.sql).', 'warn', 6000);
+  }
+}
+
+// Move every rating of one road onto another. Ratings keep their own scores and traced routes.
+async function mergeRoads(fromId, intoId) {
+  if (!isAdminUser()) return;
+  const from = (allSegments || []).find(s => Number(s.roadId) === Number(fromId));
+  const into = (allSegments || []).find(s => Number(s.roadId) === Number(intoId));
+  if (!from || !into) return;
+  const ok = await requestUserConfirmation(
+    'Merge roads?',
+    `Move all ${from.submissionCount} rating${from.submissionCount === 1 ? '' : 's'} of "${from.roadName}" (#${from.roadId}) onto "${into.roadName}" (#${into.roadId})? Scores stay the same; road #${from.roadId} disappears from the map.`,
+    { confirmLabel: 'Merge', cancelLabel: 'Cancel', tone: 'neutral' });
+  if (!ok) return;
+  const saved = loadSavedSubmissions();
+  const moved = [];
+  const next = saved.map(item => {
+    const sub = item.submission;
+    if (!sub || Number(sub.roadId) !== Number(fromId)) return item;
+    const updated = normalizeSubmission({ ...sub, roadId: into.roadId, roadName: into.roadName, locality: into.locality });
+    moved.push(updated);
+    return { ...item, submission: updated };
+  });
+  writeSavedSubmissions(next);
+  allSegments = rebuildSegmentsFromSubmissions(next);
+  persistSegmentsToStorage(allSegments);
+  const target = allSegments.find(s => Number(s.roadId) === Number(into.roadId));
+  const median = target && hasRecordedScore(target.overallMedian) ? Number(target.overallMedian) : null;
+  let failed = 0;
+  for (const sub of moved) {
+    const res = await upsertSubmissionToSupabase(sub, median, true);
+    if (!res.ok) failed += 1;
+  }
+  applyFiltersAndRender();
+  refreshAdminOverlaps();
+  if (currentView === 'saved') renderSavedRoadsView();
+  showBanner(failed
+    ? `Merged here, but ${failed} of ${moved.length} rating${moved.length === 1 ? '' : 's'} could not be saved to the database.`
+    : `Merged ${moved.length} rating${moved.length === 1 ? '' : 's'} into "${into.roadName}" (#${into.roadId}).`, failed ? 'warn' : 'success', 6000);
+}
+
+// ---- Overlap warning while tracing a new road ----
+function findOverlappingRoads(pts, excludeRoadId = null) {
+  if (!Array.isArray(pts) || pts.length < 2) return [];
+  return (allSegments || [])
+    .filter(seg => Number(seg.roadId) !== Number(excludeRoadId))
+    .map(seg => ({ seg, share: overlapShare(pts, segmentLines(seg)) }))
+    .filter(o => o.share >= OVERLAP_WARN_SHARE)
+    .sort((a, b) => b.share - a.share);
+}
+
+function pendingOverlaps() {
+  if (!currentSession || currentSession.isExistingRoad || currentSession.isEditingSavedEntry || isSessionReadOnly()) return [];
+  const dismissed = new Set((currentSession.overlapDismissed || []).map(Number));
+  return findOverlappingRoads(getCurrentPathPoints()).filter(o => !dismissed.has(Number(o.seg.roadId)));
+}
+
+function renderOverlapWarning() {
+  const box = byId('overlap-warning');
+  if (!box) return;
+  const hits = pendingOverlaps();
+  box.classList.toggle('hidden', !hits.length);
+  if (!hits.length) { box.innerHTML = ''; return; }
+  const { seg, share } = hits[0];
+  const more = hits.length > 1 ? ` It also overlaps ${hits.length - 1} other rated road${hits.length > 2 ? 's' : ''}.` : '';
+  box.innerHTML = `
+    <div class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-3 text-xs sm:text-sm text-amber-950 space-y-2.5" role="alert">
+      <div><strong>This route overlaps ${escapeHtml(seg.roadName)}</strong> (${escapeHtml(seg.locality)}, ${seg.submissionCount} rating${seg.submissionCount === 1 ? '' : 's'}), which is already on the map. About ${Math.round(share * 100)}% of your route runs along it.${more}</div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="switchToOverlappingRoad('${escapeAttr(seg.id)}')" class="px-3 py-1.5 rounded-lg bg-audit-ink text-white text-xs font-extrabold hover:bg-gray-800 transition">Rate ${escapeHtml(seg.roadName)} instead</button>
+        <button type="button" onclick="dismissOverlap(${Number(seg.roadId)})" class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-xs font-bold hover:bg-amber-100 transition">It's a different stretch</button>
+      </div>
+    </div>`;
+}
+
+function dismissOverlap(roadId) {
+  if (!currentSession) return;
+  markAuditFormDirty();
+  const set = new Set((currentSession.overlapDismissed || []).map(Number));
+  set.add(Number(roadId));
+  currentSession.overlapDismissed = Array.from(set);
+  renderOverlapWarning();
+}
+
+// Keep everything already answered, but rate the existing road (its route replaces the traced one)
+function switchToOverlappingRoad(segId) {
+  const seg = (allSegments || []).find(s => s.id === segId);
+  if (!seg || !currentSession) return;
+  const prev = currentSession;
+  const session = buildRatingSessionForSegment(seg, true);
+  session.scores = { ...prev.scores };
+  session.notes = { ...prev.notes };
+  session.safetyDetail = prev.safetyDetail ? { ...prev.safetyDetail } : session.safetyDetail;
+  session.timingSlot = prev.timingSlot;
+  session.auditDate = prev.auditDate || session.auditDate;
+  session.reviewerName = prev.reviewerName;
+  if (!session.pedestrianStreet && prev.widthBandCode && prev.widthBandCode !== 'pedestrian') {
+    session.widthBandCode = prev.widthBandCode;
+    session.noFootpath = prev.widthBandCode === 'none';
+  }
+  if (session.pedestrianStreet) { session.widthBandCode = 'pedestrian'; session.scores.footpath = computeMatrixWidthScore('pedestrian', session.density); }
+  else if (session.widthBandCode) session.scores.footpath = computeMatrixWidthScore(session.widthBandCode, session.density);
+  if (session.noFootpath) session.scores.continuity = 0;
+  session.sideMode = prev.sideMode;
+  session.sideRole = prev.sideMode === 'one' ? 'worse' : null;
+  session.side = prev.sideMode === 'one' ? prev.side : null;
+  waypointPlacementPaused = false;
+  roadSourceMode = 'existing';
+  showExistingPicker = false;
+  currentSession = session;
+  renderFieldAuditView();
+  markAuditFormDirty();
+  showBanner(`Now rating ${seg.roadName}. Your answers so far are kept; the road's details and route come from the map.`, 'info', 5500);
+  setTimeout(() => { try { leafletMapInstance?.invalidateSize(); } catch (_) {} }, 50);
+}
+
 function syncAuditMapOverlays(fitToLine = false) {
   renderRoadSidesField();
+  renderOverlapWarning();
   updateBasemapToggleButtonText();
   updateAuditLineSummaryDom();
   if (useLeafletEsri && syncLeafletMapOverlays(fitToLine)) return;
@@ -7001,6 +7332,7 @@ function renderAccountView() {
   setTimeout(renderCertificatePreview, 0);
   if (admin && adminUsersState === 'idle') loadAdminUsers();
   if (admin && adminFlagsState === 'idle') loadAdminFlags();
+  if (admin && overlapDecisionsState === 'idle') loadOverlapDecisions();
 }
 
 function fmtScore1(v) {
@@ -7444,6 +7776,13 @@ function buildAdminPanelHtml() {
           <button type="button" onclick="loadAdminFlags()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
         </div>
         <div id="admin-flags-slot" class="space-y-2 scroll-mt-24">${buildAdminFlagsHtml()}</div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-audit-ink inline-flex items-center">Overlapping roads${hintIcon('Pairs of rated roads whose lines run along each other on the map. Merge moves one road\'s ratings onto the other; Keep both marks them as different stretches so they are not listed again.')}</div>
+        </div>
+        <div id="admin-overlaps-slot" class="space-y-2">${buildAdminOverlapsHtml()}</div>
       </div>
 
       <div class="space-y-2">
@@ -7964,6 +8303,17 @@ async function submitCurrentRoadAudit() {
       showBanner(mmrCheck.message, 'warn');
       showSubmitFeedbackCard(mmrCheck.message, 'warn');
       switchView('audit');
+      focusRouteCard();
+      return;
+    }
+
+    const unresolvedOverlap = pendingOverlaps()[0];
+    if (unresolvedOverlap) {
+      const msg = `Your route overlaps ${unresolvedOverlap.seg.roadName}, which is already rated. Choose "Rate ${unresolvedOverlap.seg.roadName} instead" or "It's a different stretch" above the map.`;
+      showBanner(msg, 'warn');
+      showSubmitFeedbackCard(msg, 'warn');
+      switchView('audit');
+      renderOverlapWarning();
       focusRouteCard();
       return;
     }
