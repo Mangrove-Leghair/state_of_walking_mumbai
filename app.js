@@ -693,12 +693,12 @@ const ZONING_OPTIONS = [
 
 // SimCity-style zoning colours and icons
 const ZONING_STYLE = {
-  'Residential':   { ink: '#15803D', fill: '#16A34A', soft: '#DCFCE7', icon: '<path d="M3 11l9-7 9 7"></path><path d="M5 10v10h14V10"></path><path d="M10 20v-5h4v5"></path>' },
-  'Mixed use':     { ink: '#7E22CE', fill: '#9333EA', soft: '#F3E8FF', icon: '<path d="M4 21V9l8-5 8 5v12"></path><path d="M9 21v-4h6v4"></path><path d="M8 11h2M14 11h2M8 14.5h2M14 14.5h2"></path>' },
-  'Commercial':    { ink: '#1D4ED8', fill: '#2563EB', soft: '#DBEAFE', icon: '<path d="M4 9l1.5-5h13L20 9"></path><path d="M4 9h16v1.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 10.5z"></path><path d="M5 13v7h14v-7"></path><path d="M10 20v-4h4v4"></path>' },
-  'Civic':         { ink: '#0E7490', fill: '#0891B2', soft: '#CFFAFE', icon: '<path d="M3 10l9-6 9 6z"></path><path d="M5 10v9M9.5 10v9M14.5 10v9M19 10v9"></path><path d="M3 21h18"></path>' },
-  'Industrial':    { ink: '#A16207', fill: '#CA8A04', soft: '#FEF9C3', icon: '<path d="M3 21V11l5 3v-3l5 3V8l4-1v14"></path><path d="M17 7V3h3v18"></path><path d="M3 21h18"></path>' },
-  'Transport Hub': { ink: '#334155', fill: '#475569', soft: '#E2E8F0', icon: '<rect x="5" y="3" width="14" height="14" rx="2.5"></rect><path d="M5 10h14"></path><path d="M8.5 13.5h.01M15.5 13.5h.01"></path><path d="M8 21l2-4M16 21l-2-4"></path>' }
+  'Residential':   { ink: '#15803D', fill: '#4BAE76', soft: '#DCFCE7', icon: '<path d="M3 11l9-7 9 7"></path><path d="M5 10v10h14V10"></path><path d="M10 20v-5h4v5"></path>' },
+  'Mixed use':     { ink: '#7E22CE', fill: '#A27BD8', soft: '#F3E8FF', icon: '<path d="M4 21V9l8-5 8 5v12"></path><path d="M9 21v-4h6v4"></path><path d="M8 11h2M14 11h2M8 14.5h2M14 14.5h2"></path>' },
+  'Commercial':    { ink: '#1D4ED8', fill: '#5B8DEB', soft: '#DBEAFE', icon: '<path d="M4 9l1.5-5h13L20 9"></path><path d="M4 9h16v1.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0A2.7 2.7 0 0 1 4 10.5z"></path><path d="M5 13v7h14v-7"></path><path d="M10 20v-4h4v4"></path>' },
+  'Civic':         { ink: '#0E7490', fill: '#3AAFC2', soft: '#CFFAFE', icon: '<path d="M3 10l9-6 9 6z"></path><path d="M5 10v9M9.5 10v9M14.5 10v9M19 10v9"></path><path d="M3 21h18"></path>' },
+  'Industrial':    { ink: '#A16207', fill: '#D6AA3A', soft: '#FEF9C3', icon: '<path d="M3 21V11l5 3v-3l5 3V8l4-1v14"></path><path d="M17 7V3h3v18"></path><path d="M3 21h18"></path>' },
+  'Transport Hub': { ink: '#334155', fill: '#7B889C', soft: '#E2E8F0', icon: '<rect x="5" y="3" width="14" height="14" rx="2.5"></rect><path d="M5 10h14"></path><path d="M8.5 13.5h.01M15.5 13.5h.01"></path><path d="M8 21l2-4M16 21l-2-4"></path>' }
 };
 
 function zoningIcon(z, cls = 'w-3.5 h-3.5') {
