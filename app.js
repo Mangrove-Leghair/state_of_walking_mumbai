@@ -5010,6 +5010,29 @@ function ensureLeafletEsriMap() {
   }
 }
 
+// While tracing a new road: roads already rated, in blue, under the route being traced.
+// They don't catch clicks, so tapping on them still places a point.
+let leafletExistingRoadLayers = [];
+function drawExistingRoadsOnAuditMap(map, pts) {
+  leafletExistingRoadLayers.forEach(l => { try { map.removeLayer(l); } catch (_) {} });
+  leafletExistingRoadLayers = [];
+  const legend = byId('existing-roads-legend');
+  const showRoads = Boolean(currentSession && !currentSession.isExistingRoad && !currentSession.isEditingSavedEntry && !isSessionReadOnly());
+  if (legend) { legend.classList.toggle('hidden', !showRoads || !(allSegments || []).length); legend.classList.toggle('flex', showRoads && (allSegments || []).length > 0); }
+  if (!showRoads || !window.L) return;
+  const overlapping = new Set(pendingOverlaps().map(o => o.seg.id));
+  (allSegments || []).forEach(seg => {
+    const lines = segmentLines(seg).map(l => (l.length >= 3 && l === seg.pathCoords ? buildSmoothCurve(l, 14) : l).map(p => [p.lat, p.lng]));
+    if (!lines.length) return;
+    const hit = overlapping.has(seg.id);
+    const layer = window.L.polyline(lines.length > 1 ? lines : lines[0], {
+      color: '#3B82F6', weight: hit ? 7 : 5, opacity: hit ? 0.85 : 0.45, lineCap: 'round', lineJoin: 'round', interactive: false
+    }).addTo(map);
+    if (hit) layer.bindTooltip(`${seg.roadName} (already rated)`, { permanent: true, direction: 'center', className: 'existing-road-label' }).openTooltip();
+    leafletExistingRoadLayers.push(layer);
+  });
+}
+
 function clearLeafletPathOverlays(map) {
   if (leafletLineLayer && map) { try { map.removeLayer(leafletLineLayer); } catch (_) {} }
   leafletLineLayer = null;
@@ -5036,6 +5059,8 @@ function syncLeafletMapOverlays(fitToLine = false) {
 
     const pts = getCurrentPathPoints();
     const boundsPts = pts.map(p => [p.lat, p.lng]);
+
+    drawExistingRoadsOnAuditMap(map, pts);
 
     if (pts.length >= 2) {
       const smoothPts = buildSmoothCurve(pts, 14).map(p => [p.lat, p.lng]);
