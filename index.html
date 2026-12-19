@@ -320,6 +320,10 @@
       visibility: hidden;
     }
 
+    /* Name label on a rated road that the route being traced overlaps */
+    .leaflet-tooltip.existing-road-label { background: #1D4ED8; color: #FFFFFF; border: 0; font-weight: 800; font-size: 11px; padding: 3px 8px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
+    .leaflet-tooltip.existing-road-label::before { display: none; }
+
     /* Contextual hints: small "i" buttons that open a short explanation */
     .ctx-hint {
       display: inline-flex;
@@ -886,7 +890,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261220d" />
+  <link rel="stylesheet" href="tailwind.css?v=20261220e" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1422,6 +1426,10 @@
                   </div>
 
                   <div id="overlap-warning" class="hidden"></div>
+                  <div id="existing-roads-legend" class="hidden items-center gap-2 text-[11px] text-audit-slate">
+                    <span class="inline-block w-6 h-1.5 rounded-full" style="background:#3B82F6;opacity:.6"></span>
+                    Blue lines are roads that are already rated. Trace yours along the road you walked.
+                  </div>
                   <div id="audit-line-map" class="h-[360px] sm:h-[320px] lg:h-[440px] rounded-xl border border-gray-300 overflow-hidden bg-gray-100"></div>
 
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
@@ -2165,6 +2173,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261220d"></script>
+  <script src="app.js?v=20261220e"></script>
 </body>
 </html>
