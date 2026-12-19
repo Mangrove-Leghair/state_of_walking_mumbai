@@ -182,7 +182,9 @@
         padding: 10px;
         z-index: 40;
       }
-      body.dashboard-mobile-stacked #dashboard-workspace > .absolute.bottom-3 > div:first-child {
+      body.dashboard-mobile-stacked #map-legend-row { width: 100%; }
+      body.dashboard-mobile-stacked { padding-bottom: 0; }
+      body.dashboard-mobile-stacked #map-legend-row > div:first-child {
         width: 100%;
         flex: 1 1 auto;
         min-width: 0;
@@ -318,9 +320,55 @@
       visibility: hidden;
     }
 
+    /* Contextual hints: small "i" buttons that open a short explanation */
+    .ctx-hint {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      margin-left: 4px;
+      border-radius: 9999px;
+      border: 1.5px solid currentColor;
+      color: inherit;
+      opacity: 0.55;
+      font: 800 9px/1 Georgia, 'Times New Roman', serif;
+      font-style: italic;
+      text-transform: none;
+      letter-spacing: 0;
+      vertical-align: middle;
+      cursor: pointer;
+      flex: none;
+      position: relative;
+      background: transparent;
+      padding: 0;
+    }
+    .ctx-hint::after { content: ''; position: absolute; inset: -8px; } /* bigger tap target */
+    .ctx-hint:hover, .ctx-hint:focus-visible, .ctx-hint[aria-expanded="true"] { opacity: 1; outline: none; }
+    .ctx-hint:focus-visible { box-shadow: 0 0 0 2px #FDC700; }
+    #ctx-hint-pop {
+      position: fixed;
+      z-index: 4500;
+      max-width: min(270px, calc(100vw - 16px));
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: #14181F;
+      color: #FFFFFF;
+      font-size: 12px;
+      line-height: 1.5;
+      font-weight: 500;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    #map-stats-card .stat-short,
+    #map-stats-card .stat-chevron { display: none; }
+
     #weights-info-panel,
     #confirm-action-modal,
-    #flag-modal {
+    #flag-modal,
+    #welcome-modal {
       z-index: 4000 !important;
     }
 
@@ -354,6 +402,13 @@
       #audit-line-map {
         height: 250px;
       }
+    }
+
+    /* Desktop: the route card is as tall as the form beside it, and the map fills it */
+    @media (min-width: 1024px) {
+      #audit-route-card { display: flex; flex-direction: column; }
+      #audit-route-card > div { flex: 1 1 auto; display: flex; flex-direction: column; }
+      #audit-line-map { flex: 1 1 auto; height: auto; min-height: 360px; }
     }
 
     #audit-line-map.path-locked,
@@ -769,8 +824,69 @@
       }
     }
 
+    /* Phone: the map fills the screen; the stats card, hint and legend float on it */
+    @media (max-width: 639px) {
+      body.dashboard-mobile-stacked #road-audit-map {
+        height: calc(100dvh - var(--topbar-h, 56px) - 61px - env(safe-area-inset-bottom));
+        min-height: 320px;
+        max-height: none;
+      }
+      body.dashboard-mobile-stacked #dashboard-workspace {
+        min-height: 0;
+      }
+      body.dashboard-mobile-stacked #dashboard-workspace > #map-overlay-column {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        right: 10px;
+        width: auto;
+        max-width: none;
+        padding: 0;
+        align-items: flex-start;
+        z-index: 90;
+      }
+      body.dashboard-mobile-stacked #map-overlay-column #map-toolbar { position: static; }
+      body.dashboard-mobile-stacked #dashboard-workspace > .absolute.bottom-3 {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 8px;
+        width: auto;
+        max-width: none;
+        padding: 0;
+        z-index: 90;
+      }
+      /* Legend left of the raised + button, Street button right of it */
+      body.dashboard-mobile-stacked #map-legend-row { justify-content: space-between; }
+      body.dashboard-mobile-stacked #map-legend-row > div:first-child {
+        flex: 0 0 auto;
+        width: calc(50% - 36px);
+        padding: 7px 10px;
+      }
+      body.dashboard-mobile-stacked .legend-badgood { display: none; }
+      body.dashboard-mobile-stacked #road-tap-hint { align-self: center; }
+
+      /* City score: a small pill that expands on tap */
+      body.dashboard-mobile-stacked #map-stats-card {
+        border-radius: 9999px;
+        padding: 6px 10px 6px 14px;
+        gap: 10px;
+        cursor: pointer;
+        user-select: none;
+      }
+      body.dashboard-mobile-stacked #map-stats-card:not(.is-expanded) .stat-extra { display: none; }
+      body.dashboard-mobile-stacked #map-stats-card .stat-short { display: inline; }
+      body.dashboard-mobile-stacked #map-stats-card.is-expanded .stat-short { display: none; }
+      body.dashboard-mobile-stacked #map-stats-card .stat-chevron { display: block; transition: transform 150ms ease; }
+      body.dashboard-mobile-stacked #map-stats-card.is-expanded .stat-chevron { transform: rotate(180deg); }
+
+      /* Pinch to zoom on phones; the +/- buttons would sit on the legend */
+      body.dashboard-mobile-stacked #road-audit-map .leaflet-control-zoom { display: none; }
+      body.dashboard-mobile-stacked #road-audit-map .leaflet-bottom.leaflet-right { top: 52px; bottom: auto; }
+    }
+
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261219b" />
+  <link rel="stylesheet" href="tailwind.css?v=20261219l" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -799,10 +915,10 @@
       </div>
     </div>
 
-    <!-- Top-Level Navigation: Overview / Map | Submit Audit | Submissions -->
+    <!-- Top-Level Navigation: Map | Submit rating | Submissions | Analysis -->
     <nav id="primary-nav" role="navigation" aria-label="Primary Navigation">
       <button id="mode-btn-dashboard" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))" class="nav-tab is-active">Map</button>
-      <button id="mode-btn-audit" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('audit'), !!(currentSession && currentSession.isEditingSavedEntry))" class="nav-tab">Submit audit</button>
+      <button id="mode-btn-audit" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('audit'), !!(currentSession && currentSession.isEditingSavedEntry))" class="nav-tab">Submit rating</button>
       <button id="mode-btn-saved" type="button" onclick="guardLeaveAuditForm(() => openSavedTabFromHeader())" class="nav-tab">
         <span>Submissions</span>
         <span id="header-saved-badge" class="hidden" aria-hidden="true">0</span>
@@ -838,9 +954,9 @@
       <span class="bn-icon"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg></span>
       <span>Submissions</span>
     </button>
-    <button id="bn-add" type="button" class="bn-item bn-add" aria-label="Submit an audit" onclick="guardLeaveAuditForm(() => switchAppMode('audit'), !!(currentSession && currentSession.isEditingSavedEntry))">
+    <button id="bn-add" type="button" class="bn-item bn-add" aria-label="Submit a rating" onclick="guardLeaveAuditForm(() => switchAppMode('audit'), !!(currentSession && currentSession.isEditingSavedEntry))">
       <span class="bn-fab"><svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span>
-      <span>Audit</span>
+      <span>Rate</span>
     </button>
     <button id="bn-analytics" type="button" class="bn-item" onclick="guardLeaveAuditForm(() => switchView('analytics'))">
       <span class="bn-icon"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"></path></svg></span>
@@ -944,19 +1060,22 @@
           </div>
         </div>
 
-        <div class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-4 py-2.5 shadow-lg flex items-center gap-4 text-xs">
-          <div class="flex items-baseline gap-1.5">
+        <div id="map-stats-card" onclick="toggleStatsPill()" aria-label="City walkability"
+          class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-4 py-2.5 shadow-lg flex items-center gap-4 text-xs">
+          <div class="flex items-baseline gap-1.5" title="Median score of all roads shown">
+            <span class="tabular-nums"><span id="city-median-score" class="text-base font-extrabold text-audit-ink">—</span><span class="stat-extra text-[11px] font-bold text-audit-muted">/100</span></span>
+            <span class="stat-extra text-[11px] font-semibold text-audit-muted inline-flex items-center">City walkability<button type="button" class="ctx-hint" data-hint="The median score of all the roads shown on the map. It changes when you filter by area, time of day or score." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button></span>
+            <span class="stat-short text-[11px] font-bold text-audit-muted">City</span>
+          </div>
+          <div class="stat-extra h-5 w-px bg-audit-line"></div>
+          <div class="stat-extra flex items-baseline gap-1.5">
             <span id="visible-segments-count" class="text-base font-extrabold text-audit-ink tabular-nums">0</span>
-            <span class="text-[11px] font-semibold text-audit-muted">roads</span>
+            <span id="visible-segments-label" class="text-[11px] font-semibold text-audit-muted">roads</span>
           </div>
-          <div class="h-5 w-px bg-audit-line"></div>
-          <div class="flex items-baseline gap-1.5">
-            <span id="city-median-score" class="text-base font-extrabold text-audit-ink tabular-nums">—</span>
-            <span class="text-[11px] font-semibold text-audit-muted">city median</span>
-          </div>
+          <svg class="stat-chevron w-3.5 h-3.5 text-audit-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
         </div>
 
-        <div id="dashboard-segment-list-card" class="pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl p-2.5 shadow-lg max-h-36 sm:max-h-44 overflow-y-auto">
+        <div id="dashboard-segment-list-card" class="hidden sm:block pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl p-2.5 shadow-lg max-h-36 sm:max-h-44 overflow-y-auto">
           <button id="segment-list-toggle" type="button" onclick="toggleSegmentList()" aria-expanded="true" aria-controls="dashboard-segment-list"
             title="Show or hide the road list"
             class="w-full flex items-center justify-between gap-2 px-1 pb-1.5 mb-1 border-b border-gray-100 rounded-md hover:bg-gray-50 transition text-left">
@@ -978,42 +1097,33 @@
       </div>
 
       <!-- Bottom-Left 0-100 Walkability Rating Pill + Height-Matched Street/Satellite Pill -->
-      <div class="absolute bottom-3 left-2.5 sm:bottom-4 sm:left-3 z-[80] flex items-stretch gap-2 max-w-[calc(100vw-20px)]">
-        <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 sm:px-3.5 py-2.5 shadow-lg w-72 sm:w-84 flex flex-col justify-between">
-          <div class="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-audit-ink mb-1.5">
-            <span>Walkability Rating</span>
-            <span class="text-[10px] text-audit-muted">0–100</span>
+      <div class="absolute bottom-3 left-2.5 sm:bottom-4 sm:left-3 z-[80] flex flex-col items-start gap-2 max-w-[calc(100vw-20px)] pointer-events-none">
+        <!-- Phones: hint, then the stats card (moved here by syncBodyScrollMode), then the legend -->
+        <div id="road-tap-hint" class="hidden sm:hidden pointer-events-auto self-start bg-audit-ink text-white rounded-full pl-3 pr-1.5 py-1.5 shadow-lg items-center gap-2 text-xs font-bold">
+          <svg class="w-4 h-4 text-audit-accent shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5a2 2 0 0 1 4 0v6"></path><path d="M13 10a2 2 0 0 1 4 0v2a2 2 0 0 1 2 2v1a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-3l-2.5-4a1.6 1.6 0 0 1 2.6-1.8L9 15"></path></svg>
+          <span>Tap a road to see its rating</span>
+          <button type="button" onclick="dismissRoadTapHint()" aria-label="Hide hint" class="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center text-white/70">×</button>
+        </div>
+
+        <div id="map-bottom-stats-slot" class="contents"></div>
+        <div id="map-legend-row" class="pointer-events-auto flex items-stretch gap-2 max-w-full">
+        <div class="bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl px-3 py-2 shadow-lg w-64 sm:w-72 flex flex-col justify-center">
+          <div class="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-audit-ink mb-1">
+            <span class="whitespace-nowrap inline-flex items-center">Walkability<span class="legend-badgood">&nbsp;rating</span><button type="button" class="ctx-hint" data-hint="Each road's score out of 100, combining 9 parameters such as footpath width, crossings, shade and safety. Red is poor, green is good." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button></span>
+            <span class="legend-badgood text-audit-muted normal-case tracking-normal font-bold">Bad → Good</span>
           </div>
-          <div class="flex items-center gap-1.5 text-[10px] font-bold text-audit-slate tabular-nums">
-            <span class="shrink-0 text-audit-ink">Bad</span>
-            <div class="flex-1 min-w-0">
-              <div class="h-2.5 w-full rounded-full border border-black/10"
-                style="background: linear-gradient(90deg, #4A0404 0%, #991B1B 25%, #D97706 50%, #4D7C0F 75%, #16A34A 100%);">
-              </div>
-              <div class="flex justify-between mt-1">
-                <span>0</span>
-                <span>25</span>
-                <span>50</span>
-                <span>75</span>
-                <span>100</span>
-              </div>
-            </div>
-            <span class="shrink-0 text-audit-ink">Good</span>
-          </div>
-          <div class="mt-1.5 pt-1 border-t border-gray-100 text-[10px] text-audit-muted flex items-center justify-between gap-2">
-            <span>Source: Walking Project Database</span>
-            <span id="dashboard-footer-status-pill" class="inline-flex items-center gap-1.5 font-semibold text-audit-slate shrink-0">
-              <span id="dashboard-footer-status-dot" data-supabase-status-dot class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
-              <span id="dashboard-footer-status-label" data-supabase-status-label>Checking connection...</span>
-            </span>
+          <div class="h-2 w-full rounded-full" style="background: linear-gradient(90deg, #4A0404 0%, #991B1B 25%, #D97706 50%, #4D7C0F 75%, #16A34A 100%);"></div>
+          <div class="flex justify-between mt-0.5 text-[9px] font-bold text-audit-slate tabular-nums">
+            <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
           </div>
         </div>
 
         <button id="map-basemap-pill" type="button" onclick="toggleBasemap()" aria-label="Toggle between Street and Satellite basemap"
-          class="bg-white/95 hover:bg-gray-50 backdrop-blur-md border border-audit-line rounded-2xl px-3.5 py-2.5 shadow-lg flex flex-col items-center justify-center gap-1 text-audit-ink transition shrink-0">
+          class="bg-white/95 hover:bg-gray-50 backdrop-blur-md border border-audit-line rounded-2xl px-3 py-1.5 shadow-lg flex flex-col items-center justify-center gap-1 text-audit-ink transition shrink-0">
           <span id="map-basemap-emoji" class="text-xl leading-none" aria-hidden="true">🌏︎</span>
           <span id="map-basemap-label" class="text-[10px] font-bold uppercase tracking-wider text-audit-slate">Street</span>
         </button>
+        </div>
       </div>
 
       <!-- Phone only: blurred backdrop behind the open inspector drawer (tap to close) -->
@@ -1062,14 +1172,24 @@
 
       <!-- SUB-VIEW 1: AUDIT FORM -->
       <div id="view-audit" class="space-y-5 sm:space-y-6">
-        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 min-h-[104px] sm:min-h-[80px] flex items-center justify-between gap-3">
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 sm:min-h-[80px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-audit-accent text-audit-ink">
-                Submit Audit
+                Submit rating
               </span>
               <h2 class="text-sm sm:text-lg font-bold text-audit-ink">Rate the walkability of a road.</h2>
             </div>
+          </div>
+          <div id="road-source-toggle" class="flex sm:inline-flex shrink-0 rounded-xl bg-gray-100 p-1 border border-audit-line" role="group" aria-label="New road or existing road">
+            <button id="source-btn-new" type="button" onclick="guardLeaveAuditForm(() => selectRoadSourceMode('new'))"
+              class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition">
+              New road
+            </button>
+            <button id="source-btn-existing" type="button" onclick="guardLeaveAuditForm(() => selectRoadSourceMode('existing'))"
+              class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition">
+              Existing road
+            </button>
           </div>
         </div>
 
@@ -1091,33 +1211,25 @@
           </div>
         </div>
 
-        <!-- Existing Road vs. New Road Toggle -->
-        <div id="road-source-card" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <span class="text-xs font-extrabold uppercase tracking-wider text-audit-muted block">Road Selection Mode</span>
-              <span id="road-source-mode-hint" class="text-xs text-audit-slate">Submit a new road audit, or select an existing road to add a new rating for it.</span>
-            </div>
-            <div class="inline-flex rounded-xl bg-gray-100 p-1 border border-audit-line self-start sm:self-auto" role="group" aria-label="New Road or Existing Road">
-              <button id="source-btn-new" type="button" onclick="guardLeaveAuditForm(() => selectRoadSourceMode('new'))"
-                class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition">
-                New Road
-              </button>
-              <button id="source-btn-existing" type="button" onclick="guardLeaveAuditForm(() => selectRoadSourceMode('existing'))"
-                class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-audit-slate hover:bg-white/70 transition">
-                Existing Road
-              </button>
-            </div>
-          </div>
-
-          <div id="existing-road-picker-panel" class="hidden pt-3 border-t border-audit-line space-y-3">
+        <!-- Existing road picker: map + searchable list -->
+        <div id="road-source-card">
+          <div id="existing-road-picker-panel" class="hidden bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div class="text-xs font-bold text-audit-ink">Select an Existing Road to Rate</div>
-              <input id="existing-road-filter-input" type="text" placeholder="Search existing roads..."
-                oninput="renderExistingRoadPickerList()"
-                class="w-full sm:w-64 rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+              <div>
+                <div class="text-sm font-extrabold text-audit-ink">Pick a road to rate</div>
+                <div class="text-xs text-audit-muted">Tap a road on the map or choose one from the list.</div>
+              </div>
+              <div class="relative sm:w-64">
+                <svg class="map-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:12px;top:50%;width:14px;height:14px;transform:translateY(-50%);color:#9CA3AF;pointer-events:none"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+                <input id="existing-road-filter-input" type="search" placeholder="Search road or area…" aria-label="Search existing roads"
+                  oninput="renderExistingRoadPickerList()"
+                  class="w-full h-[34px] rounded-full bg-gray-100 border border-transparent pr-3 text-xs text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:bg-white" style="padding-left:32px" />
+              </div>
             </div>
-            <div id="existing-road-picker-list" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-60 overflow-y-auto"></div>
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+              <div id="existing-road-picker-map" class="lg:col-span-7 h-64 sm:h-80 lg:h-[460px] rounded-xl border border-audit-line overflow-hidden bg-gray-100 relative z-0"></div>
+              <div id="existing-road-picker-list" class="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2 content-start max-h-80 lg:max-h-[460px] overflow-y-auto pr-0.5"></div>
+            </div>
           </div>
         </div>
 
@@ -1183,13 +1295,14 @@
 
                 <!-- Zoning and Density Controls -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-audit-line">
-                  <div>
-                    <label for="select-zoning" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                      Zoning
+                  <div class="sm:col-span-2">
+                    <label for="select-zoning" class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                      Zoning<button type="button" class="ctx-hint" data-hint="The main land use along this stretch: homes, shops, offices, public buildings, industry, or a station or bus depot." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
                     </label>
-                    <select id="select-zoning"
-                      onchange="updateRoadMeta('zoning', this.value)"
-                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
+                    <div id="zoning-chips" class="grid grid-cols-2 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Zoning"></div>
+                    <select id="select-zoning" tabindex="-1" aria-hidden="true"
+                      onchange="updateRoadMeta('zoning', this.value); renderZoningChips()"
+                      class="sr-only w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
                       <option value="" selected disabled>Select zoning</option>
                       <option value="Residential">Residential</option>
                       <option value="Mixed use">Mixed use</option>
@@ -1201,8 +1314,8 @@
                   </div>
 
                   <div>
-                    <label for="select-density" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                      Density Level
+                    <label for="select-density" class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
+                      Density Level<button type="button" class="ctx-hint" data-hint="How many people walk here at a typical time. Busier streets need wider footpaths, so the same width scores lower on a high-density street." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
                     </label>
                     <select id="select-density"
                       onchange="updateRoadMeta('density', this.value)"
@@ -1219,8 +1332,8 @@
                 <!-- Timing Slot Selector -->
                 <div class="space-y-2">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
-                      Timing Slot
+                    <span class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate">
+                      Timing Slot<button type="button" class="ctx-hint" data-hint="When you walked the road. Streets can feel very different at night, so ratings are compared by time of day." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
                     </span>
                     <span id="timing-slot-mode-badge" class="text-[11px] font-semibold text-audit-slate">Editable</span>
                   </div>
@@ -1251,7 +1364,7 @@
                 </div>
               </div>
 
-              <div id="audit-route-card" class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 self-start">
+              <div id="audit-route-card" class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5">
                 <!-- Audited Street Route -->
                 <div class="space-y-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1339,7 +1452,7 @@
                 <button id="submit-audit-btn" type="button" onclick="submitCurrentRoadAudit()"
                   class="px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2">
                   <span id="submit-btn-spinner" class="hidden w-4 h-4 border-2 border-audit-ink/30 border-t-audit-ink rounded-full animate-spin"></span>
-                  <span id="submit-btn-label">Submit Audit</span>
+                  <span id="submit-btn-label">Submit rating</span>
                 </button>
               </div>
             </div>
@@ -1371,7 +1484,7 @@
               <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-audit-accent text-audit-ink">
                 Submissions
               </span>
-              <h2 class="text-sm sm:text-lg font-bold text-audit-ink">Find, inspect and export submissions.</h2>
+              <h2 class="text-sm sm:text-lg font-bold text-audit-ink">Latest rating submissions</h2>
             </div>
           </div>
         </div>
@@ -1691,7 +1804,7 @@
             <div class="rounded-3xl bg-white border border-audit-line px-6 sm:px-8">
             <details class="group border-b border-audit-line last:border-b-0">
               <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
-                <span>Do I need an account to submit an audit?</span>
+                <span>Do I need an account to submit a rating?</span>
                 <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
               </summary>
               <div class="pb-5 -mt-1 pr-8 text-audit-slate">No. A free account just adds a dashboard of your roads and kilometres, milestones and a shareable certificate.</div>
@@ -1701,7 +1814,7 @@
                 <span>How do I mark the road on the map?</span>
                 <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
               </summary>
-              <div class="pb-5 -mt-1 pr-8 text-audit-slate">On <strong>Submit audit</strong>, tap or click along the road to add at least two points inside the Mumbai Metropolitan Region. Use <strong>Undo Point</strong> or <strong>Clear Line</strong> to fix mistakes before you submit. To add a rating to a road that is already mapped, open it on the map and press <strong>Rate this road</strong>.</div>
+              <div class="pb-5 -mt-1 pr-8 text-audit-slate">On <strong>Submit rating</strong>, tap or click along the road to add at least two points inside the Mumbai Metropolitan Region. Use <strong>Undo Point</strong> or <strong>Clear Line</strong> to fix mistakes before you submit. To add a rating to a road that is already mapped, open it on the map and press <strong>Rate this road</strong>.</div>
             </details>
             <details class="group border-b border-audit-line last:border-b-0">
               <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
@@ -1757,7 +1870,7 @@
           <div class="rounded-3xl bg-white border border-audit-line px-6 py-7 sm:px-10 sm:py-9 space-y-7">
             <section class="space-y-2">
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">In short</h2>
-              <ul class="list-disc pl-5 space-y-1.5"><li>You can use the map and submit audits without an account.</li><li>There is no advertising, no analytics and no tracking across websites.</li><li>Audit data is used only to run this tool and for walkability advocacy.</li><li>We never sell or rent data, and never use it for marketing.</li></ul>
+              <ul class="list-disc pl-5 space-y-1.5"><li>You can use the map and submit ratings without an account.</li><li>There is no advertising, no analytics and no tracking across websites.</li><li>Audit data is used only to run this tool and for walkability advocacy.</li><li>We never sell or rent data, and never use it for marketing.</li></ul>
             </section>
             <section class="space-y-2">
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">What an audit contains</h2>
@@ -1960,6 +2073,45 @@
     </div>
   </div>
 
+  <!-- Popover for the contextual "i" hints -->
+  <div id="ctx-hint-pop" class="hidden" role="tooltip"></div>
+
+  <!-- First-visit welcome card -->
+  <div id="welcome-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="welcome-title" onclick="if (event.target === this) closeWelcome()">
+    <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl overflow-hidden">
+      <div class="bg-audit-accent px-6 pt-6 pb-5 text-audit-ink">
+        <div class="text-[11px] font-extrabold uppercase tracking-wider">Welcome</div>
+        <h2 id="welcome-title" class="text-xl sm:text-2xl font-extrabold leading-tight mt-1">Rate how walkable the streets of the MMR are</h2>
+      </div>
+      <ol class="px-6 py-5 space-y-4">
+        <li class="flex gap-3.5">
+          <span class="w-9 h-9 shrink-0 rounded-full bg-audit-ink text-audit-accent flex items-center justify-center">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3zM9 7v13M15 4v13"></path></svg>
+          </span>
+          <div><div class="text-sm font-extrabold text-audit-ink">See ratings</div><p class="text-xs leading-5 text-audit-slate">Every coloured road has a walkability score, from red (0) to green (100).</p></div>
+        </li>
+        <li class="flex gap-3.5">
+          <span class="w-9 h-9 shrink-0 rounded-full bg-audit-ink text-audit-accent flex items-center justify-center">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+          </span>
+          <div><div class="text-sm font-extrabold text-audit-ink">Rate a road</div><p class="text-xs leading-5 text-audit-slate">Walked a street? Rate it in a few minutes. No account needed.</p></div>
+        </li>
+        <li class="flex gap-3.5">
+          <span class="w-9 h-9 shrink-0 rounded-full bg-audit-ink text-audit-accent flex items-center justify-center">
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"></path></svg>
+          </span>
+          <div><div class="text-sm font-extrabold text-audit-ink">Top the leaderboard</div><p class="text-xs leading-5 text-audit-slate">Every rating adds to this public database. Sign up to climb the leaderboard.</p></div>
+        </li>
+      </ol>
+      <div class="px-6 pb-6 space-y-2.5">
+        <button id="welcome-start-btn" type="button" onclick="closeWelcome()" class="w-full py-3 rounded-2xl bg-audit-ink text-white text-sm font-extrabold hover:bg-gray-800 transition">
+          <span class="hidden sm:inline">Click a road to begin</span><span class="sm:hidden">Tap a road to begin</span>
+        </button>
+        <button type="button" onclick="closeWelcome(); switchView('about')" class="w-full text-xs font-bold text-audit-slate hover:text-audit-ink underline">How are roads scored?</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Flag an audit for review -->
   <div id="flag-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="flag-modal-title" onclick="if (event.target === this) closeFlagDialog()">
     <form class="w-full max-w-md rounded-2xl bg-white border border-audit-line shadow-2xl p-5 space-y-4" onsubmit="event.preventDefault(); submitFlag()">
@@ -1985,6 +2137,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261219b"></script>
+  <script src="app.js?v=20261219l"></script>
 </body>
 </html>
