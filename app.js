@@ -3287,7 +3287,7 @@ function buildPopupHtml(seg, slotFilter, part = null) {
   const partScore = showPart ? getActiveScoreForPart(part, seg, slotFilter) : null;
   const partHtml = showPart ? `
       <div class="flex items-center justify-between gap-3 rounded-lg bg-audit-accentSoft/60 border border-audit-accent/60 px-2.5 py-1.5">
-        <span class="text-[11px] font-semibold text-audit-slate">This part · ${part.lengthMeters} m · ${part.ratingCount} rating${part.ratingCount === 1 ? '' : 's'}</span>
+        <span class="text-[11px] font-semibold text-audit-slate">This stretch · ${part.lengthMeters} m · ${part.ratingCount} rating${part.ratingCount === 1 ? '' : 's'}</span>
         <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(partScore)}">${partScore !== null ? partScore.toFixed(1) : '—'}</span>
       </div>` : '';
 
@@ -5798,13 +5798,13 @@ function byPartHtml(seg, slotFilter) {
     const sc = part.stale ? null : getActiveScoreForPart(part, seg, slotFilter);
     return `<li class="flex items-center gap-2 text-[11px] ${part.faded ? 'opacity-70' : ''}">
         <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${part.stale ? '#9CA3AF' : scoreToColorHex(sc)}"></span>
-        <span class="text-audit-slate">Part ${i + 1}</span>
+        <span class="text-audit-slate">Stretch ${i + 1}</span>
         <span class="text-audit-muted tabular-nums">${part.lengthMeters} m · ${part.stale ? 'no recent ratings' : `${part.ratingCount} rating${part.ratingCount === 1 ? '' : 's'}`}${part.faded ? ' · over a year old' : ''}</span>
         <strong class="ml-auto tabular-nums" style="color:${scoreToColorHex(sc)}">${sc !== null ? sc.toFixed(1) : '—'}</strong>
       </li>`;
   }).join('');
   return `<div class="space-y-1">
-      <div class="text-[11px] font-bold text-audit-ink inline-flex items-center">By part${hintIcon('Different people rated different stretches of this road. Each part is coloured by the median of only the ratings that cover it. Tap a part on the map to see its score.')}</div>
+      <div class="text-[11px] font-bold text-audit-ink inline-flex items-center">By stretch${hintIcon('Different people rated different stretches of this road. Each stretch is coloured by the median of only the ratings that cover it. Tap a stretch on the map to see its score.')}</div>
       <ul class="space-y-1">${rows}</ul>
     </div>`;
 }
