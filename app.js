@@ -7477,32 +7477,18 @@ function buildReadOnlySubmissionFormHtml(sub) {
     const weightTooltip = `Parameter weight: ${p.weight}%`;
 
     return `
-      <div class="rounded-xl border border-audit-line bg-white p-3.5 space-y-2.5">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div class="flex items-baseline gap-2 min-w-0 flex-wrap">
-            <span class="w-6 h-6 rounded-lg bg-audit-accent text-audit-ink text-[11px] font-extrabold inline-flex items-center justify-center shrink-0 tabular-nums self-center">${idx + 1}</span>
-            <span class="text-xs sm:text-sm font-bold text-audit-ink">${escapeHtml(p.name)}</span>
-            <span title="${escapeAttr(weightTooltip)}" aria-label="${escapeAttr(weightTooltip)}" class="text-[11px] font-normal text-audit-muted tabular-nums shrink-0 cursor-help">(${p.weight}% wt)</span>
-          </div>
-          <div class="flex items-center gap-2 shrink-0 tabular-nums">
-            <span class="text-[11px] text-audit-muted">${hasSc ? `${weightedPts.toFixed(1)} pts` : 'Unrecorded'}</span>
-            <span class="text-xs sm:text-sm font-extrabold" style="color:${barColor}">${hasSc ? `${numericScore} / 100` : '—'}</span>
-          </div>
+      <li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-3">
+        <div class="min-w-0">
+          <div class="text-xs sm:text-sm font-bold text-audit-ink">${escapeHtml(p.name)} <span class="font-semibold text-audit-muted tabular-nums" title="${escapeAttr(weightTooltip)}">· ${p.weight}%</span></div>
+          <div class="text-[11px] sm:text-xs text-audit-muted mt-0.5">${hasSc ? escapeHtml(String(levelLabel || '').replace(/^\d+(\.\d+)?\s*·\s*/, '')) : 'Not rated'}</div>
+          ${noteText ? `<p class="mt-1.5 pl-2.5 border-l-2 border-audit-accent text-xs text-audit-slate">${escapeHtml(noteText)}</p>` : ''}
         </div>
-
-        <div class="w-full h-2.5 rounded-full bg-gray-100 overflow-hidden">
-          <div class="h-full rounded-full transition-all" style="width:${barWidth}%; background-color:${barColor}"></div>
+        <div class="w-16 sm:w-20 text-right tabular-nums">
+          <div class="text-base sm:text-lg font-extrabold leading-none" style="color:${barColor}">${hasSc ? numericScore : '—'}</div>
+          <div class="mt-1.5 h-1 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${barWidth}%; background-color:${barColor}"></div></div>
+          ${hasSc ? `<div class="mt-1 text-[10px] text-audit-muted">${weightedPts.toFixed(1)} pts</div>` : ''}
         </div>
-
-        <div class="text-[11px] text-audit-slate">
-          <span class="font-bold text-audit-ink">Rubric / Width:</span> ${escapeHtml(levelLabel)}
-        </div>
-
-        <div class="rounded-lg bg-gray-50 border border-gray-100 px-3 py-2 text-xs text-audit-slate">
-          <span class="font-bold text-audit-ink">${escapeHtml(p.textFieldLabel)}:</span>
-          <span>${noteText ? escapeHtml(noteText) : 'No notes recorded.'}</span>
-        </div>
-      </div>
+      </li>
     `;
   }).join('');
 
@@ -7587,18 +7573,15 @@ function buildReadOnlySubmissionFormHtml(sub) {
         <div class="inspect-route-map h-56 sm:h-72 w-full rounded-lg overflow-hidden bg-gray-100 border border-gray-200" data-inspect-map="${escapeAttr(sub.submissionId)}" aria-label="Map of the audited route"></div>
       </div>
 
-      <!-- Single Consolidated Tile Containing All Parameters Separated Cleanly -->
-      <div class="rounded-2xl border border-audit-line bg-white p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2 pb-2 border-b border-audit-line">
-          <div>
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">All ${PARAMETERS.length} Weighted Parameters</span>
-            <h4 class="text-xs sm:text-sm font-extrabold text-audit-ink">Submitted Parameter Scores, Rubric Labels &amp; Notes</h4>
-          </div>
-          <span class="text-[11px] font-bold text-audit-muted tabular-nums">${scoredParamsCount} / ${PARAMETERS.length} Parameters</span>
+      <!-- Parameter scores: one row each -->
+      <div class="rounded-2xl border border-audit-line bg-white px-4 py-3">
+        <div class="flex items-baseline justify-between gap-2 pb-1 border-b border-audit-line">
+          <h4 class="text-xs sm:text-sm font-extrabold text-audit-ink">Parameter scores</h4>
+          <span class="text-[11px] text-audit-muted tabular-nums">${scoredParamsCount} of ${PARAMETERS.length} rated · out of 100</span>
         </div>
-        <div class="space-y-3">
+        <ul class="divide-y divide-gray-100">
           ${paramItemsHtml}
-        </div>
+        </ul>
       </div>
 
       <!-- Combined Walkability Score Summary Above Bottom Close Button -->
