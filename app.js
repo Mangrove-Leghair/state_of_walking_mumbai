@@ -1769,6 +1769,7 @@ function createBlankSession(options = {}) {
     sideMode: opts.sideMode === 'one' ? 'one' : 'both',
     side: ['N', 'S', 'E', 'W'].includes(opts.side) ? opts.side : null,
     sideRole: ['worse', 'other'].includes(opts.sideRole) ? opts.sideRole : null,
+    alsoRateOtherSide: false,
     // Existing roads keep their road size, unless they never had one
     roadSizeFromRoad: Boolean(opts.isExistingRoad && ROAD_SIZE_IDS.includes(opts.roadSize)),
     pedestrianStreet: opts.roadSize === 'pedestrian' || opts.widthBandCode === 'pedestrian',
@@ -4428,7 +4429,7 @@ function setSubmitButtonVisualState(state) {
   } else {
     btn.disabled = false;
     spinner.classList.add('hidden');
-    label.textContent = currentSession?.isEditingSavedEntry ? 'Save Changes' : 'Submit rating';
+    label.textContent = currentSession?.isEditingSavedEntry ? 'Save Changes' : (currentSession?.alsoRateOtherSide ? 'Submit and rate the opposite footpath' : 'Submit rating');
     btn.classList.remove('bg-emerald-600', 'text-white');
     btn.classList.add('bg-audit-accent', 'text-audit-ink');
   }
@@ -5186,7 +5187,7 @@ function drawSideFootpathsOnAuditMap() {
 
 function sideDescription(sub) {
   if (!sub || sub.sideMode !== 'one' || !SIDE_LABELS[sub.side]) return '';
-  return `${SIDE_LABELS[sub.side]}${sub.sideRole === 'other' ? ' (other side)' : ' (worse)'}`;
+  return `Footpath ${SIDE_CHIP[sub.side].toLowerCase()}`;
 }
 
 // Road sidebar: medians of ratings that cover one side only (the map colour still uses every rating)
@@ -5197,7 +5198,7 @@ function bySideHtml(seg) {
   recs.forEach(r => { if (!groups.has(r.side)) groups.set(r.side, []); groups.get(r.side).push(Number(r.score)); });
   const parts = Array.from(groups.entries()).map(([side, vals]) => {
     const med = computeMedian(vals);
-    return `<span class="inline-flex items-baseline gap-1"><span class="text-audit-slate">${escapeHtml(SIDE_LABELS[side])}</span><strong class="tabular-nums" style="color:${scoreToColorHex(med)}">${med.toFixed(1)}</strong><span class="text-audit-muted">(${vals.length})</span></span>`;
+    return `<span class="inline-flex items-baseline gap-1"><span class="text-audit-slate">${escapeHtml(SIDE_CHIP[side])}</span><strong class="tabular-nums" style="color:${scoreToColorHex(med)}">${med.toFixed(1)}</strong><span class="text-audit-muted">(${vals.length})</span></span>`;
   });
   return `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
       <span class="font-bold text-audit-ink inline-flex items-center">By side${hintIcon('Medians of ratings that cover one side of the road only. The number in brackets is how many ratings. The road\'s colour on the map still uses every rating.')}</span>
@@ -5236,6 +5237,43 @@ function renderRoadSidesField() {
   }
   box.innerHTML = html;
   drawSideFootpathsOnAuditMap();
+  renderOtherSideQuestion();
+}
+
+// Bottom of the form: "Also rate the other footpath?" (only after picking one side, and not on the second rating)
+function renderOtherSideQuestion() {
+  const box = byId('other-side-question');
+  if (!box || !currentSession) return;
+  const show = !isSessionReadOnly() && !currentSession.isEditingSavedEntry
+    && currentSession.sideMode === 'one' && currentSession.sideRole !== 'other' && SIDE_LABELS[currentSession.side];
+  box.classList.toggle('hidden', !show);
+  if (!show) { currentSession.alsoRateOtherSide = false; box.innerHTML = ''; updateSubmitLabelForOtherSide(); return; }
+  const yes = Boolean(currentSession.alsoRateOtherSide);
+  const chip = (on, label, val) => `<button type="button" role="radio" aria-checked="${on}" onclick="setAlsoRateOtherSide(${val})"
+      class="min-w-[88px] px-5 py-2.5 rounded-xl border text-sm font-bold transition ${on ? 'bg-audit-accentSoft border-audit-accent text-audit-ink ring-1 ring-audit-accent' : 'bg-white border-gray-300 text-audit-slate hover:bg-gray-50'}">${label}</button>`;
+  box.innerHTML = `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-5 py-7 sm:py-8 flex flex-col items-center text-center gap-4">
+      <div class="space-y-1.5">
+        <div class="text-base sm:text-lg font-extrabold text-audit-ink">Do you also want to rate the opposite footpath?</div>
+        <div class="text-xs sm:text-sm text-audit-muted max-w-md mx-auto">Optional. If yes, a second form opens with your answers filled in, so you only change what is different.</div>
+      </div>
+      <div role="radiogroup" aria-label="Also rate the opposite footpath" class="flex gap-3">
+        ${chip(yes, 'Yes', 'true')}${chip(!yes, 'No', 'false')}
+      </div>
+    </div>`;
+  updateSubmitLabelForOtherSide();
+}
+
+function setAlsoRateOtherSide(val) {
+  if (!currentSession) return;
+  currentSession.alsoRateOtherSide = Boolean(val);
+  renderOtherSideQuestion();
+}
+
+function updateSubmitLabelForOtherSide() {
+  const label = byId('submit-btn-label');
+  if (!label || isSubmittingAudit || currentSession?.isEditingSavedEntry) return;
+  label.textContent = currentSession?.alsoRateOtherSide ? 'Submit and rate the opposite footpath' : 'Submit rating';
 }
 
 function setRoadSideMode(mode) {
@@ -5285,8 +5323,9 @@ function startOtherSideRating(submissionId) {
     syncModeAndViewVisibility();
     renderFieldAuditView();
     markAuditFormDirty();
-    showBanner(`Rating the ${SIDE_LABELS[session.side] || 'other side'} of "${seg.roadName}". Your first answers are filled in: change what is different.`, 'info', 5500);
-    setTimeout(() => byId('road-sides-field')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
+    showBanner(`Rating the opposite footpath of "${seg.roadName}". Your first answers are filled in: change what is different.`, 'info', 5500);
+    // Road details and route are already set, so go straight to the parameters
+    setTimeout(() => byId('active-context-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   } catch (err) {
     surfaceRuntimeError('Rate the other side', err);
   }
@@ -5686,7 +5725,7 @@ function renderReviewerAccountNudge() {
 
 function renderActiveContextHeading() {
   const headingEl = byId('active-context-heading');
-  if (headingEl) headingEl.textContent = 'Rate the road';
+  if (headingEl) headingEl.textContent = currentSession?.sideRole === 'other' ? 'Rate the opposite footpath' : 'Rate the road';
   const progressEl = byId('rating-progress-label');
   if (progressEl) {
     const done = PARAMETERS.filter(p => hasRecordedScore(currentSession?.scores?.[p.id])).length;
@@ -7944,6 +7983,8 @@ async function submitCurrentRoadAudit() {
     // New audits belong to the signed-in account (if any); edits keep the original contributor.
     const ownerUserId = wasEditingSavedEntry ? (currentSession.userId || null) : currentUserId();
 
+    const continueToOtherSide = !wasEditingSavedEntry && Boolean(currentSession.alsoRateOtherSide)
+      && currentSession.sideMode === 'one' && currentSession.sideRole !== 'other';
     const finalizedSub = normalizeSubmission({
       ...currentSession,
       submissionId: primaryReviewId,
@@ -8013,12 +8054,12 @@ async function submitCurrentRoadAudit() {
       : (isSignedIn() ? ' Added to your contributions.' : ' Tip: create a free account to track your contributions.');
     const successMsg = `Submitted "${finalizedSub.roadName}" (${finalizedSub.submissionId} · Road #${assignedRoadId} · ${scoreLabel}). ${syncNote}${contributionNote}`;
     showBanner(successMsg, 'success', 6000);
-    const offerOtherSide = !wasEditingSavedEntry && finalizedSub.sideMode === 'one' && finalizedSub.sideRole === 'worse' && SIDE_LABELS[finalizedSub.side];
-    showSubmitFeedbackCard(successMsg, 'success', {
-      reportSubmissionId: finalizedSub.submissionId,
-      otherSideFrom: offerOtherSide ? finalizedSub.submissionId : '',
-      otherSideLabel: offerOtherSide ? SIDE_LABELS[SIDE_OPPOSITE[finalizedSub.side]].toLowerCase() : ''
-    });
+    if (continueToOtherSide && SIDE_LABELS[finalizedSub.side]) {
+      startOtherSideRating(finalizedSub.submissionId);
+      showBanner('Saved. Now rate the opposite footpath: your answers are filled in, so change only what is different.', 'success', 7000);
+      return;
+    }
+    showSubmitFeedbackCard(successMsg, 'success', { reportSubmissionId: finalizedSub.submissionId });
   } catch (err) {
     isSubmittingAudit = false;
     setSubmitButtonVisualState('idle');
