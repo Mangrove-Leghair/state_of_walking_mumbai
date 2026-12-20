@@ -5835,7 +5835,7 @@ function renderRoadSidesField() {
   const chip = (on, label, onclick) => `<button type="button" role="radio" aria-checked="${on}" ${readOnly ? 'disabled' : ''} onclick="${onclick}"
       class="px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accentSoft border-audit-accent text-audit-ink ring-1 ring-audit-accent' : 'bg-white border-gray-300 text-audit-slate hover:bg-gray-50'}">${label}</button>`;
   const isOther = currentSession.sideRole === 'other';
-  let html = `<div role="radiogroup" aria-label="Sides of the road" class="grid grid-cols-2 gap-2">
+  let html = `<div role="radiogroup" aria-label="Sides of the road" class="grid grid-cols-2 gap-2 sm:max-w-md">
       ${chip(mode === 'both', 'Yes, similar', "setRoadSideMode('both')")}
       ${chip(mode === 'one', isOther ? 'No, rating one side' : 'No, one side is worse', "setRoadSideMode('one')")}
     </div>`;

@@ -890,7 +890,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261220l" />
+  <link rel="stylesheet" href="tailwind.css?v=20261220n" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1256,14 +1256,6 @@
                   </button>
                 </div>
 
-                <!-- Sides of the road: asked first -->
-                <div class="space-y-2 pb-4 border-b border-audit-line">
-                  <span class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate">
-                    Are both sides of the road similar?<button type="button" class="ctx-hint" data-hint="If one side of the road is clearly worse, rate that side. After submitting, you can also rate the other side, but you don't have to. Each side is named by the traffic beside it (traffic keeps left), with the compass footpath underneath. On a one-way road, go by the compass name." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
-                  </span>
-                  <div id="road-sides-field" class="space-y-2"></div>
-                </div>
-
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label for="input-road-name" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
@@ -1445,6 +1437,14 @@
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- Sides of the road: asked just before the parameters -->
+            <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2">
+              <span class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate">
+                Are both sides of the road similar?<button type="button" class="ctx-hint" data-hint="If one side of the road is clearly worse, rate that side. After submitting, you can also rate the other side, but you don't have to. Each side is named by the traffic beside it (traffic keeps left), with the compass footpath underneath. On a one-way road, go by the compass name." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
+              </span>
+              <div id="road-sides-field" class="space-y-2"></div>
             </div>
 
             <div class="flex items-end justify-between gap-3 px-1">
@@ -2174,6 +2174,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261220l"></script>
+  <script src="app.js?v=20261220n"></script>
 </body>
 </html>
