@@ -5954,6 +5954,7 @@ async function buildRouteFromAddresses() {
   if (!s || !e || !currentSession) return;
   const hadLine = getCurrentPathPoints().length > 0;
   setAddrStatus('Finding the road between them…');
+  routeDebug = [];
   let pts = null, roadName = '';
   if (useOlaMaps() && !olaSearchBroken) {
     try {
@@ -5973,7 +5974,8 @@ async function buildRouteFromAddresses() {
       currentSession.roadName = roadName;
       const ri = byId('input-road-name'); if (ri) ri.value = roadName;
     }
-    setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or switch to Tap the map to trace it yourself.`, len > 1500 ? 'warn' : 'ok');
+    setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or switch to Tap the map to trace it yourself.`
+      + (ROUTE_DEBUG ? ` [debug: ${useOlaMaps() && !olaSearchBroken ? 'Ola' : 'OSRM'} · ${routeDebug.join(' · ')}]` : ''), len > 1500 ? 'warn' : 'ok');
   } else if (applyAddressRoute([s, e])) {
     setAddrStatus("Couldn't find a road route, so we drew a straight line. Switch to Tap the map to trace the road you walked.", 'warn');
   } else {
@@ -6029,6 +6031,9 @@ async function osrmRoute(s, e, profile = 'driving') {
 // pedestrian-only street), use the walking route.
 // Divided roads are mapped as two one-way carriageways. If A→B and B→A run side by side,
 // draw the line halfway between them: the road's median.
+let routeDebug = [];  // shown in the status line when the page address has ?routedebug
+const ROUTE_DEBUG = (() => { try { return /[?&]routedebug\b/.test(location.search); } catch (_) { return false; } })();
+
 function medianOfCarriageways(aPts, bPts) {
   const aXY = densifyRoute(aPts, 10), bXY = densifyRoute(bPts, 10);
   if (aXY.length < 3 || bXY.length < 3) return null;
@@ -6036,6 +6041,7 @@ function medianOfCarriageways(aPts, bPts) {
   const sorted = gaps.slice().sort((x, y) => x - y);
   const typical = sorted[Math.floor(sorted.length / 2)];
   const close = gaps.filter(d => d <= 100).length / gaps.length;
+  routeDebug.push(`gap between directions: typical ${typical.toFixed(1)} m, max ${sorted[sorted.length - 1].toFixed(0)} m, ${(close * 100).toFixed(0)}% within 100 m`);
   // Same road (gap of a few metres) or two different roads: leave it alone
   if (typical < 6 || typical > 80 || close < 0.85) return null;
   const mid = aXY.map((p, i) => {
@@ -6055,8 +6061,11 @@ async function centreLineRoute(s, e, getRoute) {
   const fwd = await attempt(() => getRoute(s, e, 'driving'));
   const back = await attempt(async () => { const r = await getRoute(e, s, 'driving'); return r ? { ...r, pts: r.pts.slice().reverse() } : null; });
   const fwdOk = score(fwd) <= good, backOk = score(back) <= good;
+  const desc = r => r ? `${r.pts.length} pts, ${computePathLengthMeters(r.pts)} m (×${score(r).toFixed(2)} straight)` : 'none';
+  routeDebug.push(`A→B: ${desc(fwd)}`, `B→A: ${desc(back)}`);
   if (fwdOk && backOk) {
     const median = medianOfCarriageways(fwd.pts, back.pts);
+    routeDebug.push(median ? 'median used' : 'median not used');
     return median ? { pts: median, roadName: fwd.roadName || back.roadName, median: true } : fwd;
   }
   if (fwdOk) return fwd;
