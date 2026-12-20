@@ -5036,7 +5036,7 @@ function toggleWaypointPointPause() {
   updateAuditLineSummaryDom();
   showBanner(
     waypointPlacementPaused
-      ? 'Waypoint placement stopped. Click "Resume Point" to continue adding waypoints.'
+      ? 'Paused. Press Resume under the map to keep adding points.'
       : 'Waypoint placement resumed. Click inside MMR to add waypoints.',
     'info',
     2500
@@ -5046,7 +5046,7 @@ function toggleWaypointPointPause() {
 function appendAuditWaypoint(rawPt) {
   if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
   if (waypointPlacementPaused) {
-    showBanner('Waypoint placement is paused. Click "Resume Point" to add more waypoints.', 'info', 2500);
+    showBanner('Paused. Press Resume under the map to add more points.', 'info', 2500);
     return;
   }
   const clicked = sanitizeCoordPoint(rawPt);
@@ -5095,7 +5095,7 @@ function clearAuditLine() {
 
 function updateBasemapToggleButtonText() {
   const btn = byId('map-layer-toggle-btn');
-  if (btn) btn.textContent = mapBasemapMode === 'satellite' ? 'Basemap: Satellite' : 'Basemap: Street';
+  if (btn) btn.textContent = mapBasemapMode === 'satellite' ? 'Street map' : 'Satellite';
 }
 
 function applyTileLayerToLeafletMap(map) {
@@ -5162,21 +5162,16 @@ function updateAuditLineSummaryDom() {
   if (stopToggleBtn) {
     stopToggleBtn.disabled = locked;
     stopToggleBtn.setAttribute('aria-pressed', waypointPlacementPaused ? 'true' : 'false');
-    stopToggleBtn.textContent = waypointPlacementPaused ? 'Resume Point' : 'Stop Point';
-    stopToggleBtn.className = waypointPlacementPaused
-      ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink border border-audit-accent hover:bg-audit-accentHover transition disabled:opacity-40 disabled:cursor-not-allowed'
-      : 'px-2.5 py-1 rounded-lg text-xs font-bold bg-audit-ink text-audit-accent border border-audit-ink hover:bg-gray-800 transition disabled:opacity-40 disabled:cursor-not-allowed';
+    stopToggleBtn.textContent = waypointPlacementPaused ? 'Resume' : 'Pause';
   }
 
   if (stopEl) {
-    if (pts.length === 0) stopEl.textContent = `0 / ${MAX_WAYPOINTS} pts (MMR)`;
-    else if (pts.length === 1) stopEl.textContent = `1 / ${MAX_WAYPOINTS} pts (add bend/stop)`;
-    else stopEl.textContent = `${lastPt.lat.toFixed(5)}, ${lastPt.lng.toFixed(5)} (${pts.length}/${MAX_WAYPOINTS})`;
+    stopEl.textContent = `${pts.length} of ${MAX_WAYPOINTS} point${pts.length === 1 ? '' : 's'}`;
   }
   if (lenEl) {
     lenEl.textContent = distMeters === null
       ? '—'
-      : (distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km (${distMeters} m)` : `${distMeters} m`);
+      : (distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km` : `${distMeters} m`);
   }
   if (instrEl) {
     if (isSessionReadOnly()) {
@@ -5184,15 +5179,15 @@ function updateAuditLineSummaryDom() {
     } else if (currentSession?.isExistingRoad) {
       instrEl.textContent = `This road's route is fixed (${pts.length} points).`;
     } else if (waypointPlacementPaused) {
-      instrEl.textContent = 'Point placement paused. Press "Resume Point" to continue.';
+      instrEl.textContent = 'Paused. Press Resume under the map to keep adding points.';
     } else if (pts.length === 0) {
-      instrEl.textContent = 'Click the map to place the start of your route.';
+      instrEl.textContent = routeMethod === 'search' ? 'Search where you started and where you stopped.' : 'Tap the map where you started, then along the road to where you stopped.';
     } else if (pts.length >= MAX_WAYPOINTS) {
       instrEl.textContent = `Maximum of ${MAX_WAYPOINTS} points reached.`;
     } else if (pts.length === 1) {
-      instrEl.textContent = 'Start placed. Click along the street to follow its bends.';
+      instrEl.textContent = 'Start placed. Tap along the road to follow its bends.';
     } else {
-      instrEl.textContent = `${pts.length} points placed. Keep clicking to extend the route.`;
+      instrEl.textContent = routeMethod === 'search' ? 'Check the line on the map matches the road you walked.' : 'Keep tapping to extend the route, or move on when it matches the road you walked.';
     }
   }
 }
@@ -5477,8 +5472,13 @@ function initialWizardStep(session) {
 // Called whenever the form renders: a new rating starts at its first step
 function syncWizardWithSession() {
   if (!currentSession) return;
+  const canTrace = !currentSession.isExistingRoad && !isSessionReadOnly();
+  byId('route-method-toggle')?.classList.toggle('hidden', !canTrace);
+  if (!canTrace && routeMethod === 'search') setRouteMethod('map');
   if (!wizardSeenSessions.has(currentSession)) {
     wizardSeenSessions.add(currentSession);
+    resetAddressSearch();
+    setRouteMethod('map');
     wizardStep = initialWizardStep(currentSession);
     paramExpanded = new Set();
     paramNotesOpen = new Set(Object.keys(currentSession.notes || {}).filter(k => String(currentSession.notes[k] || '').trim()));
@@ -5643,28 +5643,30 @@ function renderReviewSummary() {
   const slot = (TIMING_SLOTS.find(t => t.id === s.timingSlot) || {}).label || '—';
   const edit = n => `<button type="button" onclick="wizardGoTo(${n})" class="text-xs font-bold text-audit-slate underline hover:text-audit-ink">Edit</button>`;
   const row = (label, value) => `<div class="flex items-baseline justify-between gap-3 py-1.5"><span class="text-xs text-audit-muted">${label}</span><span class="text-sm font-semibold text-audit-ink text-right">${value}</span></div>`;
+  // One row per parameter: name and weight, a horizontal bar, then what was picked
   const params = PARAMETERS.map(p => {
     const v = s.scores?.[p.id];
     const has = hasRecordedScore(v);
-    const label = has ? String(getParamLevelLabel(p, v, s.density, s.safetyDetail, s) || '').replace(/^Width Band:\s*/, '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : 'Not rated';
+    const col = has ? scoreToColorHex(Number(v)) : '#9CA3AF';
+    let detail;
     if (p.id === 'personal_safety' && s.safetyDetail) {
       const lv = (p.levels || []).find(l => l.score === s.safetyDetail.eyes);
       const lo = SAFETY_LIGHTING_OPTIONS.find(o => o.id === s.safetyDetail.lighting);
-      return `<li class="flex items-start gap-3 py-1.5">
-        <span class="w-2 h-2 rounded-full shrink-0 mt-1.5" style="background:${has ? scoreToColorHex(Number(v)) : '#D1D5DB'}"></span>
-        <div class="flex-1 min-w-0">
-          <div class="text-sm font-semibold text-audit-ink">${escapeHtml(p.name)}</div>
-          <div class="text-xs text-audit-muted">Lighting: <span class="text-audit-slate font-semibold">${escapeHtml(lo ? lo.label : 'Not picked')}</span></div>
-          <div class="text-xs text-audit-muted">Eyes on street: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span></div>
-        </div>
-        <span class="text-sm font-extrabold tabular-nums" style="color:${has ? scoreToColorHex(Number(v)) : '#9CA3AF'}">${has ? Number(v) : '—'}</span>
-      </li>`;
+      detail = `Lighting: <span class="text-audit-slate font-semibold">${escapeHtml(lo ? lo.label : 'Not picked')}</span>
+        <span class="text-gray-300 mx-1">·</span>Eyes on street: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span>`;
+    } else {
+      const label = has ? String(getParamLevelLabel(p, v, s.density, s.safetyDetail, s) || '').replace(/^Width Band:\s*/, '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : 'Not rated';
+      detail = escapeHtml(label);
     }
-    return `<li class="flex items-center gap-3 py-1.5">
-        <span class="w-2 h-2 rounded-full shrink-0" style="background:${has ? scoreToColorHex(Number(v)) : '#D1D5DB'}"></span>
-        <span class="text-sm font-semibold text-audit-ink">${escapeHtml(p.name)}</span>
-        <span class="text-xs text-audit-muted truncate min-w-0 flex-1">${escapeHtml(label)}</span>
-        <span class="text-sm font-extrabold tabular-nums" style="color:${has ? scoreToColorHex(Number(v)) : '#9CA3AF'}">${has ? Number(v) : '—'}</span>
+    return `<li class="py-3">
+        <div class="flex items-baseline justify-between gap-3">
+          <span class="text-sm font-semibold text-audit-ink">${escapeHtml(p.name)} <span class="text-[11px] font-semibold text-audit-muted">${p.weight}%</span></span>
+          <span class="text-sm font-extrabold tabular-nums shrink-0" style="color:${col}">${has ? Number(v) : '—'}</span>
+        </div>
+        <div class="mt-1.5 h-2 rounded-full bg-gray-100 overflow-hidden" role="img" aria-label="${escapeAttr(p.name)}: ${has ? Number(v) : 'not rated'} out of 100">
+          <div class="h-full rounded-full" style="width:${has ? Math.max(2, Number(v)) : 0}%;background:${col}"></div>
+        </div>
+        <div class="mt-1.5 text-xs text-audit-muted leading-snug">${detail}</div>
       </li>`;
   }).join('');
   box.innerHTML = `
@@ -5692,7 +5694,7 @@ function renderReviewSummary() {
       </div>
       <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
         <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Ratings</span>${edit(3)}</div>
-        <ul class="divide-y divide-gray-100">${params}</ul>
+        <ul class="divide-y divide-gray-100 mt-1">${params}</ul>
       </div>
     </div>`;
 }
@@ -5718,6 +5720,159 @@ function maybeSuggestLocality() {
   input.value = best.locality;
   const hint = byId('locality-suggest-note');
   if (hint) hint.classList.remove('hidden');
+}
+
+// =======================================================================
+// ADDRESS SEARCH: start and stop addresses → a route along the road
+// Nominatim (OpenStreetMap) for places; it allows search on request only,
+// not as-you-type, so we search when the person presses Search. OSRM for routes.
+// =======================================================================
+const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+const OSRM_ROUTE_URL = 'https://router.project-osrm.org/route/v1/foot';
+let addrPicks = { start: null, stop: null };
+let addrResults = { start: [], stop: [] };
+let addrLastSearchAt = 0;
+let routeMethod = 'map';
+
+function setRouteMethod(m) {
+  routeMethod = m === 'search' ? 'search' : 'map';
+  byId('address-route')?.classList.toggle('hidden', routeMethod !== 'search');
+  byId('route-method-map')?.setAttribute('aria-selected', routeMethod === 'map' ? 'true' : 'false');
+  byId('route-method-search')?.setAttribute('aria-selected', routeMethod === 'search' ? 'true' : 'false');
+  updateAuditLineSummaryDom();
+  if (routeMethod === 'search') setTimeout(() => byId(addrPicks.start ? 'addr-stop-input' : 'addr-start-input')?.focus(), 30);
+}
+
+function mmrViewbox() {
+  const lats = MMR_POLYGON.map(p => p[0]), lngs = MMR_POLYGON.map(p => p[1]);
+  return [Math.min(...lngs), Math.max(...lats), Math.max(...lngs), Math.min(...lats)].map(n => n.toFixed(4)).join(',');
+}
+
+function setAddrStatus(msg, tone = 'info') {
+  const el = byId('addr-route-status');
+  if (!el) return;
+  if (!msg) { el.classList.add('hidden'); return; }
+  el.textContent = msg;
+  el.className = 'text-[11px] font-semibold rounded-lg px-2.5 py-1.5 ' + (tone === 'warn'
+    ? 'bg-rose-50 text-rose-900 border border-rose-200'
+    : (tone === 'ok' ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-audit-accentSoft text-audit-ink border border-audit-accent/60'));
+}
+
+function shortPlaceName(r) {
+  const parts = String(r.display_name || '').split(',').map(x => x.trim()).filter(Boolean);
+  return parts.slice(0, 3).join(', ');
+}
+
+async function searchRouteAddress(which) {
+  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  const input = byId(`addr-${which}-input`);
+  const box = byId(`addr-${which}-results`);
+  const q = String(input?.value || '').trim();
+  if (!box) return;
+  if (q.length < 3) { box.innerHTML = '<p class="text-[11px] text-audit-muted">Type at least 3 letters.</p>'; return; }
+  // Nominatim asks for at most one request a second
+  const wait = 1100 - (Date.now() - addrLastSearchAt);
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  addrLastSearchAt = Date.now();
+  box.innerHTML = '<p class="text-[11px] text-audit-muted">Searching…</p>';
+  try {
+    const url = `${NOMINATIM_URL}?format=jsonv2&limit=5&countrycodes=in&bounded=1&viewbox=${mmrViewbox()}&accept-language=en&q=${encodeURIComponent(q)}`;
+    const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = (await res.json()).map(r => ({ lat: Number(r.lat), lng: Number(r.lon), name: shortPlaceName(r) }))
+      .filter(r => Number.isFinite(r.lat) && Number.isFinite(r.lng) && isPointWithinMMR(r));
+    addrResults[which] = rows;
+    if (!rows.length) { box.innerHTML = '<p class="text-[11px] text-audit-muted">Nothing found in the Mumbai region. Try a nearby landmark or add the area name.</p>'; return; }
+    box.innerHTML = rows.map((r, i) => `<button type="button" onclick="pickRouteAddress('${which}', ${i})"
+        class="w-full text-left rounded-lg px-2.5 py-2 text-xs text-audit-ink bg-gray-50 hover:bg-audit-accentSoft">${escapeHtml(r.name)}</button>`).join('');
+  } catch (err) {
+    box.innerHTML = '<p class="text-[11px] text-rose-800">Address search isn\'t working right now. Please tap the map instead.</p>';
+  }
+}
+
+function pickRouteAddress(which, i) {
+  const r = addrResults[which]?.[i];
+  if (!r) return;
+  addrPicks[which] = r;
+  const input = byId(`addr-${which}-input`);
+  if (input) input.value = r.name;
+  const box = byId(`addr-${which}-results`);
+  if (box) box.innerHTML = '';
+  const dot = byId(`addr-${which}-dot`);
+  if (dot) dot.style.background = dot.style.borderColor;
+  if (addrPicks.start && addrPicks.stop) buildRouteFromAddresses();
+  else setAddrStatus(which === 'start' ? 'Now search where you stopped.' : 'Now search where you started.');
+}
+
+// Keep the shape of the road while staying under the waypoint limit
+function simplifyRouteToLimit(pts, limit = MAX_WAYPOINTS) {
+  if (pts.length <= limit) return pts;
+  const xy = pts.map(toXY);
+  const dp = (tol) => {
+    const keep = new Array(pts.length).fill(false);
+    keep[0] = keep[pts.length - 1] = true;
+    const stack = [[0, pts.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      let best = -1, bestD = tol;
+      for (let k = a + 1; k < b; k++) { const d = distToLineXY(xy[k], [xy[a], xy[b]]); if (d > bestD) { bestD = d; best = k; } }
+      if (best > 0) { keep[best] = true; stack.push([a, best], [best, b]); }
+    }
+    return pts.filter((_, k) => keep[k]);
+  };
+  let tol = 2, out = dp(tol);
+  while (out.length > limit && tol < 500) { tol *= 1.5; out = dp(tol); }
+  return out.slice(0, limit);
+}
+
+function applyAddressRoute(pts) {
+  const clean = pts.map(sanitizeCoordPoint).filter(p => p && isPointWithinMMR(p));
+  if (clean.length < 2) return false;
+  markAuditFormDirty();
+  waypointPlacementPaused = false;
+  currentSession.pathCoords = clean;
+  currentSession.startCoord = clean[0];
+  currentSession.stopCoord = clean[clean.length - 1];
+  syncAuditMapOverlays(true);
+  return true;
+}
+
+async function buildRouteFromAddresses() {
+  const s = addrPicks.start, e = addrPicks.stop;
+  if (!s || !e || !currentSession) return;
+  const hadLine = getCurrentPathPoints().length > 0;
+  setAddrStatus('Finding the road between them…');
+  let pts = null, roadName = '';
+  try {
+    const res = await fetch(`${OSRM_ROUTE_URL}/${s.lng},${s.lat};${e.lng},${e.lat}?overview=full&geometries=geojson`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const coords = data?.routes?.[0]?.geometry?.coordinates;
+    if (Array.isArray(coords) && coords.length >= 2) {
+      pts = simplifyRouteToLimit(coords.map(([lng, lat]) => ({ lat, lng })));
+      roadName = String(data.routes[0].legs?.[0]?.summary || '').split(',')[0].trim();
+    }
+  } catch (_) { pts = null; }
+
+  if (pts && applyAddressRoute(pts)) {
+    const len = computePathLengthMeters(getCurrentPathPoints()) || 0;
+    if (roadName && !String(currentSession.roadName || '').trim()) {
+      currentSession.roadName = roadName;
+      const ri = byId('input-road-name'); if (ri) ri.value = roadName;
+    }
+    setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. If it took a different road, switch to Tap the map to fix it.`, len > 1500 ? 'warn' : 'ok');
+  } else if (applyAddressRoute([s, e])) {
+    setAddrStatus("Couldn't find a road route, so we drew a straight line. Tap the map along the road you walked to fix it, or Clear and start again.", 'warn');
+  } else {
+    setAddrStatus('Those places are outside the Mumbai region. Please try again.', 'warn');
+  }
+}
+
+function resetAddressSearch() {
+  addrPicks = { start: null, stop: null };
+  addrResults = { start: [], stop: [] };
+  ['start', 'stop'].forEach(w => { const i = byId(`addr-${w}-input`); if (i) i.value = ''; const b = byId(`addr-${w}-results`); if (b) b.innerHTML = ''; const d = byId(`addr-${w}-dot`); if (d) d.style.background = ''; });
+  setAddrStatus('');
 }
 
 // ---- Overlap warning while tracing a new road ----
@@ -5829,7 +5984,7 @@ function syncAuditMapOverlays(fitToLine = false) {
     canvas.addEventListener('click', ev => {
       if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
       if (waypointPlacementPaused) {
-        showBanner('Waypoint placement is paused. Click "Resume Point" to add waypoints.', 'info', 2500);
+        showBanner('Paused. Press Resume under the map to add points.', 'info', 2500);
         return;
       }
       const rect = canvas.getBoundingClientRect();

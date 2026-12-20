@@ -324,6 +324,14 @@
     .leaflet-tooltip.existing-road-label { background: #1D4ED8; color: #FFFFFF; border: 0; font-weight: 800; font-size: 11px; padding: 3px 8px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
     .leaflet-tooltip.existing-road-label::before { display: none; }
 
+    /* Route tools under the map */
+    .route-tool { padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: #374151; transition: background .15s; }
+    .route-tool:hover:not(:disabled) { background: #F3F4F6; color: #14181F; }
+    .route-tool:disabled { opacity: .4; cursor: not-allowed; }
+    .route-tool[aria-pressed="true"] { background: #FDC700; color: #14181F; }
+    #route-method-toggle button[aria-selected="true"] { background: #fff; color: #14181F; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+    #route-method-toggle button[aria-selected="false"] { color: #6B7280; }
+
     /* Step-by-step rating form */
     #audit-form-body .step-hidden { display: none !important; }
     #wizard-nav, #audit-submit-bar { bottom: 0; }
@@ -895,7 +903,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261220r" />
+  <link rel="stylesheet" href="tailwind.css?v=20261220u" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1395,35 +1403,40 @@
 
               <div id="audit-route-card" data-step="1" class="order-first lg:order-none lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5">
                 <!-- Audited Street Route -->
-                <div class="space-y-2.5">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span class="block text-xs font-bold uppercase tracking-wider text-audit-slate">
-                        Audited Street Route
-                      </span>
-                      <span id="map-click-instruction" class="text-[11px] text-audit-muted">
-                        Click the map to place the start of your route. Rate one block at a time, junction to junction.
-                      </span>
+                <div class="space-y-3">
+                  <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <h3 class="text-sm font-bold text-audit-ink">Your route</h3>
+                      <p id="map-click-instruction" class="text-[11px] text-audit-muted">Click the map to place the start of your route.</p>
                     </div>
-                    <div id="path-edit-controls" class="flex items-center gap-1.5 flex-wrap">
-                      <button id="map-layer-toggle-btn" type="button" onclick="toggleMapBasemapMode()"
-                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-audit-accentSoft text-audit-ink border border-audit-accent hover:bg-audit-accent/40 transition disabled:opacity-40 disabled:cursor-not-allowed">
-                        Basemap: Street
-                      </button>
-                      <button id="undo-point-btn" type="button" onclick="undoLastAuditPoint()"
-                        class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-audit-slate border border-gray-200 hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
-                        Undo Point
-                      </button>
-                      <button id="clear-line-btn" type="button" onclick="clearAuditLine()"
-                        class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-audit-slate border border-gray-200 hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
-                        Clear Line
-                      </button>
-                      <button id="stop-point-toggle-btn" type="button" onclick="toggleWaypointPointPause()"
-                        aria-pressed="false"
-                        class="px-2.5 py-1 rounded-lg text-xs font-bold bg-audit-ink text-audit-accent border border-audit-ink hover:bg-gray-800 transition disabled:opacity-40 disabled:cursor-not-allowed">
-                        Stop Point
-                      </button>
+                    <div id="route-method-toggle" role="tablist" aria-label="How to mark your route" class="inline-flex rounded-xl bg-gray-100 p-1 text-xs font-bold shrink-0">
+                      <button id="route-method-map" type="button" role="tab" onclick="setRouteMethod('map')" class="px-3 py-1.5 rounded-lg transition">Tap the map</button>
+                      <button id="route-method-search" type="button" role="tab" onclick="setRouteMethod('search')" class="px-3 py-1.5 rounded-lg transition">Search addresses</button>
                     </div>
+                  </div>
+
+                  <!-- For people who'd rather not tap the map: a start and a stop address -->
+                  <div id="address-route" class="hidden space-y-2">
+                    <div class="rounded-xl border border-gray-300 bg-white divide-y divide-gray-100">
+                      <form class="flex items-center gap-2 px-3 py-1.5" onsubmit="event.preventDefault(); searchRouteAddress('start')">
+                        <span id="addr-start-dot" class="w-2.5 h-2.5 rounded-full shrink-0 border-2" style="border-color:#16A34A"></span>
+                        <label for="addr-start-input" class="sr-only">Where you started, e.g. Santacruz station</label>
+                        <input id="addr-start-input" type="text" maxlength="120" autocomplete="off" placeholder="Where you started"
+                          class="flex-1 min-w-0 bg-transparent py-1.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none">
+                        <button type="submit" aria-label="Search start address" class="addr-search-btn w-8 h-8 rounded-lg flex items-center justify-center text-audit-slate hover:bg-gray-100 hover:text-audit-ink"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
+                      </form>
+                      <div id="addr-start-results" class="px-2 empty:hidden pb-1.5 space-y-1"></div>
+                      <form class="flex items-center gap-2 px-3 py-1.5" onsubmit="event.preventDefault(); searchRouteAddress('stop')">
+                        <span id="addr-stop-dot" class="w-2.5 h-2.5 rounded-full shrink-0 border-2" style="border-color:#DC2626"></span>
+                        <label for="addr-stop-input" class="sr-only">Where you stopped, e.g. St. Teresa's School</label>
+                        <input id="addr-stop-input" type="text" maxlength="120" autocomplete="off" placeholder="Where you stopped"
+                          class="flex-1 min-w-0 bg-transparent py-1.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none">
+                        <button type="submit" aria-label="Search stop address" class="addr-search-btn w-8 h-8 rounded-lg flex items-center justify-center text-audit-slate hover:bg-gray-100 hover:text-audit-ink"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
+                      </form>
+                      <div id="addr-stop-results" class="px-2 empty:hidden pb-1.5 space-y-1"></div>
+                    </div>
+                    <p id="addr-route-status" class="hidden text-[11px] font-semibold rounded-lg px-2.5 py-1.5"></p>
+                    <p class="text-[10px] text-audit-muted">A landmark, building or junction works best. Search by OpenStreetMap, routes by OSRM.</p>
                   </div>
 
                   <div id="long-route-note" class="hidden"></div>
@@ -1434,14 +1447,18 @@
                   </div>
                   <div id="audit-line-map" class="h-[360px] sm:h-[320px] lg:h-[440px] rounded-xl border border-gray-300 overflow-hidden bg-gray-100"></div>
 
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                    <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
-                      <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">End / Waypoints (Max 50)</span>
-                      <span id="stop-coord-display" class="font-semibold text-audit-ink tabular-nums">—</span>
+                  <!-- One slim row under the map: what's drawn, and the tools -->
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="text-xs text-audit-slate tabular-nums">
+                      <span id="line-length-display" class="font-bold text-audit-ink">—</span>
+                      <span class="text-gray-300 mx-1">·</span><span id="stop-coord-display">0 of 50 points</span>
                     </div>
-                    <div class="rounded-xl bg-gray-50 border border-audit-line px-3 py-2">
-                      <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Audited Route Length</span>
-                      <span id="line-length-display" class="font-semibold text-audit-ink tabular-nums">—</span>
+                    <div id="path-edit-controls" class="flex items-center gap-1 flex-wrap">
+                      <button id="undo-point-btn" type="button" onclick="undoLastAuditPoint()" class="route-tool">Undo</button>
+                      <button id="clear-line-btn" type="button" onclick="clearAuditLine()" class="route-tool">Clear</button>
+                      <button id="stop-point-toggle-btn" type="button" onclick="toggleWaypointPointPause()" aria-pressed="false" class="route-tool">Pause</button>
+                      <span class="w-px h-4 bg-gray-200 mx-1" aria-hidden="true"></span>
+                      <button id="map-layer-toggle-btn" type="button" onclick="toggleMapBasemapMode()" class="route-tool">Satellite</button>
                     </div>
                   </div>
                 </div>
@@ -1867,7 +1884,7 @@
                 <span>How do I mark the road on the map?</span>
                 <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
               </summary>
-              <div class="pb-5 -mt-1 pr-8 text-audit-slate">On <strong>Submit rating</strong>, tap or click along the road to add at least two points inside the Mumbai Metropolitan Region. Use <strong>Undo Point</strong> or <strong>Clear Line</strong> to fix mistakes before you submit. To add a rating to a road that is already mapped, open it on the map and press <strong>Rate this road</strong>.</div>
+              <div class="pb-5 -mt-1 pr-8 text-audit-slate">On <strong>Submit rating</strong>, tap or click along the road to add at least two points inside the Mumbai Metropolitan Region, or choose <strong>Search addresses</strong> and type where you started and stopped. Use <strong>Undo</strong> or <strong>Clear</strong> under the map to fix mistakes before you submit. To add a rating to a road that is already mapped, open it on the map and press <strong>Rate this road</strong>.</div>
             </details>
             <details class="group border-b border-audit-line last:border-b-0">
               <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
@@ -1943,7 +1960,7 @@
             </section>
             <section class="space-y-2">
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">Services we rely on</h2>
-              <p>The site is hosted on GitHub Pages and stores data with Supabase. Map tiles come from Esri and OpenStreetMap, fonts from Google Fonts, and code libraries from unpkg, jsDelivr and cdnjs. Like any website, these services receive your IP address and browser details when they send you files. They handle that under their own privacy policies.</p>
+              <p>The site is hosted on GitHub Pages and stores data with Supabase. Map tiles come from Esri and OpenStreetMap, fonts from Google Fonts, and code libraries from unpkg, jsDelivr and cdnjs. Like any website, these services receive your IP address and browser details when they send you files. They handle that under their own privacy policies. If you use the address search on Submit rating, the text you type is sent to OpenStreetMap's Nominatim service to find the place, and the two points are sent to the OSRM routing service to draw the road between them. We don't store what you search for.</p>
             </section>
             <section class="space-y-2">
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">How we use the data</h2>
@@ -2190,6 +2207,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261220r"></script>
+  <script src="app.js?v=20261220u"></script>
 </body>
 </html>
