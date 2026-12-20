@@ -5959,13 +5959,13 @@ async function buildRouteFromAddresses() {
   if (useOlaMaps() && !olaSearchBroken) {
     try {
       const r = await centreLineRoute(s, e, olaRoute);
-      if (r) { pts = simplifyRouteToLimit(r.pts); roadName = r.roadName; }
+      if (r) { pts = simplifyRouteToLimit(trimEndSpurs(r.pts)); roadName = r.roadName; }
     } catch (err) { pts = null; if (/HTTP 40[13]/.test(String(err && err.message))) markOlaRefused(err); }
   }
   if (!pts) try {
     // OSRM's demo server only has car routing, which already follows the centre line
     const r = await centreLineRoute(s, e, (a, b, mode) => mode === 'walking' ? null : osrmRoute(a, b, 'driving'));
-    if (r) { pts = simplifyRouteToLimit(r.pts); roadName = r.roadName; }
+    if (r) { pts = simplifyRouteToLimit(trimEndSpurs(r.pts)); roadName = r.roadName; }
   } catch (_) { pts = null; }
 
   if (pts && applyAddressRoute(pts)) {
@@ -6034,6 +6034,13 @@ async function osrmRoute(s, e, profile = 'driving') {
 let routeDebug = [];  // shown in the status line when the page address has ?routedebug
 const ROUTE_DEBUG = (() => { try { return /[?&]routedebug\b/.test(location.search); } catch (_) { return false; } })();
 
+function typicalGap(aPts, bPts) {
+  const aXY = densifyRoute(aPts, 10), bXY = densifyRoute(bPts, 10);
+  if (aXY.length < 2 || bXY.length < 2) return Infinity;
+  const gaps = aXY.map(p => distToLineXY(p, bXY)).sort((x, y) => x - y);
+  return gaps[Math.floor(gaps.length / 2)];
+}
+
 function medianOfCarriageways(aPts, bPts) {
   const aXY = densifyRoute(aPts, 10), bXY = densifyRoute(bPts, 10);
   if (aXY.length < 3 || bXY.length < 3) return null;
@@ -6053,6 +6060,71 @@ function medianOfCarriageways(aPts, bPts) {
   return mid;
 }
 
+// A pin inside a building or compound makes the route turn off the road at the end to reach it.
+// Cut those short spurs: within the last 80 m (and at most 30% of the route), find the sharpest
+// turn over 50° and keep only the part before it. Same at the start.
+function trimEndSpurs(pts) {
+  const xy = densifyRoute(pts, 5);
+  const n = xy.length;
+  if (n < 12) return pts;
+  const total = (n - 1) * 5;
+  const window = Math.min(80, total * 0.3);
+  const reach = 6;  // compare 30 m before and after each point
+  const angleAt = i => {
+    const a = xy[Math.max(0, i - reach)], b = xy[i], c = xy[Math.min(n - 1, i + reach)];
+    const v1 = { x: b.x - a.x, y: b.y - a.y }, v2 = { x: c.x - b.x, y: c.y - b.y };
+    const L1 = Math.hypot(v1.x, v1.y), L2 = Math.hypot(v2.x, v2.y);
+    if (L1 < 1 || L2 < 1) return 0;
+    const cos = Math.max(-1, Math.min(1, (v1.x * v2.x + v1.y * v2.y) / (L1 * L2)));
+    return Math.acos(cos) * 180 / Math.PI;
+  };
+  const steps = Math.floor(window / 5);
+  let startCut = 0, endCut = n - 1, best = 50;
+  for (let i = n - 2; i >= Math.max(reach, n - 1 - steps); i--) { const a = angleAt(i); if (a > best) { best = a; endCut = i; } }
+  best = 50;
+  for (let i = 1; i <= Math.min(n - 1 - reach, steps); i++) { const a = angleAt(i); if (a > best) { best = a; startCut = i; } }
+  if (endCut - startCut < 10) return pts;  // would leave too little: keep it as it is
+  if (startCut === 0 && endCut === n - 1) return pts;
+  routeDebug.push(`trimmed ${startCut * 5} m at the start, ${(n - 1 - endCut) * 5} m at the end`);
+  return xy.slice(startCut, endCut + 1).map(fromXY);
+}
+
+// Move a point sideways by `metres` (positive = left of the direction of travel)
+function offsetSideways(p, dir, metres) {
+  const q = toXY(p);
+  return fromXY({ x: q.x - dir.y * metres, y: q.y + dir.x * metres });
+}
+function directionNear(xy, fromIdx, toIdx) {
+  const a = xy[fromIdx], b = xy[toIdx];
+  const L = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  return { x: (b.x - a.x) / L, y: (b.y - a.y) / L };
+}
+
+// pts run A→B. wantForward: find the A→B carriageway (else the B→A one).
+async function otherCarriageway(pts, wantForward, getRoute, score, good) {
+  const xy = pts.map(toXY);
+  if (xy.length < 2) return null;
+  // direction over roughly the first and last 40 m
+  let i1 = 1; while (i1 < xy.length - 1 && Math.hypot(xy[i1].x - xy[0].x, xy[i1].y - xy[0].y) < 40) i1++;
+  let j0 = xy.length - 2; while (j0 > 0 && Math.hypot(xy[xy.length - 1].x - xy[j0].x, xy[xy.length - 1].y - xy[j0].y) < 40) j0--;
+  const dirA = directionNear(xy, 0, i1), dirB = directionNear(xy, j0, xy.length - 1);
+  const preferred = wantForward ? 1 : -1;  // left of A→B for A→B traffic; right of it for B→A
+  for (const side of [preferred, -preferred]) {
+    for (const d of [15, 30]) {
+      const a2 = offsetSideways(pts[0], dirA, side * d), b2 = offsetSideways(pts[pts.length - 1], dirB, side * d);
+      if (!isPointWithinMMR(a2) || !isPointWithinMMR(b2)) continue;
+      let r = null;
+      try {
+        r = wantForward ? await getRoute(a2, b2, 'driving') : await getRoute(b2, a2, 'driving');
+      } catch (err) { if (/HTTP 40[13]/.test(String(err && err.message))) throw err; r = null; }
+      if (!r) continue;
+      if (!wantForward) r = { ...r, pts: r.pts.slice().reverse() };
+      if (score(r) <= good && medianOfCarriageways(pts, r.pts)) return r;
+    }
+  }
+  return null;
+}
+
 async function centreLineRoute(s, e, getRoute) {
   const straight = Math.max(1, computePathLengthMeters([s, e]) || 1);
   const score = r => r && r.pts.length >= 2 ? (computePathLengthMeters(r.pts) || 0) / straight : Infinity;
@@ -6067,7 +6139,17 @@ async function centreLineRoute(s, e, getRoute) {
   if (fwdOk && backOk) {
     const median = medianOfCarriageways(fwd.pts, back.pts);
     routeDebug.push(median ? 'median used' : 'median not used');
-    return median ? { pts: median, roadName: fwd.roadName || back.roadName, median: true } : fwd;
+    if (median) return { pts: median, roadName: fwd.roadName || back.roadName, median: true };
+    // Both directions use the same line: an ordinary two-way road, already its centre line
+    if (typicalGap(fwd.pts, back.pts) < 6) return fwd;
+    // Both look direct but don't run side by side: one is probably a short loop through side
+    // streets. Keep the shorter, and look for the other carriageway beside it.
+    const fwdBest = score(fwd) <= score(back);
+    const direct = fwdBest ? fwd : back;
+    const other = await otherCarriageway(direct.pts, !fwdBest, getRoute, score, good);
+    const m2 = other ? medianOfCarriageways(direct.pts, other.pts) : null;
+    routeDebug.push(m2 ? 'median used (other carriageway found)' : 'kept the shorter direction');
+    return m2 ? { pts: m2, roadName: direct.roadName || other.roadName, median: true } : direct;
   }
   // One direction is direct, the other loops round (both pins landed on one carriageway of a
   // divided road, so the other way has to U-turn). The loop still runs along the opposite
@@ -6076,9 +6158,18 @@ async function centreLineRoute(s, e, getRoute) {
     const direct = fwdOk ? fwd : back, loop = fwdOk ? back : fwd;
     if (loop) {
       const median = medianOfCarriageways(direct.pts, loop.pts);
-      routeDebug.push(median ? 'median used (against the U-turn route)' : 'median not used');
+      routeDebug.push(median ? 'median used (against the U-turn route)' : 'U-turn route not beside it');
       if (median) return { pts: median, roadName: direct.roadName || loop.roadName, median: true };
     }
+    // Ask again for the looping direction with both pins moved across the road, so the
+    // route starts and ends on the other carriageway. Traffic keeps left in India, so the
+    // A→B carriageway is on the left when travelling from A to B.
+    const other = await otherCarriageway(direct.pts, !fwdOk, getRoute, score, good);
+    if (other) {
+      const median = medianOfCarriageways(direct.pts, other.pts);
+      routeDebug.push(median ? 'median used (other carriageway found)' : 'other carriageway not beside it');
+      if (median) return { pts: median, roadName: direct.roadName || other.roadName, median: true };
+    } else routeDebug.push('other carriageway not found');
     return direct;  // a true one-way street: the direct direction is right
   }
   await attempt(() => getRoute(s, e, 'walking'));
