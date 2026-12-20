@@ -57,6 +57,12 @@ function surfaceRuntimeError(contextLabel, err) {
 const SUPABASE_URL = 'https://mqnvywdmmgcgphtautur.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_t4pgl5-Yiom3KE3oB2v0Cw_A9ImXn8L';
 
+// Ola Maps (address search and walking routes on Submit rating). Paste the key from
+// maps.olakrutrim.com here. Leave it empty to use OpenStreetMap (Nominatim + OSRM) instead.
+// The key is visible to anyone, like the Supabase key above, so limit it to this site's
+// address in the Ola Maps dashboard if that option is offered.
+const OLA_MAPS_API_KEY = 'dNHnBoLVID6a4eMe1z36wv1xOoxRohqz0BFR73kQ';
+
 const DOCS_ANON_ANIMALS = [
   'Aardvark', 'Axolotl', 'Binturong', 'Capybara', 'Cheetah', 'Chinchilla',
   'Fennec Fox', 'Flamingo', 'Hedgehog', 'Heron', 'Iguana', 'Jackal',
@@ -5730,6 +5736,10 @@ let routeMethod = 'map';
 
 function setRouteMethod(m) {
   routeMethod = m === 'search' ? 'search' : 'map';
+  const credit = byId('addr-credit');
+  if (credit) credit.textContent = useOlaMaps()
+    ? 'A landmark, building or junction works best. Search and routes by Ola Maps.'
+    : 'A landmark, building or junction works best. Search by OpenStreetMap, routes by OSRM.';
   byId('address-route')?.classList.toggle('hidden', routeMethod !== 'search');
   byId('route-method-map')?.setAttribute('aria-selected', routeMethod === 'map' ? 'true' : 'false');
   byId('route-method-search')?.setAttribute('aria-selected', routeMethod === 'search' ? 'true' : 'false');
@@ -5757,7 +5767,41 @@ function shortPlaceName(r) {
   return parts.slice(0, 3).join(', ');
 }
 
-async function searchRouteAddress(which) {
+const MUMBAI_CENTRE = { lat: 19.076, lng: 72.8777 };
+const useOlaMaps = () => typeof OLA_MAPS_API_KEY === 'string' && OLA_MAPS_API_KEY.trim().length > 0;
+let addrTypeTimers = {};
+let addrQuerySeq = { start: 0, stop: 0 };
+
+// Ola: results as you type (short pause first so we don't call on every letter)
+function onRouteAddressInput(which) {
+  if (!useOlaMaps()) return;
+  clearTimeout(addrTypeTimers[which]);
+  addrTypeTimers[which] = setTimeout(() => searchRouteAddress(which, { typing: true }), 350);
+}
+
+// Read Ola's autocomplete answer; it can come in slightly different shapes
+function parseOlaPredictions(data) {
+  const list = Array.isArray(data?.predictions) ? data.predictions : (Array.isArray(data?.results) ? data.results : []);
+  return list.map(p => {
+    const loc = p?.geometry?.location || p?.location || {};
+    const lat = Number(loc.lat ?? loc.latitude), lng = Number(loc.lng ?? loc.lon ?? loc.longitude);
+    const main = p?.structured_formatting?.main_text || p?.name || '';
+    const secondary = p?.structured_formatting?.secondary_text || '';
+    const name = main ? [main, secondary.split(',').slice(0, 2).join(',').trim()].filter(Boolean).join(', ') : String(p?.description || p?.formatted_address || '').split(',').slice(0, 3).join(',');
+    return { lat, lng, name: name.trim(), placeId: p?.place_id || p?.reference || null };
+  });
+}
+
+async function olaPlaceLocation(placeId) {
+  const res = await fetch(`https://api.olamaps.io/places/v1/details?place_id=${encodeURIComponent(placeId)}&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const d = await res.json();
+  const loc = d?.result?.geometry?.location || {};
+  return { lat: Number(loc.lat), lng: Number(loc.lng) };
+}
+
+async function searchRouteAddress(which, opts = {}) {
+  if (useOlaMaps()) return searchRouteAddressOla(which, opts);
   if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
   const input = byId(`addr-${which}-input`);
   const box = byId(`addr-${which}-results`);
@@ -5784,9 +5828,40 @@ async function searchRouteAddress(which) {
   }
 }
 
-function pickRouteAddress(which, i) {
+async function searchRouteAddressOla(which, opts = {}) {
+  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  const input = byId(`addr-${which}-input`);
+  const box = byId(`addr-${which}-results`);
+  const q = String(input?.value || '').trim();
+  if (!box) return;
+  if (q.length < 3) { box.innerHTML = opts.typing ? '' : '<p class="text-[11px] text-audit-muted">Type at least 3 letters.</p>'; return; }
+  const seq = ++addrQuerySeq[which];
+  if (!opts.typing) box.innerHTML = '<p class="text-[11px] text-audit-muted">Searching…</p>';
+  try {
+    const url = `https://api.olamaps.io/places/v1/autocomplete?input=${encodeURIComponent(q)}&location=${MUMBAI_CENTRE.lat},${MUMBAI_CENTRE.lng}&radius=60000&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = parseOlaPredictions(await res.json());
+    if (seq !== addrQuerySeq[which]) return;  // a newer search has started
+    // keep places inside the region; ones without a position are looked up when picked
+    addrResults[which] = rows.filter(r => r.placeId || (Number.isFinite(r.lat) && isPointWithinMMR(r)))
+      .filter(r => !Number.isFinite(r.lat) || isPointWithinMMR(r)).slice(0, 6);
+    if (!addrResults[which].length) { box.innerHTML = '<p class="text-[11px] text-audit-muted">Nothing found in the Mumbai region. Try a nearby landmark or add the area name.</p>'; return; }
+    box.innerHTML = addrResults[which].map((r, i) => `<button type="button" onclick="pickRouteAddress('${which}', ${i})"
+        class="w-full text-left rounded-lg px-2.5 py-2 text-xs text-audit-ink bg-gray-50 hover:bg-audit-accentSoft">${escapeHtml(r.name)}</button>`).join('');
+  } catch (err) {
+    if (seq !== addrQuerySeq[which]) return;
+    box.innerHTML = '<p class="text-[11px] text-rose-800">Address search isn\'t working right now. Please tap the map instead.</p>';
+  }
+}
+
+async function pickRouteAddress(which, i) {
   const r = addrResults[which]?.[i];
   if (!r) return;
+  if (!Number.isFinite(r.lat) && r.placeId && useOlaMaps()) {
+    try { Object.assign(r, await olaPlaceLocation(r.placeId)); } catch (_) {}
+    if (!Number.isFinite(r.lat) || !isPointWithinMMR(r)) { setAddrStatus("Couldn't find that place on the map. Try another result.", 'warn'); return; }
+  }
   addrPicks[which] = r;
   const input = byId(`addr-${which}-input`);
   if (input) input.value = r.name;
@@ -5837,7 +5912,13 @@ async function buildRouteFromAddresses() {
   const hadLine = getCurrentPathPoints().length > 0;
   setAddrStatus('Finding the road between them…');
   let pts = null, roadName = '';
-  try {
+  if (useOlaMaps()) {
+    try {
+      const r = await olaWalkingRoute(s, e);
+      if (r) { pts = simplifyRouteToLimit(r.pts); roadName = r.roadName; }
+    } catch (_) { pts = null; }
+  }
+  if (!pts) try {
     const res = await fetch(`${OSRM_ROUTE_URL}/${s.lng},${s.lat};${e.lng},${e.lat}?overview=full&geometries=geojson`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -5860,6 +5941,39 @@ async function buildRouteFromAddresses() {
   } else {
     setAddrStatus('Those places are outside the Mumbai region. Please try again.', 'warn');
   }
+}
+
+// Google-style encoded polyline → points
+function decodePolyline(str, precision = 5) {
+  const factor = Math.pow(10, precision);
+  const out = []; let i = 0, lat = 0, lng = 0;
+  while (i < str.length) {
+    for (const which of [0, 1]) {
+      let shift = 0, result = 0, b;
+      do { b = str.charCodeAt(i++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);  // NaN past the end stops it
+      const d = (result & 1) ? ~(result >> 1) : (result >> 1);
+      if (which === 0) lat += d; else lng += d;
+    }
+    out.push({ lat: lat / factor, lng: lng / factor });
+  }
+  return out;
+}
+
+async function olaWalkingRoute(s, e) {
+  const url = `https://api.olamaps.io/routing/v1/directions?origin=${s.lat},${s.lng}&destination=${e.lat},${e.lng}&mode=walking&alternatives=false&steps=false&overview=full&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`;
+  const res = await fetch(url, { method: 'POST' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const route = data?.routes?.[0];
+  if (!route) return null;
+  const enc = typeof route.overview_polyline === 'string' ? route.overview_polyline : route.overview_polyline?.points;
+  if (!enc) return null;
+  // Use whichever precision lands the line's start near the start the person picked
+  const near = pts => pts.length >= 2 && Math.hypot(pts[0].lat - s.lat, pts[0].lng - s.lng) < 0.02;
+  let pts = decodePolyline(enc, 5);
+  if (!near(pts)) { const p6 = decodePolyline(enc, 6); if (near(p6)) pts = p6; else return null; }
+  const roadName = String(route.summary || route.legs?.[0]?.summary || '').split(',')[0].trim();
+  return { pts, roadName };
 }
 
 function resetAddressSearch() {

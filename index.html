@@ -903,7 +903,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261220x" />
+  <link rel="stylesheet" href="tailwind.css?v=20261221a" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1411,7 +1411,7 @@
                       <form class="flex items-center gap-2 px-3 py-1.5" onsubmit="event.preventDefault(); searchRouteAddress('start')">
                         <span id="addr-start-dot" class="w-2.5 h-2.5 rounded-full shrink-0 border-2" style="border-color:#16A34A"></span>
                         <label for="addr-start-input" class="sr-only">Where you started, e.g. Santacruz station</label>
-                        <input id="addr-start-input" type="text" maxlength="120" autocomplete="off" placeholder="Where you started"
+                        <input id="addr-start-input" oninput="onRouteAddressInput('start')" type="text" maxlength="120" autocomplete="off" placeholder="Where you started"
                           class="flex-1 min-w-0 bg-transparent py-1.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none">
                         <button type="submit" aria-label="Search start address" class="addr-search-btn w-8 h-8 rounded-lg flex items-center justify-center text-audit-slate hover:bg-gray-100 hover:text-audit-ink"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
                       </form>
@@ -1419,14 +1419,14 @@
                       <form class="flex items-center gap-2 px-3 py-1.5" onsubmit="event.preventDefault(); searchRouteAddress('stop')">
                         <span id="addr-stop-dot" class="w-2.5 h-2.5 rounded-full shrink-0 border-2" style="border-color:#DC2626"></span>
                         <label for="addr-stop-input" class="sr-only">Where you stopped, e.g. St. Teresa's School</label>
-                        <input id="addr-stop-input" type="text" maxlength="120" autocomplete="off" placeholder="Where you stopped"
+                        <input id="addr-stop-input" oninput="onRouteAddressInput('stop')" type="text" maxlength="120" autocomplete="off" placeholder="Where you stopped"
                           class="flex-1 min-w-0 bg-transparent py-1.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none">
                         <button type="submit" aria-label="Search stop address" class="addr-search-btn w-8 h-8 rounded-lg flex items-center justify-center text-audit-slate hover:bg-gray-100 hover:text-audit-ink"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></button>
                       </form>
                       <div id="addr-stop-results" class="px-2 empty:hidden pb-1.5 space-y-1"></div>
                     </div>
                     <p id="addr-route-status" class="hidden text-[11px] font-semibold rounded-lg px-2.5 py-1.5"></p>
-                    <p class="text-[10px] text-audit-muted">A landmark, building or junction works best. Search by OpenStreetMap, routes by OSRM.</p>
+                    <p id="addr-credit" class="text-[10px] text-audit-muted">A landmark, building or junction works best. Search by OpenStreetMap, routes by OSRM.</p>
                   </div>
 
                   <div id="long-route-note" class="hidden"></div>
@@ -1950,7 +1950,7 @@
             </section>
             <section class="space-y-2">
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">Services we rely on</h2>
-              <p>The site is hosted on GitHub Pages and stores data with Supabase. Map tiles come from Esri and OpenStreetMap, fonts from Google Fonts, and code libraries from unpkg, jsDelivr and cdnjs. Like any website, these services receive your IP address and browser details when they send you files. They handle that under their own privacy policies. If you use the address search on Submit rating, the text you type is sent to OpenStreetMap's Nominatim service to find the place, and the two points are sent to the OSRM routing service to draw the road between them. We don't store what you search for.</p>
+              <p>The site is hosted on GitHub Pages and stores data with Supabase. Map tiles come from Esri and OpenStreetMap, fonts from Google Fonts, and code libraries from unpkg, jsDelivr and cdnjs. Like any website, these services receive your IP address and browser details when they send you files. They handle that under their own privacy policies. If you use the address search on Submit rating, the text you type is sent to Ola Maps (or OpenStreetMap's Nominatim service) to find the place, and the two points are sent to Ola Maps (or the OSRM routing service) to draw the road between them. We don't store what you search for.</p>
             </section>
             <section class="space-y-2">
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">How we use the data</h2>
@@ -2197,6 +2197,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261220x"></script>
+  <script src="app.js?v=20261221a"></script>
 </body>
 </html>
