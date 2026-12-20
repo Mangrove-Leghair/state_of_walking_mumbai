@@ -324,6 +324,12 @@
     .leaflet-tooltip.existing-road-label { background: #1D4ED8; color: #FFFFFF; border: 0; font-weight: 800; font-size: 11px; padding: 3px 8px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
     .leaflet-tooltip.existing-road-label::before { display: none; }
 
+    /* Draggable start/stop pins (Search addresses) */
+    .route-pin-wrap { background: none; border: 0; }
+    .route-pin { width: 30px; height: 30px; margin: 0 auto; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--pin); border: 2.5px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; cursor: grab; }
+    .route-pin span { transform: rotate(45deg); color: #fff; font-weight: 800; font-size: 13px; line-height: 1; }
+    .leaflet-dragging .route-pin { cursor: grabbing; }
+
     /* Route tools under the map */
     .route-tool { padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; color: #374151; transition: background .15s; }
     .route-tool:hover:not(:disabled) { background: #F3F4F6; color: #14181F; }
@@ -903,7 +909,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261221a" />
+  <link rel="stylesheet" href="tailwind.css?v=20261221d" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -2197,6 +2203,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261221a"></script>
+  <script src="app.js?v=20261221d"></script>
 </body>
 </html>

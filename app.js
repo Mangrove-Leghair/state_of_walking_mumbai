@@ -5088,6 +5088,7 @@ function undoLastAuditPoint() {
 function clearAuditLine() {
   if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
   markAuditFormDirty();
+  if (typeof resetAddressSearch === 'function') resetAddressSearch();
   currentSession.pathCoords = [];
   currentSession.startCoord = null;
   currentSession.stopCoord = null;
@@ -5157,11 +5158,11 @@ function updateAuditLineSummaryDom() {
     mapEl.classList.toggle('path-locked', locked);
     mapEl.classList.toggle('path-paused', !locked && waypointPlacementPaused);
   }
-  if (undoBtn) undoBtn.disabled = locked;
+  if (undoBtn) undoBtn.disabled = locked || routeMethod === 'search';
   if (clearBtn) clearBtn.disabled = locked;
 
   if (stopToggleBtn) {
-    stopToggleBtn.disabled = locked;
+    stopToggleBtn.disabled = locked || routeMethod === 'search';
     stopToggleBtn.setAttribute('aria-pressed', waypointPlacementPaused ? 'true' : 'false');
     stopToggleBtn.textContent = waypointPlacementPaused ? 'Resume' : 'Pause';
   }
@@ -5188,7 +5189,7 @@ function updateAuditLineSummaryDom() {
     } else if (pts.length === 1) {
       instrEl.textContent = 'Start placed. Tap along the road to follow its bends.';
     } else {
-      instrEl.textContent = routeMethod === 'search' ? 'Check the line on the map matches the road you walked.' : 'Keep tapping to extend the route, or move on when it matches the road you walked.';
+      instrEl.textContent = routeMethod === 'search' ? 'Check the line follows the road you walked. Drag the A or B pin to adjust.' : 'Keep tapping to extend the route, or move on when it matches the road you walked.';
     }
   }
 }
@@ -5208,7 +5209,9 @@ function ensureLeafletEsriMap() {
       applyTileLayerToLeafletMap(map);
       map.on('click', e => {
         if (isSessionReadOnly()) return;
-        if (e && e.latlng) appendAuditWaypoint({ lat: e.latlng.lat, lng: e.latlng.lng });
+        if (!e || !e.latlng) return;
+        if (routeMethod === 'search') { placeRoutePinFromMap({ lat: e.latlng.lat, lng: e.latlng.lng }); return; }
+        appendAuditWaypoint({ lat: e.latlng.lat, lng: e.latlng.lng });
       });
       leafletMapInstance = map;
       if (typeof ResizeObserver === 'function') {
@@ -5283,7 +5286,20 @@ function syncLeafletMapOverlays(fitToLine = false) {
       const smoothPts = buildSmoothCurve(pts, 14).map(p => [p.lat, p.lng]);
       leafletLineLayer = window.L.polyline(smoothPts, { color: '#14181F', weight: 4, smoothFactor: 1 }).addTo(map);
     }
-    pts.forEach((pt, idx) => {
+    const pinMode = routeMethod === 'search' && !isSessionReadOnly() && !currentSession?.isExistingRoad;
+    if (pinMode) {
+      ['start', 'stop'].forEach(which => {
+        const p = addrPicks[which];
+        if (!p || !Number.isFinite(p.lat)) return;
+        const m = window.L.marker([p.lat, p.lng], { draggable: true, icon: routePinIcon(which), keyboard: true, title: which === 'start' ? 'Start: drag to move' : 'Stop: drag to move', zIndexOffset: 1000 });
+        m.bindTooltip(which === 'start' ? 'Start · drag to move' : 'Stop · drag to move', { direction: 'top', offset: [0, -30] });
+        m.on('dragend', ev => moveRoutePin(which, ev.target.getLatLng(), ev.target));
+        m.addTo(map);
+        leafletPointMarkers.push(m);
+        boundsPts.length || boundsPts.push([p.lat, p.lng]);
+      });
+    }
+    if (!pinMode) pts.forEach((pt, idx) => {
       const isFirst = idx === 0;
       const isLast = idx === pts.length - 1 && pts.length > 1;
       const marker = window.L.circleMarker([pt.lat, pt.lng], {
@@ -5743,6 +5759,14 @@ function setRouteMethod(m) {
   byId('address-route')?.classList.toggle('hidden', routeMethod !== 'search');
   byId('route-method-map')?.setAttribute('aria-selected', routeMethod === 'map' ? 'true' : 'false');
   byId('route-method-search')?.setAttribute('aria-selected', routeMethod === 'search' ? 'true' : 'false');
+  if (routeMethod === 'search' && currentSession && !addrPicks.start && !addrPicks.stop) {
+    const pts = getCurrentPathPoints();
+    if (pts.length >= 2) {
+      addrPicks.start = { ...pts[0], name: 'Start of your line' }; setPinInput('start', 'Start of your line');
+      addrPicks.stop = { ...pts[pts.length - 1], name: 'End of your line' }; setPinInput('stop', 'End of your line');
+    }
+  }
+  if (currentSession && typeof syncAuditMapOverlays === 'function' && byId('audit-line-map')) { try { syncLeafletMapOverlays(false); } catch (_) {} }
   updateAuditLineSummaryDom();
   if (routeMethod === 'search') setTimeout(() => byId(addrPicks.start ? 'addr-stop-input' : 'addr-start-input')?.focus(), 30);
 }
@@ -5800,8 +5824,17 @@ async function olaPlaceLocation(placeId) {
   return { lat: Number(loc.lat), lng: Number(loc.lng) };
 }
 
+let olaSearchBroken = false;  // Ola refused (e.g. "Domain is not allowed"): use OpenStreetMap for the rest of the visit
+function markOlaRefused(err) {
+  olaSearchBroken = true;
+  try { console.warn('Ola Maps failed, using OpenStreetMap instead:', err && err.message); } catch (_) {}
+  const credit = byId('addr-credit');
+  if (credit) credit.textContent = 'A landmark, building or junction works best. Search by OpenStreetMap, routes by OSRM.';
+}
+
 async function searchRouteAddress(which, opts = {}) {
-  if (useOlaMaps()) return searchRouteAddressOla(which, opts);
+  if (useOlaMaps() && !olaSearchBroken) return searchRouteAddressOla(which, opts);
+  if (opts.typing) return;  // OpenStreetMap search only runs when Search is pressed
   if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
   const input = byId(`addr-${which}-input`);
   const box = byId(`addr-${which}-results`);
@@ -5840,7 +5873,11 @@ async function searchRouteAddressOla(which, opts = {}) {
   try {
     const url = `https://api.olamaps.io/places/v1/autocomplete?input=${encodeURIComponent(q)}&location=${MUMBAI_CENTRE.lat},${MUMBAI_CENTRE.lng}&radius=60000&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`;
     const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      let msg = '';
+      try { msg = (await res.json())?.message || ''; } catch (_) {}
+      throw new Error(`HTTP ${res.status}${msg ? ': ' + msg : ''}`);
+    }
     const rows = parseOlaPredictions(await res.json());
     if (seq !== addrQuerySeq[which]) return;  // a newer search has started
     // keep places inside the region; ones without a position are looked up when picked
@@ -5851,7 +5888,9 @@ async function searchRouteAddressOla(which, opts = {}) {
         class="w-full text-left rounded-lg px-2.5 py-2 text-xs text-audit-ink bg-gray-50 hover:bg-audit-accentSoft">${escapeHtml(r.name)}</button>`).join('');
   } catch (err) {
     if (seq !== addrQuerySeq[which]) return;
-    box.innerHTML = '<p class="text-[11px] text-rose-800">Address search isn\'t working right now. Please tap the map instead.</p>';
+    // Fall back to OpenStreetMap so people still get results
+    markOlaRefused(err);
+    return searchRouteAddress(which, {});
   }
 }
 
@@ -5870,7 +5909,11 @@ async function pickRouteAddress(which, i) {
   const dot = byId(`addr-${which}-dot`);
   if (dot) dot.style.background = dot.style.borderColor;
   if (addrPicks.start && addrPicks.stop) buildRouteFromAddresses();
-  else setAddrStatus(which === 'start' ? 'Now search where you stopped.' : 'Now search where you started.');
+  else {
+    setAddrStatus(which === 'start' ? 'Now search where you stopped, or tap it on the map.' : 'Now search where you started, or tap it on the map.');
+    syncAuditMapOverlays(false);
+    try { leafletMapInstance?.setView([r.lat, r.lng], Math.max(leafletMapInstance.getZoom(), 15)); } catch (_) {}
+  }
 }
 
 // Keep the shape of the road while staying under the waypoint limit
@@ -5912,11 +5955,11 @@ async function buildRouteFromAddresses() {
   const hadLine = getCurrentPathPoints().length > 0;
   setAddrStatus('Finding the road between them…');
   let pts = null, roadName = '';
-  if (useOlaMaps()) {
+  if (useOlaMaps() && !olaSearchBroken) {
     try {
       const r = await olaWalkingRoute(s, e);
       if (r) { pts = simplifyRouteToLimit(r.pts); roadName = r.roadName; }
-    } catch (_) { pts = null; }
+    } catch (err) { pts = null; if (/HTTP 40[13]/.test(String(err && err.message))) markOlaRefused(err); }
   }
   if (!pts) try {
     const res = await fetch(`${OSRM_ROUTE_URL}/${s.lng},${s.lat};${e.lng},${e.lat}?overview=full&geometries=geojson`);
@@ -5935,9 +5978,9 @@ async function buildRouteFromAddresses() {
       currentSession.roadName = roadName;
       const ri = byId('input-road-name'); if (ri) ri.value = roadName;
     }
-    setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. If it took a different road, switch to Tap the map to fix it.`, len > 1500 ? 'warn' : 'ok');
+    setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or switch to Tap the map to trace it yourself.`, len > 1500 ? 'warn' : 'ok');
   } else if (applyAddressRoute([s, e])) {
-    setAddrStatus("Couldn't find a road route, so we drew a straight line. Tap the map along the road you walked to fix it, or Clear and start again.", 'warn');
+    setAddrStatus("Couldn't find a road route, so we drew a straight line. Switch to Tap the map to trace the road you walked.", 'warn');
   } else {
     setAddrStatus('Those places are outside the Mumbai region. Please try again.', 'warn');
   }
@@ -5962,7 +6005,7 @@ function decodePolyline(str, precision = 5) {
 async function olaWalkingRoute(s, e) {
   const url = `https://api.olamaps.io/routing/v1/directions?origin=${s.lat},${s.lng}&destination=${e.lat},${e.lng}&mode=walking&alternatives=false&steps=false&overview=full&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`;
   const res = await fetch(url, { method: 'POST' });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) { let msg = ''; try { msg = (await res.json())?.message || ''; } catch (_) {} throw new Error(`HTTP ${res.status}${msg ? ': ' + msg : ''}`); }
   const data = await res.json();
   const route = data?.routes?.[0];
   if (!route) return null;
@@ -5974,6 +6017,49 @@ async function olaWalkingRoute(s, e) {
   if (!near(pts)) { const p6 = decodePolyline(enc, 6); if (near(p6)) pts = p6; else return null; }
   const roadName = String(route.summary || route.legs?.[0]?.summary || '').split(',')[0].trim();
   return { pts, roadName };
+}
+
+// ---- Search mode: start and stop as draggable pins ----
+function routePinIcon(which) {
+  const col = which === 'start' ? '#16A34A' : '#DC2626';
+  return window.L.divIcon({
+    className: 'route-pin-wrap',
+    html: `<div class="route-pin" style="--pin:${col}"><span>${which === 'start' ? 'A' : 'B'}</span></div>`,
+    iconSize: [30, 40], iconAnchor: [15, 38], tooltipAnchor: [0, 0]
+  });
+}
+
+function setPinInput(which, label) {
+  const input = byId(`addr-${which}-input`); if (input) input.value = label;
+  const box = byId(`addr-${which}-results`); if (box) box.innerHTML = '';
+  const dot = byId(`addr-${which}-dot`); if (dot) dot.style.background = dot.style.borderColor;
+}
+
+// Dragged a pin: keep it inside the region, then redraw the road
+function moveRoutePin(which, latlng, marker) {
+  const p = { lat: Number(latlng.lat), lng: Number(latlng.lng) };
+  if (!isPointWithinMMR(p)) {
+    const old = addrPicks[which];
+    if (marker && old) marker.setLatLng([old.lat, old.lng]);
+    setAddrStatus('Pins have to stay inside the Mumbai region.', 'warn');
+    return;
+  }
+  addrPicks[which] = { ...p, name: 'Pin on the map' };
+  setPinInput(which, 'Pin on the map');
+  if (addrPicks.start && addrPicks.stop) buildRouteFromAddresses();
+  else syncAuditMapOverlays(false);
+}
+
+// Tapped the map in search mode: drop whichever pin is missing
+function placeRoutePinFromMap(p) {
+  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (!isPointWithinMMR(p)) { setAddrStatus('Please tap inside the Mumbai region.', 'warn'); return; }
+  const which = !addrPicks.start ? 'start' : (!addrPicks.stop ? 'stop' : null);
+  if (!which) { setAddrStatus('Drag the A or B pin to move it.'); return; }
+  addrPicks[which] = { ...p, name: 'Pin on the map' };
+  setPinInput(which, 'Pin on the map');
+  if (addrPicks.start && addrPicks.stop) buildRouteFromAddresses();
+  else { setAddrStatus(which === 'start' ? 'Start pinned. Now search or tap where you stopped.' : 'Stop pinned. Now search or tap where you started.'); syncAuditMapOverlays(false); }
 }
 
 function resetAddressSearch() {
