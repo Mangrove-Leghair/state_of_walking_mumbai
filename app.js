@@ -5959,13 +5959,13 @@ async function buildRouteFromAddresses() {
   if (useOlaMaps() && !olaSearchBroken) {
     try {
       const r = await centreLineRoute(s, e, olaRoute);
-      if (r) { pts = simplifyRouteToLimit(trimEndSpurs(r.pts)); roadName = r.roadName; }
+      if (r) { pts = simplifyRouteToLimit(removeZigzags(trimEndSpurs(r.pts))); roadName = r.roadName; }
     } catch (err) { pts = null; if (/HTTP 40[13]/.test(String(err && err.message))) markOlaRefused(err); }
   }
   if (!pts) try {
     // OSRM's demo server only has car routing, which already follows the centre line
     const r = await centreLineRoute(s, e, (a, b, mode) => mode === 'walking' ? null : osrmRoute(a, b, 'driving'));
-    if (r) { pts = simplifyRouteToLimit(trimEndSpurs(r.pts)); roadName = r.roadName; }
+    if (r) { pts = simplifyRouteToLimit(removeZigzags(trimEndSpurs(r.pts))); roadName = r.roadName; }
   } catch (_) { pts = null; }
 
   if (pts && applyAddressRoute(pts)) {
@@ -6052,12 +6052,73 @@ function medianOfCarriageways(aPts, bPts) {
   // Same road (gap of a few metres) or two different roads: leave it alone
   // Carriageways of a divided road sit about 10–40 m apart; a parallel street is usually further
   if (typical < 6 || typical > 50 || close < 0.85) return null;
-  const mid = aXY.map((p, i) => {
-    if (gaps[i] > 100) return fromXY(p);  // the carriageways split here (e.g. a flyover): keep this side
+  // Sideways offset to the other carriageway at each point (zero where they split, e.g. a flyover)
+  const off = aXY.map((p, i) => {
+    if (gaps[i] > 100) return { x: 0, y: 0 };
     const q = projectToLineXY(p, bXY);
-    return fromXY({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+    return { x: q.x - p.x, y: q.y - p.y };
   });
-  return mid;
+  // Steady it over about ±40 m so a turning pocket or U-turn gap on the other side can't
+  // pull the median sideways for a few metres (the zigzags)
+  const med = arr => { const a = arr.slice().sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+  const W = 4;
+  const steady = off.map((_, i) => {
+    const lo = Math.max(0, i - W), hi = Math.min(off.length - 1, i + W);
+    const win = off.slice(lo, hi + 1);
+    return { x: med(win.map(o => o.x)), y: med(win.map(o => o.y)) };
+  });
+  return aXY.map((p, i) => fromXY({ x: p.x + steady[i].x / 2, y: p.y + steady[i].y / 2 }));
+}
+
+// Douglas–Peucker in metres
+function simplifyByTolerance(pts, tol) {
+  if (pts.length < 3) return pts;
+  const xy = pts.map(toXY);
+  const keep = new Array(pts.length).fill(false);
+  keep[0] = keep[pts.length - 1] = true;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    let best = -1, bestD = tol;
+    for (let k = a + 1; k < b; k++) { const d = distToLineXY(xy[k], [xy[a], xy[b]]); if (d > bestD) { bestD = d; best = k; } }
+    if (best > 0) { keep[best] = true; stack.push([a, best], [best, b]); }
+  }
+  return pts.filter((_, k) => keep[k]);
+}
+
+// Clean small zigzags out of a routed line: drop points where it doubles back sharply on short
+// legs, then smooth lightly. Proper junction turns (around 90°) are kept; the ends stay put.
+function removeZigzags(pts) {
+  if (!Array.isArray(pts) || pts.length < 3) return pts;
+  let v = simplifyByTolerance(pts, 2);
+  const turn = (a, b, c) => {
+    const p = toXY(a), q = toXY(b), r = toXY(c);
+    const v1 = { x: q.x - p.x, y: q.y - p.y }, v2 = { x: r.x - q.x, y: r.y - q.y };
+    const L1 = Math.hypot(v1.x, v1.y), L2 = Math.hypot(v2.x, v2.y);
+    if (L1 < 0.5 || L2 < 0.5) return { deg: 180, L1, L2 };
+    const cos = Math.max(-1, Math.min(1, (v1.x * v2.x + v1.y * v2.y) / (L1 * L2)));
+    return { deg: Math.acos(cos) * 180 / Math.PI, L1, L2 };
+  };
+  let removed = 0, changed = true;
+  while (changed && v.length > 2) {
+    changed = false;
+    for (let i = 1; i < v.length - 1; i++) {
+      const t = turn(v[i - 1], v[i], v[i + 1]);
+      if (t.deg > 100 && Math.min(t.L1, t.L2) < 40) { v.splice(i, 1); removed++; changed = true; break; }
+    }
+  }
+  // light smoothing over ±10 m on 5 m steps; ends fixed
+  const xy = densifyRoute(v, 5);
+  if (xy.length >= 5) {
+    const sm = xy.map((p, i) => {
+      if (i < 2 || i > xy.length - 3) return p;
+      let sx = 0, sy = 0; for (let k = -2; k <= 2; k++) { sx += xy[i + k].x; sy += xy[i + k].y; }
+      return { x: sx / 5, y: sy / 5 };
+    });
+    v = simplifyByTolerance(sm.map(fromXY), 1.5);
+  }
+  if (removed) routeDebug.push(`removed ${removed} zigzag point${removed === 1 ? '' : 's'}`);
+  return v;
 }
 
 // A pin inside a building or compound makes the route turn off the road at the end to reach it.
