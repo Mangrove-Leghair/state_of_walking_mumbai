@@ -324,6 +324,11 @@
     .leaflet-tooltip.existing-road-label { background: #1D4ED8; color: #FFFFFF; border: 0; font-weight: 800; font-size: 11px; padding: 3px 8px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
     .leaflet-tooltip.existing-road-label::before { display: none; }
 
+    /* Step-by-step rating form */
+    #audit-form-body .step-hidden { display: none !important; }
+    #wizard-nav, #audit-submit-bar { bottom: 0; }
+    @media (max-width: 639px) { #wizard-nav, #audit-submit-bar { bottom: calc(61px + env(safe-area-inset-bottom)); } }
+
     /* Contextual hints: small "i" buttons that open a short explanation */
     .ctx-hint {
       display: inline-flex;
@@ -890,7 +895,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261220n" />
+  <link rel="stylesheet" href="tailwind.css?v=20261220p" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1244,9 +1249,12 @@
         <!-- Audit Rating Form -->
         <div id="audit-rating-form-container" class="space-y-5 sm:space-y-6">
           <div id="audit-form-body" class="space-y-5 sm:space-y-6">
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
-              <div class="lg:col-span-5 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-5">
-                <div id="existing-road-locked-notice" class="hidden rounded-xl bg-audit-accentSoft border border-audit-accent px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-audit-ink">
+            <!-- Step-by-step progress (filled by renderWizardStepper) -->
+            <div id="wizard-stepper" class="sticky top-0 z-[60] -mx-1 px-1 pt-1 pb-2 bg-audit-canvas/95 backdrop-blur-sm"></div>
+
+            <div id="audit-details-grid" data-step="1 2" class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+              <div id="audit-details-card" class="lg:col-span-5 lg:self-start bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col gap-5">
+                <div id="existing-road-locked-notice" data-step="1" class="hidden rounded-xl bg-audit-accentSoft border border-audit-accent px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-audit-ink">
                   <div>
                     <strong id="locked-road-badge-title">Existing Road Selected · Data View</strong>
                     <span id="locked-road-id-label" class="ml-1.5 text-[11px] text-audit-slate tabular-nums"></span>
@@ -1256,7 +1264,7 @@
                   </button>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div data-step="1" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label for="input-road-name" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                       Street / Road Name *
@@ -1269,7 +1277,7 @@
 
                   <div>
                     <label for="input-audit-date" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                      Audit Date *
+                      Date you walked it *
                     </label>
                     <input id="input-audit-date" type="date"
                       oninput="updateRoadMeta('auditDate', this.value)"
@@ -1277,7 +1285,7 @@
                   </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div data-step="1" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div class="relative">
                     <label for="input-locality" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                       Neighbourhood
@@ -1287,6 +1295,7 @@
                       placeholder="Start typing, e.g. Lokhandwala"
                       oninput="updateRoadMeta('locality', this.value)"
                       class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
+                    <p id="locality-suggest-note" class="hidden mt-1 text-[11px] text-audit-muted">Filled in from a rated road nearby. Change it if it's wrong.</p>
                     <ul id="locality-suggest" role="listbox" class="hidden absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-audit-line bg-white shadow-lg overflow-hidden"></ul>
                   </div>
 
@@ -1302,7 +1311,7 @@
                 </div>
 
                 <!-- Zoning and Density Controls -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 border-t border-audit-line">
+                <div data-step="2" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div class="sm:col-span-2">
                     <label for="select-zoning" class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                       Zoning<button type="button" class="ctx-hint" data-hint="The main land use along this stretch: homes, shops, offices, public buildings, industry, or a station or bus depot." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
@@ -1350,10 +1359,10 @@
                 </div>
 
                 <!-- Timing Slot Selector -->
-                <div class="space-y-2">
+                <div data-step="2" class="space-y-2 pt-4 border-t border-audit-line">
                   <div class="flex items-center justify-between gap-2">
                     <span class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate">
-                      Timing Slot<button type="button" class="ctx-hint" data-hint="When you walked the road. Streets can feel very different at night, so ratings are compared by time of day." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
+                      Time of day you walked it *<button type="button" class="ctx-hint" data-hint="When you walked the road, not when you're filling this in. Streets can feel very different at night, so ratings are compared by time of day." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
                     </span>
                     <span id="timing-slot-mode-badge" class="text-[11px] font-semibold text-audit-slate">Editable</span>
                   </div>
@@ -1361,7 +1370,7 @@
                 </div>
 
                 <!-- Reviewer -->
-                <div class="pt-3 border-t border-audit-line space-y-3">
+                <div data-step="2" class="pt-3 border-t border-audit-line space-y-3">
                   <div>
                     <label for="reviewer-name-input" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                       Reviewer Name
@@ -1376,7 +1385,7 @@
                   <div id="reviewer-account-nudge"></div>
                 </div>
 
-                <div class="pt-3 border-t border-audit-line flex items-center justify-between text-xs text-audit-muted">
+                <div data-step="2" class="pt-3 border-t border-audit-line flex items-center justify-between text-xs text-audit-muted">
                   <span>Parameter Weights &amp; Method</span>
                   <button type="button" onclick="toggleWeightsInfo()" title="Parameter weights &amp; scoring method" class="font-bold text-audit-ink underline">
                     i
@@ -1384,7 +1393,7 @@
                 </div>
               </div>
 
-              <div id="audit-route-card" class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5">
+              <div id="audit-route-card" data-step="1" class="order-first lg:order-none lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5">
                 <!-- Audited Street Route -->
                 <div class="space-y-2.5">
                   <div class="flex flex-wrap items-center justify-between gap-2">
@@ -1440,21 +1449,24 @@
             </div>
 
             <!-- Sides of the road: asked just before the parameters -->
-            <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2">
+            <div data-step="3" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2">
               <span class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate">
                 Are both sides of the road similar?<button type="button" class="ctx-hint" data-hint="If one side of the road is clearly worse, rate that side. After submitting, you can also rate the other side, but you don't have to. Each side is named by the traffic beside it (traffic keeps left), with the compass footpath underneath. On a one-way road, go by the compass name." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
               </span>
               <div id="road-sides-field" class="space-y-2"></div>
             </div>
 
-            <div class="flex items-end justify-between gap-3 px-1">
+            <div data-step="3" class="flex items-end justify-between gap-3 px-1">
               <h3 id="active-context-heading" class="text-base sm:text-lg font-bold text-audit-ink scroll-mt-24">Rate the road</h3>
-              <span id="rating-progress-label" class="text-xs sm:text-sm font-semibold text-audit-slate tabular-nums">0 of 9 scored</span>
+              <span id="rating-progress-label" class="hidden text-xs sm:text-sm font-semibold text-audit-slate tabular-nums">0 of 9 scored</span>
             </div>
 
-            <div id="parameters-list" class="space-y-4"></div>
+            <div id="parameters-list" data-step="3" class="space-y-3"></div>
 
-            <div id="live-score-summary" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+            <!-- Step 4: check everything, then submit -->
+            <div id="review-summary" data-step="4"></div>
+
+            <div id="live-score-summary" data-step="0" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
 
             <div id="submit-feedback-card" class="hidden rounded-2xl border px-4 py-3.5 text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <span id="submit-feedback-text"></span>
@@ -1474,14 +1486,15 @@
             </div>
 
             <!-- Shown only when one side was picked: also rate the other footpath? -->
-            <div id="other-side-question" class="hidden"></div>
+            <div data-step="4"><div id="other-side-question" class="hidden"></div></div>
 
-            <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div id="audit-submit-bar" data-step="4" class="sticky z-[60] bg-white rounded-2xl border border-audit-line shadow-lg p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div class="text-xs sm:text-sm font-semibold text-audit-slate">
                 Road: <strong id="footer-road-label" class="text-audit-ink">this road</strong>
                 <span id="footer-form-helper" class="block sm:inline sm:ml-2 text-xs text-audit-muted">Scores for all 9 parameters marked with * are required; notes are optional.</span>
               </div>
               <div class="flex flex-wrap items-center gap-2.5">
+                <button type="button" onclick="wizardBack()" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Back</button>
                 <button id="reset-blank-btn" type="button" onclick="guardLeaveAuditForm(() => resetFreshBlankSession())"
                   class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-audit-slate underline decoration-gray-300 underline-offset-4 hover:text-audit-ink hover:decoration-audit-ink transition disabled:opacity-50 disabled:cursor-not-allowed">
                   Clear form
@@ -1493,6 +1506,9 @@
                 </button>
               </div>
             </div>
+
+            <!-- Back / Next, pinned to the bottom of the screen -->
+            <div id="wizard-nav" class="sticky z-[60] -mx-1 px-1 pt-2 pb-2 bg-audit-canvas/95 backdrop-blur-sm"></div>
           </div>
         </div>
       </div>
@@ -2174,6 +2190,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261220n"></script>
+  <script src="app.js?v=20261220p"></script>
 </body>
 </html>

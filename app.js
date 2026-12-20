@@ -2004,7 +2004,7 @@ function createBlankSession(options = {}) {
     pathCoords,
     startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
     stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
-    timingSlot: TIMING_SLOTS.some(s => s.id === opts.timingSlot) ? opts.timingSlot : 'evening',
+    timingSlot: TIMING_SLOTS.some(s => s.id === opts.timingSlot) ? opts.timingSlot : null,  // asked, never guessed: people often rate after the walk
     reviewerName: typeof opts.reviewerName === 'string' ? opts.reviewerName : '',
     userId: typeof opts.userId === 'string' && opts.userId ? opts.userId : null,
     scores: mergedScores,
@@ -5449,6 +5449,251 @@ async function mergeRoads(fromId, intoId) {
     : `Merged ${moved.length} rating${moved.length === 1 ? '' : 's'} into "${into.roadName}" (#${into.roadId}).`, failed ? 'warn' : 'success', 6000);
 }
 
+// =======================================================================
+// STEP-BY-STEP RATING FORM: Where → About the road → Rate → Check & submit
+// =======================================================================
+const WIZARD_STEPS = [
+  { n: 1, label: 'Where', short: 'Where' },
+  { n: 2, label: 'About the road', short: 'About' },
+  { n: 3, label: 'Rate', short: 'Rate' },
+  { n: 4, label: 'Check & submit', short: 'Check' }
+];
+let wizardStep = 1;
+const wizardSeenSessions = new WeakSet();
+let paramExpanded = new Set();    // finished parameters the reviewer reopened
+let paramNotesOpen = new Set();   // parameters whose note box is open
+
+function initialWizardStep(session) {
+  if (!session) return 1;
+  if (session.sideRole === 'other') return 3;                          // second footpath: straight to rating
+  if (session.isExistingRoad && !session.isEditingSavedEntry) return 2; // road and route already known
+  return 1;
+}
+
+// Called whenever the form renders: a new rating starts at its first step
+function syncWizardWithSession() {
+  if (!currentSession) return;
+  if (!wizardSeenSessions.has(currentSession)) {
+    wizardSeenSessions.add(currentSession);
+    wizardStep = initialWizardStep(currentSession);
+    paramExpanded = new Set();
+    paramNotesOpen = new Set(Object.keys(currentSession.notes || {}).filter(k => String(currentSession.notes[k] || '').trim()));
+  }
+  applyWizardStep();
+}
+
+function applyWizardStep() {
+  const body = byId('audit-form-body');
+  if (!body) return;
+  body.querySelectorAll('[data-step]').forEach(el => {
+    const steps = String(el.dataset.step).split(/\s+/).map(Number);
+    el.classList.toggle('step-hidden', !steps.includes(wizardStep));
+  });
+  // Step 2 has no map, so its card can use the full width
+  const card = byId('audit-details-card');
+  if (card) { card.classList.toggle('lg:col-span-5', wizardStep !== 2); card.classList.toggle('lg:col-span-12', wizardStep === 2); }
+  renderWizardStepper();
+  renderWizardNav();
+  byId('wizard-nav')?.classList.toggle('step-hidden', wizardStep === WIZARD_STEPS.length);
+  if (wizardStep === 4) renderReviewSummary();
+  if (wizardStep === 1) setTimeout(() => { try { leafletMapInstance?.invalidateSize(); } catch (_) {} }, 60);
+}
+
+function wizardGoTo(n, opts = {}) {
+  if (opts.scroll !== false) hideBanner();
+  wizardStep = Math.max(1, Math.min(WIZARD_STEPS.length, Number(n) || 1));
+  applyWizardStep();
+  if (opts.scroll !== false) {
+    const top = byId('wizard-stepper');
+    if (top) window.scrollTo({ top: Math.max(0, top.getBoundingClientRect().top + window.scrollY - 8), behavior: 'smooth' });
+  }
+}
+
+// Bring the step that holds an element into view (used when a check fails)
+function wizardShowStepFor(el) {
+  const holder = el && el.closest ? el.closest('[data-step]') : null;
+  if (!holder) return;
+  const steps = String(holder.dataset.step).split(/\s+/).map(Number);
+  if (!steps.includes(wizardStep)) wizardGoTo(steps[0], { scroll: false });
+}
+
+function syncFormInputsToSession() {
+  if (!currentSession || isSessionReadOnly()) return;
+  const v = id => byId(id)?.value;
+  if (byId('input-road-name')) currentSession.roadName = v('input-road-name');
+  if (byId('input-audit-date') && v('input-audit-date')) currentSession.auditDate = v('input-audit-date');
+  if (byId('input-locality')) currentSession.locality = v('input-locality');
+  if (byId('input-stretch-notes')) currentSession.stretchNotes = v('input-stretch-notes');
+}
+
+function wizardFail(msg, el) {
+  showBanner(msg, 'warn');
+  if (el) {
+    wizardShowStepFor(el);
+    setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus?.(); } catch (_) {} }, 60);
+  }
+  return false;
+}
+
+// Checks for one step; the full set still runs again on submit
+function validateWizardStep(step) {
+  if (!currentSession) return false;
+  if (isSessionReadOnly()) return true;
+  syncFormInputsToSession();
+  if (step === 1) {
+    if (!String(currentSession.roadName || '').trim()) return wizardFail('Please enter the street or road name.', byId('input-road-name'));
+    if (currentSession.auditDate > getTodayIsoDate()) return wizardFail('The date cannot be in the future.', byId('input-audit-date'));
+    const pts = getCurrentPathPoints();
+    if (pts.length < 2) return wizardFail('Please trace the stretch you walked: tap the map at the start, along the road, and at the end.', byId('audit-route-card'));
+    const mmr = validateRouteWithinMMR(pts);
+    if (!mmr.ok) return wizardFail(mmr.message, byId('audit-route-card'));
+    const ov = pendingOverlaps()[0];
+    if (ov) { renderOverlapWarning(); return wizardFail(`Your route overlaps ${ov.seg.roadName}. Choose "Rate ${ov.seg.roadName} instead" or "It's a different stretch" above the map.`, byId('overlap-warning')); }
+    return true;
+  }
+  if (step === 2) {
+    if (!ZONING_OPTIONS.includes(currentSession.zoning)) return wizardFail('Please choose the zoning.', byId('zoning-chips')?.querySelector('button'));
+    if (!DENSITY_OPTIONS.includes(currentSession.density)) return wizardFail('Please choose the density level.', byId('select-density'));
+    if (!ROAD_SIZE_IDS.includes(currentSession.roadSize)) return wizardFail('Please choose the road size.', byId('select-road-size'));
+    if (!TIMING_SLOTS.some(t => t.id === currentSession.timingSlot)) return wizardFail('Please choose the time of day you walked it.', byId('timing-slot-buttons')?.querySelector('button'));
+    return true;
+  }
+  if (step === 3) {
+    if (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side]) return wizardFail('Please tap the footpath you are rating.', byId('road-sides-field'));
+    const missing = getMissingParameters();
+    if (missing.length) {
+      renderParameterCards();
+      return wizardFail(`${missing.length} parameter${missing.length === 1 ? ' is' : 's are'} still to rate: ${missing.map(p => p.name).slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}.`, byId(`param-card-${missing[0].id}`));
+    }
+    return true;
+  }
+  return true;
+}
+
+function wizardNext() {
+  if (!validateWizardStep(wizardStep)) return;
+  wizardGoTo(wizardStep + 1);
+}
+function wizardBack() { wizardGoTo(wizardStep - 1); }
+
+// Tapping a step: going back is always fine; going forward checks the steps in between
+function wizardJump(n) {
+  if (n <= wizardStep) { wizardGoTo(n); return; }
+  for (let s = wizardStep; s < n; s++) {
+    if (!validateWizardStep(s)) { if (s !== wizardStep) wizardGoTo(s, { scroll: false }); return; }
+  }
+  wizardGoTo(n);
+}
+
+function renderWizardStepper() {
+  const box = byId('wizard-stepper');
+  if (!box) return;
+  const rated = PARAMETERS.length - getMissingParameters().length;
+  box.innerHTML = `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-3 sm:px-4 py-2.5 space-y-2">
+      <ol class="grid grid-cols-4 gap-1.5" aria-label="Steps">
+        ${WIZARD_STEPS.map(st => {
+          const on = st.n === wizardStep, done = st.n < wizardStep;
+          return `<li><button type="button" onclick="wizardJump(${st.n})" ${on ? 'aria-current="step"' : ''}
+              class="w-full flex items-center gap-1.5 sm:gap-2 rounded-xl px-1.5 sm:px-2.5 py-1.5 text-left transition ${on ? 'bg-audit-accentSoft ring-1 ring-audit-accent' : 'hover:bg-gray-50'}">
+              <span class="w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-extrabold ${done ? 'bg-emerald-600 text-white' : (on ? 'bg-audit-ink text-audit-accent' : 'bg-gray-100 text-audit-slate')}">
+                ${done ? '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>' : st.n}
+              </span>
+              <span class="min-w-0 text-[11px] sm:text-xs font-bold ${on ? 'text-audit-ink' : 'text-audit-slate'} truncate"><span class="sm:hidden">${st.short}</span><span class="hidden sm:inline">${st.label}</span></span>
+            </button></li>`;
+        }).join('')}
+      </ol>
+      <div class="flex items-center gap-2">
+        <div class="flex-1 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-audit-accent transition-all" style="width:${Math.round(((wizardStep - 1) / (WIZARD_STEPS.length - 1)) * 100)}%"></div></div>
+        <span class="text-[11px] font-semibold text-audit-muted tabular-nums whitespace-nowrap">${wizardStep === 3 ? `${rated} of ${PARAMETERS.length} rated` : `Step ${wizardStep} of ${WIZARD_STEPS.length}`}</span>
+      </div>
+    </div>`;
+}
+
+function renderWizardNav() {
+  const box = byId('wizard-nav');
+  if (!box) return;
+  const isLast = wizardStep === WIZARD_STEPS.length;
+  const next = WIZARD_STEPS[wizardStep];  // the step after this one
+  box.innerHTML = `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-lg px-3 sm:px-4 py-2.5 flex items-center justify-between gap-3">
+      <button type="button" onclick="wizardBack()" ${wizardStep === 1 ? 'disabled' : ''}
+        class="px-4 py-2.5 rounded-xl text-sm font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition disabled:opacity-40 disabled:cursor-not-allowed">Back</button>
+      ${isLast
+        ? `<span class="text-xs text-audit-muted text-right">Check your answers above, then submit.</span>`
+        : `<button type="button" onclick="wizardNext()" class="px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs">Next: ${escapeHtml(next.label)} →</button>`}
+    </div>`;
+}
+
+// Step 4: everything at a glance, with links back to each step
+function renderReviewSummary() {
+  const box = byId('review-summary');
+  if (!box || !currentSession) return;
+  const s = currentSession;
+  const score = computeSubmissionWeightedScore(s);
+  const slot = (TIMING_SLOTS.find(t => t.id === s.timingSlot) || {}).label || '—';
+  const edit = n => `<button type="button" onclick="wizardGoTo(${n})" class="text-xs font-bold text-audit-slate underline hover:text-audit-ink">Edit</button>`;
+  const row = (label, value) => `<div class="flex items-baseline justify-between gap-3 py-1.5"><span class="text-xs text-audit-muted">${label}</span><span class="text-sm font-semibold text-audit-ink text-right">${value}</span></div>`;
+  const params = PARAMETERS.map(p => {
+    const v = s.scores?.[p.id];
+    const has = hasRecordedScore(v);
+    const label = has ? String(getParamLevelLabel(p, v, s.density, s.safetyDetail, s) || '').replace(/^Width Band:\s*/, '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : 'Not rated';
+    return `<li class="flex items-center gap-3 py-1.5">
+        <span class="w-2 h-2 rounded-full shrink-0" style="background:${has ? scoreToColorHex(Number(v)) : '#D1D5DB'}"></span>
+        <span class="text-sm font-semibold text-audit-ink">${escapeHtml(p.name)}</span>
+        <span class="text-xs text-audit-muted truncate min-w-0 flex-1">${escapeHtml(label)}</span>
+        <span class="text-sm font-extrabold tabular-nums" style="color:${has ? scoreToColorHex(Number(v)) : '#9CA3AF'}">${has ? Number(v) : '—'}</span>
+      </li>`;
+  }).join('');
+  box.innerHTML = `
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 space-y-4">
+        <div class="bg-audit-ink text-white rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
+          <div><div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">Your rating</div><div class="text-sm text-gray-300">${escapeHtml(s.roadName || 'This road')}</div></div>
+          <div class="text-right"><span class="text-3xl font-extrabold tabular-nums" style="color:${score !== null ? scoreToColorHex(score) : '#9CA3AF'}">${score !== null ? score.toFixed(1) : '—'}</span><span class="text-sm text-gray-400"> / 100</span></div>
+        </div>
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
+          <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Where</span>${edit(1)}</div>
+          ${row('Road', escapeHtml(s.roadName || '—'))}${row('Neighbourhood', escapeHtml(s.locality || '—'))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}
+          ${row('Route', `${computePathLengthMeters(getCurrentPathPoints()) || 0} m`)}
+        </div>
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
+          <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">About the road</span>${edit(2)}</div>
+          ${row('Zoning', zoningBadgeHtml(normalizeZoningValue(s.zoning)))}${row('Density', escapeHtml(normalizeDensityValue(s.density)))}
+          ${row('Road size', escapeHtml(roadSizeShort(s.roadSize) || '—'))}${row('Time of day', escapeHtml(slot))}
+          ${s.sideMode === 'one' && SIDE_LABELS[s.side] ? row('Side', escapeHtml(sideDescription(s))) : row('Sides', 'Both sides similar')}
+        </div>
+      </div>
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
+        <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Ratings</span>${edit(3)}</div>
+        <ul class="divide-y divide-gray-100">${params}</ul>
+      </div>
+    </div>`;
+}
+
+// ---- Auto-fill ----
+
+// Neighbourhood from the nearest rated road (within 600 m of the traced route), if the box is empty
+function maybeSuggestLocality() {
+  if (!currentSession || currentSession.isExistingRoad || currentSession.isEditingSavedEntry || isSessionReadOnly()) return;
+  const input = byId('input-locality');
+  if (!input || String(currentSession.locality || '').trim() || currentSession.localityTouched) return;
+  const pts = getCurrentPathPoints();
+  if (pts.length < 2) return;
+  const mid = toXY(pts[Math.floor(pts.length / 2)]);
+  let best = null, bestD = 600;
+  (allSegments || []).forEach(seg => {
+    if (!seg.locality) return;
+    segmentLines(seg).forEach(l => { const d = distToLineXY(mid, l.map(toXY)); if (d < bestD) { bestD = d; best = seg; } });
+  });
+  if (!best) return;
+  currentSession.locality = best.locality;
+  currentSession.localitySuggested = true;
+  input.value = best.locality;
+  const hint = byId('locality-suggest-note');
+  if (hint) hint.classList.remove('hidden');
+}
+
 // ---- Overlap warning while tracing a new road ----
 function findOverlappingRoads(pts, excludeRoadId = null) {
   if (!Array.isArray(pts) || pts.length < 2) return [];
@@ -5543,6 +5788,7 @@ function syncAuditMapOverlays(fitToLine = false) {
   renderRoadSidesField();
   renderOverlapWarning();
   renderLongRouteNote();
+  maybeSuggestLocality();
   updateBasemapToggleButtonText();
   updateAuditLineSummaryDom();
   if (useLeafletEsri && syncLeafletMapOverlays(fitToLine)) return;
@@ -5975,6 +6221,7 @@ function updateRoadMeta(field, value) {
   if (!['roadName', 'locality', 'stretchNotes', 'auditDate', 'zoning', 'density', 'roadSize'].includes(field)) return;
   markAuditFormDirty();
 
+  if (field === 'locality') { currentSession.localityTouched = true; byId('locality-suggest-note')?.classList.add('hidden'); }
   if (field === 'roadSize') {
     applyRoadSize(value);
     renderParameterCards();
@@ -6143,7 +6390,7 @@ function renderFieldAuditView() {
     if (footerHelper) {
       footerHelper.textContent = readOnly
         ? 'Your admin session has ended. Sign in again from the account button to save changes to this entry.'
-        : `Scores for all ${PARAMETERS.length} parameters marked with * are required; notes are optional.`;
+        : '';
     }
 
     const isEditingEntry = Boolean(currentSession.isEditingSavedEntry);
@@ -6280,6 +6527,7 @@ function renderFieldAuditView() {
     renderActiveContextHeading();
     renderParameterCards();
     syncAuditMapOverlays(true);
+    syncWizardWithSession();
   } catch (err) {
     surfaceRuntimeError('Field Audit View', err);
   }
@@ -6397,164 +6645,187 @@ function renderLiveScoreSummary() {
   `;
 }
 
+// One tappable option (used for every parameter level, width band and eyes-on-street level)
+function paramOptionButton({ on, disabled, onclick, score, title }) {
+  const col = score === null || score === undefined ? '#9CA3AF' : scoreToColorHex(Number(score));
+  return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${disabled ? 'disabled' : ''} onclick="${onclick}"
+      class="param-opt w-full flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition disabled:opacity-50 disabled:cursor-not-allowed ${on ? 'border-audit-ink bg-audit-accentSoft ring-1 ring-audit-ink' : 'border-gray-200 bg-white hover:border-gray-400 hover:bg-gray-50'}">
+      <span aria-hidden="true" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${col}"></span>
+      <span class="flex-1 min-w-0 text-[13px] font-semibold text-audit-ink leading-snug">${escapeHtml(title)}</span>
+      ${score === null || score === undefined ? '' : `<span class="text-xs font-extrabold tabular-nums shrink-0" style="color:${col}">${Number(score)}</span>`}
+    </button>`;
+}
+
+function stripLevelNumber(title) { return String(title || '').replace(/^\s*\d+(\.\d+)?\s*·\s*/, ''); }
+
+function pickParamLevel(paramId, value) {
+  if (isSessionReadOnly() || !currentSession) return;
+  if (paramId === 'personal_safety') updateSafetyDetail('eyes', value);
+  else updateParameterScore(paramId, value);
+  if (isParamDone(paramId)) paramExpanded.delete(paramId);
+  renderParameterCards();
+}
+function pickSafetyLighting(id) {
+  updateSafetyDetail('lighting', id);
+  if (isParamDone('personal_safety')) { paramExpanded.delete('personal_safety'); renderParameterCards(); }
+}
+function expandParam(paramId) {
+  paramExpanded.add(paramId);
+  renderParameterCards();
+  setTimeout(() => byId(`param-card-${paramId}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 30);
+}
+function openParamNote(paramId) {
+  paramNotesOpen.add(paramId);
+  renderParameterCards();
+  setTimeout(() => byId(`prompt-note-${paramId}`)?.focus(), 30);
+}
+
+function isParamDone(paramId) {
+  if (!currentSession) return false;
+  if (paramId === 'personal_safety') {
+    const d = currentSession.safetyDetail || {};
+    return d.eyes !== null && d.eyes !== undefined && d.lighting !== null && d.lighting !== undefined;
+  }
+  return hasRecordedScore(currentSession.scores?.[paramId]);
+}
+
 function renderParameterCards() {
   const container = byId('parameters-list');
   if (!container || !currentSession) return;
   const readOnly = isSessionReadOnly();
   const hasDensityChoice = DENSITY_OPTIONS.includes(currentSession.density);
   const activeDensity = normalizeDensityValue(currentSession.density);
+  const noFootpath = Boolean(currentSession.noFootpath);
+  const pedestrianStreet = Boolean(currentSession.pedestrianStreet);
+  const PED_NOTES = {
+    intersection: 'Pedestrian street: rate the crossings where this street meets roads with traffic, at its ends and side streets.',
+    continuity: 'Pedestrian street: rate obstacles across the whole street, such as vendors, parked bikes or stalls.',
+    surface: 'Pedestrian street: rate the surface of the street itself.',
+    accessibility: 'Pedestrian street: rate how easy the whole street is for wheelchairs, prams and walking aids.'
+  };
 
   container.innerHTML = PARAMETERS.map((paramDef, idx) => {
-    const isWidthParam = paramDef.id === 'footpath';
+    const id = paramDef.id;
+    const isWidthParam = id === 'footpath';
+    const isSafetyParam = id === 'personal_safety';
     const levels = getParameterLevels(paramDef, activeDensity);
-    const rawScore = currentSession.scores?.[paramDef.id];
+    const rawScore = currentSession.scores?.[id];
     const hasScore = hasRecordedScore(rawScore);
-    const noteVal = currentSession.notes?.[paramDef.id] || '';
-    const weightedPts = hasScore ? (Number(rawScore) * paramDef.weight) / 100 : null;
-    const weightTooltip = `Weight: ${paramDef.weight}%`;
-
+    const noteVal = currentSession.notes?.[id] || '';
+    const lockedByNoFootpath = noFootpath && id === 'continuity';
+    const lockedByPedestrian = isWidthParam && pedestrianStreet;
+    const locked = lockedByNoFootpath || lockedByPedestrian;
+    const done = isParamDone(id) || locked;
     const activeBandCode = isWidthParam
       ? (currentSession.widthBandCode || (hasScore ? inferWidthBandCodeFromScore(Number(rawScore), activeDensity) : ''))
       : '';
-    const selectedLevelObj = !isWidthParam && hasScore
-      ? (levels.find(l => l.score === Number(rawScore)) || null)
-      : null;
-
-    const noFootpath = Boolean(currentSession.noFootpath);
-    const lockedByNoFootpath = noFootpath && paramDef.id === 'continuity';
-    const pedestrianStreet = Boolean(currentSession.pedestrianStreet);
-    const PED_NOTES = {
-      intersection: 'Pedestrian street: rate the crossings where this street meets roads with traffic, at its ends and side streets.',
-      continuity: 'Pedestrian street: rate obstacles across the whole street, such as vendors, parked bikes or stalls.',
-      surface: 'Pedestrian street: rate the surface of the street itself.',
-      accessibility: 'Pedestrian street: rate how easy the whole street is for wheelchairs, prams and walking aids.'
-    };
-    const roadEdgeNote = noFootpath && (paramDef.id === 'surface' || paramDef.id === 'accessibility')
-      ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">No footpath here: ${paramDef.id === 'surface' ? 'rate the surface at the edge of the road, where people actually walk.' : 'rate how usable the road edge is for wheelchairs, prams and walking aids.'}</p>`
-      : (pedestrianStreet && PED_NOTES[paramDef.id]
-        ? `<p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mb-2">${PED_NOTES[paramDef.id]}</p>`
-        : '');
-    const isSafetyParam = paramDef.id === 'personal_safety';
     const safetyDetail = isSafetyParam ? (currentSession.safetyDetail || { eyes: null, lighting: null }) : null;
-    const safetyEyes = isSafetyParam ? safetyDetail.eyes : null;
-    const safetyLightingHtml = isSafetyParam ? `
-      <div class="text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Lighting</div>
-      <p class="text-[11px] text-audit-muted mb-2.5">${escapeHtml(paramDef.hint)}</p>
-      <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-1.5 mb-5">
-        ${SAFETY_LIGHTING_OPTIONS.map(o => {
-          const on = safetyDetail.lighting === o.id;
-          return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${readOnly ? 'disabled' : ''}
-            onclick="updateSafetyDetail('lighting', '${o.id}')"
-            class="inline-flex items-center gap-1 rounded-full border px-3 py-2 text-xs font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}"><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${o.score === null ? '#9CA3AF' : scoreToColorHex(o.score)};border:1px solid rgba(20,24,31,.25)"></span>${escapeHtml(o.label)}</button>`;
-        }).join('')}
-      </div>` : '';
+    const col = hasScore ? scoreToColorHex(Number(rawScore)) : '#9CA3AF';
 
-    const levelOptionsHtml = isWidthParam && pedestrianStreet
-      ? `<option value="pedestrian" selected>${scoreEmoji(100)}Pedestrian-only street → 100 / 100 (set by Road size)</option>`
-      : isWidthParam
-      ? `
-        <option value="" ${!activeBandCode ? 'selected' : ''} disabled>${hasDensityChoice ? '— Choose footpath width —' : '— Select density above first —'}</option>
-        ${WIDTH_DENSITY_MATRIX.filter(band => band.code !== 'pedestrian').map(band => {
-          const matScore = computeMatrixWidthScore(band.code, activeDensity);
-          const isSel = activeBandCode === band.code;
-          return `
-            <option value="${escapeAttr(band.code)}" ${isSel ? 'selected' : ''}>
-              ${hasDensityChoice ? scoreEmoji(matScore) : ''}${escapeHtml(band.fullLabel)}${hasDensityChoice ? ` → ${matScore} / 100` : ''}
-            </option>
-          `;
-        }).join('')}
-      `
-      : lockedByNoFootpath
-      ? `<option value="0" selected>${scoreEmoji(0)}0 · No footpath (set by Footpath width)</option>`
-      : `
-        <option value="" ${(isSafetyParam ? safetyEyes === null : (!hasScore)) ? 'selected' : ''} disabled>${isSafetyParam ? '— Choose eyes on street —' : '— Choose how easy it is to walk —'}</option>
-        ${levels.map(lvl => `
-          <option value="${lvl.score}" ${(isSafetyParam ? safetyEyes === lvl.score : (hasScore && Number(rawScore) === lvl.score)) ? 'selected' : ''}>
-            ${scoreEmoji(lvl.score)}${escapeHtml(lvl.title)}
-          </option>
-        `).join('')}
-      `;
+    // What was chosen, in a few words
+    let chosen = '';
+    if (lockedByPedestrian) chosen = 'Pedestrian-only street (set by Road size)';
+    else if (lockedByNoFootpath) chosen = 'No footpath (set by Footpath width)';
+    else if (isWidthParam && activeBandCode) chosen = (WIDTH_DENSITY_MATRIX.find(b => b.code === activeBandCode) || {}).fullLabel || '';
+    else if (isSafetyParam && done) {
+      const eyes = levels.find(l => l.score === safetyDetail.eyes);
+      const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
+      chosen = `${eyes ? stripLevelNumber(eyes.title) : ''}${light ? ` · Lighting: ${light.label}` : ''}`;
+    } else if (hasScore) chosen = stripLevelNumber((levels.find(l => l.score === Number(rawScore)) || {}).title || '');
 
-    const widthMatrixSummaryBox = isWidthParam && activeBandCode && !pedestrianStreet
-      ? `<div class="mt-2 rounded-lg bg-audit-accentSoft/70 border border-audit-accent/80 px-3 py-2 text-[11px] text-audit-ink tabular-nums">
-          <strong>Matrix Score (${Number(rawScore)} / 100):</strong> ${escapeHtml(describeMatrixWidthScore(activeBandCode, activeDensity))}
-        </div>`
-      : '';
+    const noteBlock = (() => {
+      if (readOnly) return noteVal ? `<p class="text-xs text-audit-slate bg-gray-50 rounded-lg px-3 py-2 mt-2"><span class="font-bold">Note:</span> ${escapeHtml(noteVal)}</p>` : '';
+      if (!paramNotesOpen.has(id)) {
+        return `<button type="button" onclick="openParamNote('${id}')" class="mt-3 text-xs font-bold text-audit-slate hover:text-audit-ink underline decoration-gray-300 underline-offset-4">+ Add a note</button>`;
+      }
+      return `<div class="mt-3">
+          <label for="prompt-note-${id}" class="block text-[11px] font-bold uppercase tracking-wider text-audit-slate mb-1">${escapeHtml(paramDef.textFieldLabel)} <span class="normal-case font-medium text-audit-muted">(optional)</span></label>
+          <textarea id="prompt-note-${id}" rows="2" maxlength="400" placeholder="${escapeHtml(paramDef.textFieldPlaceholder)}"
+            oninput="updateParameterNote('${id}', this.value)"
+            class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent">${escapeHtml(noteVal)}</textarea>
+        </div>`;
+    })();
 
-    // The selected option's explanation is shown once, under the dropdown (helper text / matrix box).
-    const headerDesc = '';
-
-    let safetySummaryText = '';
-    if (isSafetyParam) {
-      const eyesLevel = levels.find(l => l.score === safetyEyes) || null;
-      const lightOpt = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting) || null;
-      if (safetyEyes === null && !lightOpt) safetySummaryText = 'Pick a lighting option and an eyes-on-street level. The score is the average of the two.';
-      else if (safetyEyes === null) safetySummaryText = 'Now choose an eyes-on-street level.';
-      else if (!lightOpt) safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Now choose a lighting option.`;
-      else if (lightOpt.id === 'na') safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Lighting not assessed, so the score is eyes on street alone (${safetyEyes}).`;
-      else safetySummaryText = `${eyesLevel ? eyesLevel.criteria + ' ' : ''}Eyes on street ${safetyEyes} + lighting ${lightOpt.score} (${lightOpt.label}) → average ${Number(rawScore)}.`;
+    // ---- Finished: one line with a tick ----
+    if ((done && !paramExpanded.has(id)) || readOnly) {
+      return `
+      <article id="param-card-${id}" data-done="${done ? '1' : '0'}" class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
+        <div class="flex items-center gap-3">
+          <span class="w-7 h-7 rounded-full ${done ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-audit-slate'} flex items-center justify-center shrink-0 text-xs font-extrabold">
+            ${done ? '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>' : idx + 1}
+          </span>
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-bold text-audit-ink">${escapeHtml(paramDef.name)} <span class="text-[11px] font-semibold text-audit-muted">${paramDef.weight}%</span></div>
+            <div class="text-xs text-audit-muted truncate">${escapeHtml(chosen || 'Not rated')}${!readOnly && noteVal ? ' · note added' : ''}</div>
+          </div>
+          <span class="text-base font-extrabold tabular-nums shrink-0" style="color:${col}">${hasScore ? Number(rawScore) : '—'}</span>
+          ${!readOnly && !locked ? `<button type="button" onclick="expandParam('${id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold text-audit-slate bg-gray-100 hover:bg-gray-200">Change</button>` : ''}
+        </div>
+        ${readOnly ? noteBlock : ''}
+      </article>`;
     }
-    const helperTextHtml = lockedByNoFootpath
-      ? `<p class="text-[11px] text-audit-muted mt-1.5">There is no footpath, so continuity scores 0. Choose a width under Footpath width to rate it.</p>`
-      : isSafetyParam
-      ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(safetySummaryText)}</p>`
-      : (!isWidthParam && selectedLevelObj
-        ? `<p class="text-[11px] text-audit-muted mt-1.5">${escapeHtml(selectedLevelObj.criteria)}</p>`
-        : '');
+
+    // ---- Open: tap a level ----
+    const contextNote = noFootpath && (id === 'surface' || id === 'accessibility')
+      ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">No footpath here: ${id === 'surface' ? 'rate the surface at the edge of the road, where people actually walk.' : 'rate how usable the road edge is for wheelchairs, prams and walking aids.'}</p>`
+      : (pedestrianStreet && PED_NOTES[id] ? `<p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mb-2">${PED_NOTES[id]}</p>` : '');
+
+    let optionsHtml = '';
+    let explain = '';
+    if (isWidthParam) {
+      if (!hasDensityChoice) {
+        optionsHtml = `<p class="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Choose the density in step 2 first: footpath width is scored against how busy the street is. <button type="button" onclick="wizardGoTo(2)" class="underline font-bold">Go to step 2</button></p>`;
+      } else {
+        optionsHtml = `<div role="radiogroup" aria-label="Footpath width" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${WIDTH_DENSITY_MATRIX.filter(b => b.code !== 'pedestrian').map(b => paramOptionButton({
+          on: activeBandCode === b.code, disabled: false, onclick: `pickParamLevel('footpath', '${escapeAttr(b.code)}')`,
+          score: computeMatrixWidthScore(b.code, activeDensity), title: b.fullLabel
+        })).join('')}</div>`;
+        if (activeBandCode) explain = describeMatrixWidthScore(activeBandCode, activeDensity);
+      }
+    } else if (isSafetyParam) {
+      optionsHtml = `
+        <div class="text-[11px] font-bold uppercase tracking-wider text-audit-slate mb-1.5">Lighting</div>
+        <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-1.5 mb-4">
+          ${SAFETY_LIGHTING_OPTIONS.map(o => {
+            const on = safetyDetail.lighting === o.id;
+            return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" onclick="pickSafetyLighting('${o.id}')"
+              class="inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}"><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${o.score === null ? '#9CA3AF' : scoreToColorHex(o.score)}"></span>${escapeHtml(o.label)}</button>`;
+          }).join('')}
+        </div>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-audit-slate mb-1.5">Eyes on street</div>
+        <div role="radiogroup" aria-label="Eyes on street" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
+          on: safetyDetail.eyes === l.score, disabled: false, onclick: `pickParamLevel('personal_safety', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
+        })).join('')}</div>`;
+      const eyes = levels.find(l => l.score === safetyDetail.eyes);
+      if (safetyDetail.eyes === null && !safetyDetail.lighting) explain = 'Pick lighting and eyes on street. The score is the average of the two.';
+      else if (safetyDetail.eyes === null) explain = 'Now pick eyes on street.';
+      else if (!safetyDetail.lighting) explain = `${eyes ? eyes.criteria + ' ' : ''}Now pick lighting.`;
+      else explain = eyes ? eyes.criteria : '';
+    } else {
+      optionsHtml = `<div role="radiogroup" aria-label="${escapeAttr(paramDef.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
+        on: hasScore && Number(rawScore) === l.score, disabled: false, onclick: `pickParamLevel('${id}', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
+      })).join('')}</div>`;
+      const sel = hasScore ? levels.find(l => l.score === Number(rawScore)) : null;
+      if (sel) explain = sel.criteria;
+    }
 
     return `
-      <article class="bg-white rounded-2xl border ${!hasScore && !readOnly ? 'border-rose-200' : 'border-audit-line'} shadow-xs overflow-hidden">
-        <div class="p-4 sm:p-5 bg-gray-50/80 border-b border-audit-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div class="flex items-start gap-3">
-            <span class="w-8 h-8 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
-            <div>
-              <div class="flex items-center gap-2 flex-wrap">
-                <h3 class="text-base font-bold text-audit-ink">${escapeHtml(paramDef.name)}${!readOnly ? '<span class="text-rose-600">*</span>' : ''}</h3>
-                <span title="${escapeAttr(weightTooltip)}" aria-label="${escapeAttr(weightTooltip)}" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-audit-ink text-audit-accent tabular-nums cursor-help">${paramDef.weight}%</span>
-              </div>
-              ${headerDesc ? `<p class="text-xs text-audit-muted mt-1">${escapeHtml(headerDesc)}</p>` : ''}
-            </div>
+      <article id="param-card-${id}" data-done="${done ? '1' : '0'}" class="bg-white rounded-2xl border ${done ? 'border-audit-line' : 'border-audit-ink/20'} shadow-xs p-4 sm:p-5">
+        <div class="flex items-start gap-3 mb-3">
+          <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
+          <div class="flex-1 min-w-0">
+            <h3 class="text-base font-bold text-audit-ink leading-tight">${escapeHtml(paramDef.name)} <span title="Weight in the overall score" class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-audit-ink text-audit-accent tabular-nums align-middle">${paramDef.weight}%</span></h3>
+            ${paramDef.hint && !isSafetyParam ? `<p class="text-xs text-audit-muted mt-1">${escapeHtml(paramDef.hint)}</p>` : (isSafetyParam ? `<p class="text-xs text-audit-muted mt-1">${escapeHtml(paramDef.hint || '')}</p>` : '')}
           </div>
-
-          <div class="sm:text-right shrink-0">
-            <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">Score &amp; Weighted Pts</div>
-            <div id="param-active-score-${paramDef.id}" class="text-base font-extrabold text-audit-ink tabular-nums">
-              ${hasScore ? `${Number(rawScore)} / 100 (${Number(weightedPts).toFixed(1)} pts)` : 'Unrecorded'}
-            </div>
-          </div>
+          <span id="param-active-score-${id}" class="text-base font-extrabold tabular-nums shrink-0" style="color:${col}">${hasScore ? Number(rawScore) : ''}</span>
         </div>
-
-        <div class="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div class="${isSafetyParam ? 'lg:col-span-6' : 'lg:col-span-5'}">
-            ${safetyLightingHtml}
-            <label for="rubric-select-${paramDef.id}" class="${isWidthParam || isSafetyParam ? 'block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5' : 'sr-only'}">
-              ${isWidthParam ? (hasDensityChoice ? `Footpath Width (${escapeHtml(activeDensity)})` : 'Footpath Width') : (isSafetyParam ? 'Eyes on street' : 'Observable Rubric Level (0–100)')}
-            </label>
-            ${roadEdgeNote}
-            ${isWidthParam && pedestrianStreet ? `<p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mb-2">Pedestrian-only street: the whole street is walkable, so footpath width scores 100. Change Road size to rate a footpath.</p>` : ''}
-            ${paramDef.hint && !isSafetyParam && !lockedByNoFootpath && !(isWidthParam && pedestrianStreet) ? `<p class="text-[11px] text-audit-muted mb-1.5">${escapeHtml(paramDef.hint)}</p>` : ''}
-            <select id="rubric-select-${paramDef.id}" ${readOnly || lockedByNoFootpath || (isWidthParam && pedestrianStreet) || (isWidthParam && !hasDensityChoice) ? 'disabled' : 'required'}
-              onchange="${isSafetyParam ? "updateSafetyDetail('eyes', this.value)" : `updateParameterScore('${paramDef.id}', this.value); renderParameterCards();`}"
-              class="w-full rounded-xl border ${!hasScore && !readOnly ? 'border-rose-300' : 'border-gray-300'} bg-white px-3.5 py-2.5 text-sm font-semibold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">
-              ${levelOptionsHtml}
-            </select>
-            ${widthMatrixSummaryBox}
-            ${helperTextHtml}
-          </div>
-
-          <div class="${isSafetyParam ? 'lg:col-span-6' : 'lg:col-span-7'}">
-            <label for="prompt-note-${paramDef.id}" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-              ${escapeHtml(paramDef.textFieldLabel)}
-            </label>
-            <textarea id="prompt-note-${paramDef.id}" rows="3" maxlength="400" ${readOnly ? 'disabled' : ''}
-              placeholder="${escapeHtml(paramDef.textFieldPlaceholder)}"
-              oninput="updateParameterNote('${paramDef.id}', this.value)"
-              class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed">${escapeHtml(noteVal)}</textarea>
-          </div>
-        </div>
-      </article>
-    `;
+        ${contextNote}
+        ${optionsHtml}
+        ${explain ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(explain)}</p>` : ''}
+        ${noteBlock}
+      </article>`;
   }).join('');
+  renderWizardStepper();
 }
 
 function getMissingParameters() {
@@ -6564,6 +6835,8 @@ function getMissingParameters() {
 function validateParametersComplete(showErrorBanner = true) {
   const missing = getMissingParameters();
   if (missing.length === 0) return true;
+  wizardGoTo(3, { scroll: false });
+  renderParameterCards();
   if (showErrorBanner) {
     showBanner(`Please select a score level for all ${PARAMETERS.length} parameters before continuing.`, 'warn');
     showSubmitFeedbackCard(`Please select a score level for all ${PARAMETERS.length} parameters before submitting.`, 'warn');
@@ -6571,7 +6844,7 @@ function validateParametersComplete(showErrorBanner = true) {
   switchView('audit');
   const firstMissing = missing[0];
   setTimeout(() => {
-    const targetEl = byId(`rubric-select-${firstMissing.id}`);
+    const targetEl = byId(`param-card-${firstMissing.id}`)?.querySelector('button') || byId(`rubric-select-${firstMissing.id}`);
     if (targetEl && typeof targetEl.scrollIntoView === 'function') {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (typeof targetEl.focus === 'function') targetEl.focus();
@@ -8557,6 +8830,7 @@ async function submitCurrentRoadAudit() {
       showBanner('Please enter a Street / Road Name before submitting.', 'warn');
       showSubmitFeedbackCard('Please enter a Street / Road Name before submitting.', 'warn');
       switchView('audit');
+      wizardGoTo(1, { scroll: false });
       if (roadNameInput && typeof roadNameInput.focus === 'function') roadNameInput.focus();
       return;
     }
@@ -8564,12 +8838,14 @@ async function submitCurrentRoadAudit() {
     const missingMeta = !ZONING_OPTIONS.includes(currentSession.zoning) ? ['Zoning', byId('zoning-chips')?.querySelector('button') || zoningSelect]
       : (!DENSITY_OPTIONS.includes(currentSession.density) ? ['Density Level', densitySelect]
         : (!ROAD_SIZE_IDS.includes(currentSession.roadSize) ? ['Road size', byId('select-road-size')]
-          : (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side] ? ['which side you are rating', byId('road-sides-field')?.querySelector('button')] : null)));
+          : (!TIMING_SLOTS.some(t => t.id === currentSession.timingSlot) ? ['the time of day you walked it', byId('timing-slot-buttons')?.querySelector('button')]
+            : (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side] ? ['which side you are rating', byId('road-sides-field')?.querySelector('button')] : null))));
     if (missingMeta) {
       const msg = `Please select ${missingMeta[0]} before submitting.`;
       showBanner(msg, 'warn');
       showSubmitFeedbackCard(msg, 'warn');
       switchView('audit');
+      wizardShowStepFor(missingMeta[1]);
       if (missingMeta[1] && typeof missingMeta[1].focus === 'function') {
         missingMeta[1].focus();
         missingMeta[1].scrollIntoView?.({ behavior: 'smooth', block: 'center' });
@@ -8582,6 +8858,7 @@ async function submitCurrentRoadAudit() {
       showBanner(`Please click inside MMR to place at least 2 waypoints (Start and Stop) for "${trimmedName}".`, 'warn');
       showSubmitFeedbackCard(`Please place at least 2 waypoints inside MMR for "${trimmedName}".`, 'warn');
       switchView('audit');
+      wizardGoTo(1, { scroll: false });
       focusRouteCard();
       return;
     }
@@ -8591,6 +8868,7 @@ async function submitCurrentRoadAudit() {
       showBanner(mmrCheck.message, 'warn');
       showSubmitFeedbackCard(mmrCheck.message, 'warn');
       switchView('audit');
+      wizardGoTo(1, { scroll: false });
       focusRouteCard();
       return;
     }
@@ -8601,6 +8879,7 @@ async function submitCurrentRoadAudit() {
       showBanner(msg, 'warn');
       showSubmitFeedbackCard(msg, 'warn');
       switchView('audit');
+      wizardGoTo(1, { scroll: false });
       renderOverlapWarning();
       focusRouteCard();
       return;
