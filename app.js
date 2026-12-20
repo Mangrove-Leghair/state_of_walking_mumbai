@@ -5158,17 +5158,18 @@ function updateAuditLineSummaryDom() {
     mapEl.classList.toggle('path-locked', locked);
     mapEl.classList.toggle('path-paused', !locked && waypointPlacementPaused);
   }
-  if (undoBtn) undoBtn.disabled = locked || routeMethod === 'search';
+  if (undoBtn) { undoBtn.disabled = locked || isPinMode(); undoBtn.classList.toggle('hidden', isPinMode()); }
   if (clearBtn) clearBtn.disabled = locked;
 
   if (stopToggleBtn) {
-    stopToggleBtn.disabled = locked || routeMethod === 'search';
+    stopToggleBtn.disabled = locked || isPinMode();
+    stopToggleBtn.classList.toggle('hidden', isPinMode());
     stopToggleBtn.setAttribute('aria-pressed', waypointPlacementPaused ? 'true' : 'false');
     stopToggleBtn.textContent = waypointPlacementPaused ? 'Resume' : 'Pause';
   }
 
   if (stopEl) {
-    stopEl.textContent = `${pts.length} of ${MAX_WAYPOINTS} point${pts.length === 1 ? '' : 's'}`;
+    stopEl.textContent = isPinMode() ? '' : ` · ${pts.length} of ${MAX_WAYPOINTS} point${pts.length === 1 ? '' : 's'}`;
   }
   if (lenEl) {
     lenEl.textContent = distMeters === null
@@ -5183,13 +5184,14 @@ function updateAuditLineSummaryDom() {
     } else if (waypointPlacementPaused) {
       instrEl.textContent = 'Paused. Press Resume under the map to keep adding points.';
     } else if (pts.length === 0) {
-      instrEl.textContent = routeMethod === 'search' ? 'Search where you started and where you stopped.' : 'Tap the map where you started, then along the road to where you stopped.';
+      instrEl.textContent = routeMethod === 'search' ? 'Search where you started and where you stopped.'
+        : (routeMethod === 'trace' ? 'Tap the map where you started, then along the road to where you stopped.' : (addrPicks.start ? 'Now tap where you stopped (B).' : 'Tap the road where you started (A), then where you stopped (B).'));
     } else if (pts.length >= MAX_WAYPOINTS) {
       instrEl.textContent = `Maximum of ${MAX_WAYPOINTS} points reached.`;
     } else if (pts.length === 1) {
       instrEl.textContent = 'Start placed. Tap along the road to follow its bends.';
     } else {
-      instrEl.textContent = routeMethod === 'search' ? 'Check the line follows the road you walked. Drag the A or B pin to adjust.' : 'Keep tapping to extend the route, or move on when it matches the road you walked.';
+      instrEl.textContent = isPinMode() ? 'Check the line follows the road you walked. Drag the A or B pin to adjust.' : 'Keep tapping to extend the route, or move on when it matches the road you walked.';
     }
   }
 }
@@ -5210,7 +5212,7 @@ function ensureLeafletEsriMap() {
       map.on('click', e => {
         if (isSessionReadOnly()) return;
         if (!e || !e.latlng) return;
-        if (routeMethod === 'search') { placeRoutePinFromMap({ lat: e.latlng.lat, lng: e.latlng.lng }); return; }
+        if (isPinMode()) { placeRoutePinFromMap({ lat: e.latlng.lat, lng: e.latlng.lng }); return; }
         appendAuditWaypoint({ lat: e.latlng.lat, lng: e.latlng.lng });
       });
       leafletMapInstance = map;
@@ -5286,7 +5288,7 @@ function syncLeafletMapOverlays(fitToLine = false) {
       const smoothPts = buildSmoothCurve(pts, 14).map(p => [p.lat, p.lng]);
       leafletLineLayer = window.L.polyline(smoothPts, { color: '#14181F', weight: 4, smoothFactor: 1 }).addTo(map);
     }
-    const pinMode = routeMethod === 'search' && !isSessionReadOnly() && !currentSession?.isExistingRoad;
+    const pinMode = isPinMode() && !isSessionReadOnly() && !currentSession?.isExistingRoad;
     if (pinMode) {
       ['start', 'stop'].forEach(which => {
         const p = addrPicks[which];
@@ -5491,11 +5493,13 @@ function syncWizardWithSession() {
   if (!currentSession) return;
   const canTrace = !currentSession.isExistingRoad && !isSessionReadOnly();
   byId('route-method-toggle')?.classList.toggle('hidden', !canTrace);
+  byId('route-trace-btn')?.classList.toggle('hidden', !canTrace);
   if (!canTrace && routeMethod === 'search') setRouteMethod('map');
   if (!wizardSeenSessions.has(currentSession)) {
     wizardSeenSessions.add(currentSession);
     resetAddressSearch();
-    setRouteMethod('map');
+    // A saved line being edited keeps its hand-placed points; new ratings start with A and B pins
+    setRouteMethod(getCurrentPathPoints().length >= 2 && currentSession.isEditingSavedEntry ? 'trace' : 'map');
     wizardStep = initialWizardStep(currentSession);
     paramExpanded = new Set();
     paramNotesOpen = new Set(Object.keys(currentSession.notes || {}).filter(k => String(currentSession.notes[k] || '').trim()));
@@ -5750,16 +5754,25 @@ let addrResults = { start: [], stop: [] };
 let addrLastSearchAt = 0;
 let routeMethod = 'map';
 
+const isPinMode = () => routeMethod !== 'trace';
+
+function toggleTraceByHand() {
+  setRouteMethod(routeMethod === 'trace' ? 'map' : 'trace');
+}
+
 function setRouteMethod(m) {
-  routeMethod = m === 'search' ? 'search' : 'map';
+  routeMethod = ['search', 'trace'].includes(m) ? m : 'map';
+  const traceBtn = byId('route-trace-btn');
+  if (traceBtn) { traceBtn.setAttribute('aria-pressed', routeMethod === 'trace' ? 'true' : 'false'); traceBtn.textContent = routeMethod === 'trace' ? 'Use A and B pins' : 'Trace by hand'; }
+  if (routeMethod === 'trace') setAddrStatus('');
   const credit = byId('addr-credit');
   if (credit) credit.textContent = useOlaMaps()
     ? 'A landmark, building or junction works best. Search and routes by Ola Maps.'
     : 'A landmark, building or junction works best. Search by OpenStreetMap, routes by OSRM.';
   byId('address-route')?.classList.toggle('hidden', routeMethod !== 'search');
-  byId('route-method-map')?.setAttribute('aria-selected', routeMethod === 'map' ? 'true' : 'false');
+  byId('route-method-map')?.setAttribute('aria-selected', routeMethod !== 'search' ? 'true' : 'false');
   byId('route-method-search')?.setAttribute('aria-selected', routeMethod === 'search' ? 'true' : 'false');
-  if (routeMethod === 'search' && currentSession && !addrPicks.start && !addrPicks.stop) {
+  if (isPinMode() && currentSession && !addrPicks.start && !addrPicks.stop) {
     const pts = getCurrentPathPoints();
     if (pts.length >= 2) {
       addrPicks.start = { ...pts[0], name: 'Start of your line' }; setPinInput('start', 'Start of your line');
@@ -5974,10 +5987,10 @@ async function buildRouteFromAddresses() {
       currentSession.roadName = roadName;
       const ri = byId('input-road-name'); if (ri) ri.value = roadName;
     }
-    setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or switch to Tap the map to trace it yourself.`
+    setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or use Trace by hand under the map.`
       + (ROUTE_DEBUG ? ` [debug: ${useOlaMaps() && !olaSearchBroken ? 'Ola' : 'OSRM'} · ${routeDebug.join(' · ')}]` : ''), len > 1500 ? 'warn' : 'ok');
   } else if (applyAddressRoute([s, e])) {
-    setAddrStatus("Couldn't find a road route, so we drew a straight line. Switch to Tap the map to trace the road you walked.", 'warn');
+    setAddrStatus("Couldn't find a road route, so we drew a straight line. Use Trace by hand under the map to follow the road you walked.", 'warn');
   } else {
     setAddrStatus('Those places are outside the Mumbai region. Please try again.', 'warn');
   }
@@ -6278,7 +6291,11 @@ function placeRoutePinFromMap(p) {
   addrPicks[which] = { ...p, name: 'Pin on the map' };
   setPinInput(which, 'Pin on the map');
   if (addrPicks.start && addrPicks.stop) buildRouteFromAddresses();
-  else { setAddrStatus(which === 'start' ? 'Start pinned. Now search or tap where you stopped.' : 'Stop pinned. Now search or tap where you started.'); syncAuditMapOverlays(false); }
+  else {
+    const how = routeMethod === 'search' ? 'search or tap' : 'tap';
+    setAddrStatus(which === 'start' ? `Start (A) pinned. Now ${how} where you stopped.` : `Stop (B) pinned. Now ${how} where you started.`);
+    syncAuditMapOverlays(false);
+  }
 }
 
 function resetAddressSearch() {

@@ -909,7 +909,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261221l" />
+  <link rel="stylesheet" href="tailwind.css?v=20261221n" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1431,10 +1431,10 @@
                       </form>
                       <div id="addr-stop-results" class="px-2 empty:hidden pb-1.5 space-y-1"></div>
                     </div>
-                    <p id="addr-route-status" class="hidden text-[11px] font-semibold rounded-lg px-2.5 py-1.5"></p>
                     <p id="addr-credit" class="text-[10px] text-audit-muted">A landmark, building or junction works best. Search by OpenStreetMap, routes by OSRM.</p>
                   </div>
 
+                  <p id="addr-route-status" class="hidden text-[11px] font-semibold rounded-lg px-2.5 py-1.5"></p>
                   <div id="long-route-note" class="hidden"></div>
                   <div id="overlap-warning" class="hidden"></div>
                   <div id="existing-roads-legend" class="hidden items-center gap-2 text-[11px] text-audit-slate">
@@ -1447,9 +1447,10 @@
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="text-xs text-audit-slate tabular-nums">
                       <span id="line-length-display" class="font-bold text-audit-ink">—</span>
-                      <span class="text-gray-300 mx-1">·</span><span id="stop-coord-display">0 of 50 points</span>
+                      <span id="stop-coord-display"></span>
                     </div>
                     <div id="path-edit-controls" class="flex items-center gap-1 flex-wrap">
+                      <button id="route-trace-btn" type="button" onclick="toggleTraceByHand()" aria-pressed="false" class="route-tool" title="Tap every bend yourself instead of using A and B pins">Trace by hand</button>
                       <button id="undo-point-btn" type="button" onclick="undoLastAuditPoint()" class="route-tool">Undo</button>
                       <button id="clear-line-btn" type="button" onclick="clearAuditLine()" class="route-tool">Clear</button>
                       <button id="stop-point-toggle-btn" type="button" onclick="toggleWaypointPointPause()" aria-pressed="false" class="route-tool">Pause</button>
@@ -1880,7 +1881,7 @@
                 <span>How do I mark the road on the map?</span>
                 <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
               </summary>
-              <div class="pb-5 -mt-1 pr-8 text-audit-slate">On <strong>Submit rating</strong>, tap or click along the road to add at least two points inside the Mumbai Metropolitan Region, or choose <strong>Search addresses</strong> and type where you started and stopped. Use <strong>Undo</strong> or <strong>Clear</strong> under the map to fix mistakes before you submit. To add a rating to a road that is already mapped, open it on the map and press <strong>Rate this road</strong>.</div>
+              <div class="pb-5 -mt-1 pr-8 text-audit-slate">On <strong>Submit rating</strong>, tap the map where you started (A) and where you stopped (B), or choose <strong>Search addresses</strong> and type the two places. The road between them is drawn for you; drag either pin to adjust it, or use <strong>Trace by hand</strong> under the map to tap every bend yourself. <strong>Clear</strong> starts again before you submit. To add a rating to a road that is already mapped, open it on the map and press <strong>Rate this road</strong>.</div>
             </details>
             <details class="group border-b border-audit-line last:border-b-0">
               <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
@@ -2203,6 +2204,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261221l"></script>
+  <script src="app.js?v=20261221n"></script>
 </body>
 </html>
