@@ -895,7 +895,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261220p" />
+  <link rel="stylesheet" href="tailwind.css?v=20261220r" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1449,8 +1449,8 @@
             </div>
 
             <!-- Sides of the road: asked just before the parameters -->
-            <div data-step="3" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2">
-              <span class="flex items-center text-xs font-bold uppercase tracking-wider text-audit-slate">
+            <div id="road-sides-card" data-step="3" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2.5">
+              <span class="flex items-center text-base font-bold text-audit-ink">
                 Are both sides of the road similar?<button type="button" class="ctx-hint" data-hint="If one side of the road is clearly worse, rate that side. After submitting, you can also rate the other side, but you don't have to. Each side is named by the traffic beside it (traffic keeps left), with the compass footpath underneath. On a one-way road, go by the compass name." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
               </span>
               <div id="road-sides-field" class="space-y-2"></div>
@@ -1478,7 +1478,7 @@
                   </svg>
                   <span id="download-report-label">Download report card</span>
                 </button>
-                <button id="view-on-map-btn" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))"
+                <button id="view-on-map-btn" type="button" onclick="viewSubmittedOnMap()"
                   class="px-3 py-1.5 rounded-lg bg-audit-ink text-audit-accent text-xs font-extrabold hover:bg-gray-800 transition shrink-0">
                   View on Map →
                 </button>
@@ -2190,6 +2190,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261220p"></script>
+  <script src="app.js?v=20261220r"></script>
 </body>
 </html>

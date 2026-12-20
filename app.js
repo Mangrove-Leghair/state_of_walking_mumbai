@@ -1993,6 +1993,7 @@ function createBlankSession(options = {}) {
     noFootpath: opts.widthBandCode === 'none',
     roadSize: ROAD_SIZE_IDS.includes(opts.roadSize) ? opts.roadSize : null,
     sideMode: opts.sideMode === 'one' ? 'one' : 'both',
+    sidesAnswered: Boolean(opts.sidesAnswered) || opts.sideMode === 'one',  // asked with nothing pre-selected
     side: ['N', 'S', 'E', 'W'].includes(opts.side) ? opts.side : null,
     sideRole: ['worse', 'other'].includes(opts.sideRole) ? opts.sideRole : null,
     alsoRateOtherSide: false,
@@ -4674,7 +4675,10 @@ function showSubmitFeedbackCard(message, tone = 'success', opts = {}) {
     reportBtn.classList.toggle('hidden', !reportId);
   }
   const mapBtn = byId('view-on-map-btn');
-  if (mapBtn) mapBtn.classList.toggle('hidden', tone !== 'success');
+  if (mapBtn) {
+    mapBtn.classList.toggle('hidden', tone !== 'success');
+    mapBtn.dataset.submissionId = opts && opts.mapSubmissionId ? String(opts.mapSubmissionId) : '';
+  }
   const otherBtn = byId('rate-other-side-btn');
   if (otherBtn) {
     const sid = opts && opts.otherSideFrom ? String(opts.otherSideFrom) : '';
@@ -5559,8 +5563,13 @@ function validateWizardStep(step) {
     return true;
   }
   if (step === 3) {
+    if (currentSession.sidesAnswered === false) return wizardFail('Please answer: are both sides of the road similar?', byId('road-sides-card'));
     if (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side]) return wizardFail('Please tap the footpath you are rating.', byId('road-sides-field'));
     const missing = getMissingParameters();
+    if (missing.length === 1 && missing[0].id === 'personal_safety' && currentSession.safetyDetail?.eyes !== null && currentSession.safetyDetail?.eyes !== undefined && !currentSession.safetyDetail?.lighting) {
+      renderParameterCards();
+      return wizardFail('Personal safety: please pick the lighting too.', byId('safety-lighting-group'));
+    }
     if (missing.length) {
       renderParameterCards();
       return wizardFail(`${missing.length} parameter${missing.length === 1 ? ' is' : 's are'} still to rate: ${missing.map(p => p.name).slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}.`, byId(`param-card-${missing[0].id}`));
@@ -5605,7 +5614,7 @@ function renderWizardStepper() {
       </ol>
       <div class="flex items-center gap-2">
         <div class="flex-1 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-audit-accent transition-all" style="width:${Math.round(((wizardStep - 1) / (WIZARD_STEPS.length - 1)) * 100)}%"></div></div>
-        <span class="text-[11px] font-semibold text-audit-muted tabular-nums whitespace-nowrap">${wizardStep === 3 ? `${rated} of ${PARAMETERS.length} rated` : `Step ${wizardStep} of ${WIZARD_STEPS.length}`}</span>
+        <span class="text-[11px] font-semibold text-audit-muted tabular-nums whitespace-nowrap">${wizardStep === 3 ? `${rated + (currentSession?.sidesAnswered === false ? 0 : 1)} of ${PARAMETERS.length + 1} answered` : `Step ${wizardStep} of ${WIZARD_STEPS.length}`}</span>
       </div>
     </div>`;
 }
@@ -5638,6 +5647,19 @@ function renderReviewSummary() {
     const v = s.scores?.[p.id];
     const has = hasRecordedScore(v);
     const label = has ? String(getParamLevelLabel(p, v, s.density, s.safetyDetail, s) || '').replace(/^Width Band:\s*/, '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : 'Not rated';
+    if (p.id === 'personal_safety' && s.safetyDetail) {
+      const lv = (p.levels || []).find(l => l.score === s.safetyDetail.eyes);
+      const lo = SAFETY_LIGHTING_OPTIONS.find(o => o.id === s.safetyDetail.lighting);
+      return `<li class="flex items-start gap-3 py-1.5">
+        <span class="w-2 h-2 rounded-full shrink-0 mt-1.5" style="background:${has ? scoreToColorHex(Number(v)) : '#D1D5DB'}"></span>
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-semibold text-audit-ink">${escapeHtml(p.name)}</div>
+          <div class="text-xs text-audit-muted">Lighting: <span class="text-audit-slate font-semibold">${escapeHtml(lo ? lo.label : 'Not picked')}</span></div>
+          <div class="text-xs text-audit-muted">Eyes on street: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span></div>
+        </div>
+        <span class="text-sm font-extrabold tabular-nums" style="color:${has ? scoreToColorHex(Number(v)) : '#9CA3AF'}">${has ? Number(v) : '—'}</span>
+      </li>`;
+    }
     return `<li class="flex items-center gap-3 py-1.5">
         <span class="w-2 h-2 rounded-full shrink-0" style="background:${has ? scoreToColorHex(Number(v)) : '#D1D5DB'}"></span>
         <span class="text-sm font-semibold text-audit-ink">${escapeHtml(p.name)}</span>
@@ -5648,9 +5670,13 @@ function renderReviewSummary() {
   box.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-5 space-y-4">
-        <div class="bg-audit-ink text-white rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
-          <div><div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">Your rating</div><div class="text-sm text-gray-300">${escapeHtml(s.roadName || 'This road')}</div></div>
-          <div class="text-right"><span class="text-3xl font-extrabold tabular-nums" style="color:${score !== null ? scoreToColorHex(score) : '#9CA3AF'}">${score !== null ? score.toFixed(1) : '—'}</span><span class="text-sm text-gray-400"> / 100</span></div>
+        <div class="bg-white rounded-2xl border-2 shadow-xs px-5 py-4 flex items-center justify-between gap-3" style="border-color:${score !== null ? scoreToColorHex(score) : '#E5E7EB'}">
+          <div class="min-w-0">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-slate">Your rating</div>
+            <div class="text-sm font-semibold text-audit-ink truncate">${escapeHtml(s.roadName || 'This road')}</div>
+            ${score !== null ? `<span class="inline-block mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-white" style="background:${scoreToColorHex(score)}">${escapeHtml(getScoreBandLabel(score))}</span>` : ''}
+          </div>
+          <div class="text-right shrink-0"><span class="text-4xl font-extrabold tabular-nums" style="color:${score !== null ? scoreToColorHex(score) : '#9CA3AF'}">${score !== null ? score.toFixed(1) : '—'}</span><span class="text-sm font-semibold text-audit-muted"> / 100</span></div>
         </div>
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
           <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Where</span>${edit(1)}</div>
@@ -6075,15 +6101,26 @@ function renderRoadSidesField() {
   const box = byId('road-sides-field');
   if (!box || !currentSession) return;
   const readOnly = isSessionReadOnly();
-  const mode = currentSession.sideMode === 'one' ? 'one' : 'both';
+  const answered = currentSession.sidesAnswered !== false;
+  const mode = !answered ? null : (currentSession.sideMode === 'one' ? 'one' : 'both');
+  const card = byId('road-sides-card');
+  if (card) {
+    card.classList.toggle('border-rose-300', !answered && !readOnly);
+    card.classList.toggle('bg-rose-50/40', !answered && !readOnly);
+    card.classList.toggle('border-audit-line', answered || readOnly);
+  }
   const pair = routeSidePair(getCurrentPathPoints());
   if (currentSession.side && (!pair || !pair.includes(currentSession.side))) currentSession.side = null;
-  const chip = (on, label, onclick) => `<button type="button" role="radio" aria-checked="${on}" ${readOnly ? 'disabled' : ''} onclick="${onclick}"
-      class="px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accentSoft border-audit-accent text-audit-ink ring-1 ring-audit-accent' : 'bg-white border-gray-300 text-audit-slate hover:bg-gray-50'}">${label}</button>`;
+  const chip = (on, label, sub, onclick) => `<button type="button" role="radio" aria-checked="${on}" ${readOnly ? 'disabled' : ''} onclick="${onclick}"
+      class="px-3.5 py-3 rounded-xl border text-left transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accentSoft border-audit-ink ring-1 ring-audit-ink' : 'bg-white border-gray-300 hover:border-gray-400 hover:bg-gray-50'}">
+        <span class="block text-sm font-bold text-audit-ink">${label}</span>
+        <span class="block text-[11px] text-audit-muted mt-0.5">${sub}</span>
+      </button>`;
   const isOther = currentSession.sideRole === 'other';
-  let html = `<div role="radiogroup" aria-label="Sides of the road" class="grid grid-cols-2 gap-2 sm:max-w-md">
-      ${chip(mode === 'both', 'Yes, similar', "setRoadSideMode('both')")}
-      ${chip(mode === 'one', isOther ? 'No, rating one side' : 'No, one side is worse', "setRoadSideMode('one')")}
+  let html = `${!answered && !readOnly ? '<span class="inline-block text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
+    <div role="radiogroup" aria-label="Sides of the road" class="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:max-w-xl">
+      ${chip(mode === 'both', 'Yes, similar', 'Rate the road as a whole', "setRoadSideMode('both')")}
+      ${chip(mode === 'one', isOther ? 'No, rating one side' : 'No, one side is worse', isOther ? 'This rating is for one footpath' : 'Rate the worse footpath first', "setRoadSideMode('one')")}
     </div>`;
   if (mode === 'one') {
     if (!pair) {
@@ -6145,6 +6182,8 @@ function setRoadSideMode(mode) {
   if (!currentSession || isSessionReadOnly()) return;
   markAuditFormDirty();
   currentSession.sideMode = mode === 'one' ? 'one' : 'both';
+  currentSession.sidesAnswered = true;
+  renderWizardStepper();
   if (currentSession.sideMode === 'both') { currentSession.side = null; currentSession.sideRole = null; }
   else if (!currentSession.sideRole) currentSession.sideRole = 'worse';
   renderRoadSidesField();
@@ -6179,6 +6218,7 @@ function startOtherSideRating(submissionId) {
     session.reviewerName = first.reviewerName && !isSignedIn() ? first.reviewerName : '';
     if (!session.roadSize && first.roadSize) { session.roadSize = first.roadSize; session.pedestrianStreet = first.roadSize === 'pedestrian'; }
     session.sideMode = 'one';
+    session.sidesAnswered = true;
     session.side = SIDE_OPPOSITE[first.side] || null;
     session.sideRole = 'other';
     currentSession = session;
@@ -6730,7 +6770,7 @@ function renderParameterCards() {
     else if (isSafetyParam && done) {
       const eyes = levels.find(l => l.score === safetyDetail.eyes);
       const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
-      chosen = `${eyes ? stripLevelNumber(eyes.title) : ''}${light ? ` · Lighting: ${light.label}` : ''}`;
+      chosen = `Lighting: ${light ? light.label : '—'} · Eyes on street: ${eyes ? stripLevelNumber(eyes.title) : '—'}`;
     } else if (hasScore) chosen = stripLevelNumber((levels.find(l => l.score === Number(rawScore)) || {}).title || '');
 
     const noteBlock = (() => {
@@ -6783,23 +6823,30 @@ function renderParameterCards() {
         if (activeBandCode) explain = describeMatrixWidthScore(activeBandCode, activeDensity);
       }
     } else if (isSafetyParam) {
+      const needLight = safetyDetail.eyes !== null && !safetyDetail.lighting;
+      const needEyes = !!safetyDetail.lighting && safetyDetail.eyes === null;
+      const subHead = (num, label, done, needed) => `<div class="flex items-center gap-2 mb-2">
+          <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${done ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${done ? '✓' : num}</span>
+          <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${label}</span>
+          ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
+        </div>`;
       optionsHtml = `
-        <div class="text-[11px] font-bold uppercase tracking-wider text-audit-slate mb-1.5">Lighting</div>
-        <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="flex flex-wrap gap-1.5 mb-4">
-          ${SAFETY_LIGHTING_OPTIONS.map(o => {
-            const on = safetyDetail.lighting === o.id;
-            return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" onclick="pickSafetyLighting('${o.id}')"
-              class="inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold transition ${on ? 'bg-audit-accent text-audit-ink border-audit-accent' : 'bg-white text-audit-slate border-gray-300 hover:bg-gray-50'}"><span aria-hidden="true" style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${o.score === null ? '#9CA3AF' : scoreToColorHex(o.score)}"></span>${escapeHtml(o.label)}</button>`;
-          }).join('')}
+        <div class="rounded-xl border ${needLight ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
+          ${subHead('1', 'Lighting', !!safetyDetail.lighting, needLight)}
+          <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${SAFETY_LIGHTING_OPTIONS.map(o => paramOptionButton({
+            on: safetyDetail.lighting === o.id, disabled: false, onclick: `pickSafetyLighting('${o.id}')`, score: o.score, title: o.label
+          })).join('')}</div>
         </div>
-        <div class="text-[11px] font-bold uppercase tracking-wider text-audit-slate mb-1.5">Eyes on street</div>
-        <div role="radiogroup" aria-label="Eyes on street" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
-          on: safetyDetail.eyes === l.score, disabled: false, onclick: `pickParamLevel('personal_safety', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
-        })).join('')}</div>`;
+        <div class="rounded-xl border ${needEyes ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
+          ${subHead('2', 'Eyes on street', safetyDetail.eyes !== null, needEyes)}
+          <div role="radiogroup" aria-label="Eyes on street" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
+            on: safetyDetail.eyes === l.score, disabled: false, onclick: `pickParamLevel('personal_safety', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
+          })).join('')}</div>
+        </div>`;
       const eyes = levels.find(l => l.score === safetyDetail.eyes);
       if (safetyDetail.eyes === null && !safetyDetail.lighting) explain = 'Pick lighting and eyes on street. The score is the average of the two.';
       else if (safetyDetail.eyes === null) explain = 'Now pick eyes on street.';
-      else if (!safetyDetail.lighting) explain = `${eyes ? eyes.criteria + ' ' : ''}Now pick lighting.`;
+      else if (!safetyDetail.lighting) explain = 'Now pick lighting, at the top of this card.';
       else explain = eyes ? eyes.criteria : '';
     } else {
       optionsHtml = `<div role="radiogroup" aria-label="${escapeAttr(paramDef.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
@@ -6829,7 +6876,12 @@ function renderParameterCards() {
 }
 
 function getMissingParameters() {
-  return PARAMETERS.filter(param => !hasRecordedScore(currentSession?.scores?.[param.id]));
+  return PARAMETERS.filter(param => {
+    if (!hasRecordedScore(currentSession?.scores?.[param.id])) return true;
+    // Personal safety needs both halves: eyes on street and lighting
+    if (param.id === 'personal_safety') { const d = currentSession?.safetyDetail; return !!d && (d.lighting === null || d.lighting === undefined); }
+    return false;
+  });
 }
 
 function validateParametersComplete(showErrorBanner = true) {
@@ -8839,7 +8891,8 @@ async function submitCurrentRoadAudit() {
       : (!DENSITY_OPTIONS.includes(currentSession.density) ? ['Density Level', densitySelect]
         : (!ROAD_SIZE_IDS.includes(currentSession.roadSize) ? ['Road size', byId('select-road-size')]
           : (!TIMING_SLOTS.some(t => t.id === currentSession.timingSlot) ? ['the time of day you walked it', byId('timing-slot-buttons')?.querySelector('button')]
-            : (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side] ? ['which side you are rating', byId('road-sides-field')?.querySelector('button')] : null))));
+          : (currentSession.sidesAnswered === false ? ['whether both sides of the road are similar', byId('road-sides-field')?.querySelector('button')]
+            : (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side] ? ['which side you are rating', byId('road-sides-field')?.querySelector('button')] : null)))));
     if (missingMeta) {
       const msg = `Please select ${missingMeta[0]} before submitting.`;
       showBanner(msg, 'warn');
@@ -8976,7 +9029,7 @@ async function submitCurrentRoadAudit() {
       showBanner('Saved. Now rate the opposite footpath: your answers are filled in, so change only what is different.', 'success', 7000);
       return;
     }
-    showSubmitFeedbackCard(successMsg, 'success', { reportSubmissionId: finalizedSub.submissionId });
+    showSubmitFeedbackCard(successMsg, 'success', { reportSubmissionId: finalizedSub.submissionId, mapSubmissionId: finalizedSub.submissionId });
   } catch (err) {
     isSubmittingAudit = false;
     setSubmitButtonVisualState('idle');
@@ -8997,6 +9050,15 @@ function toggleSubmissionInspection(submissionId) {
     expandedSubmissionIds.add(idStr);
   }
   renderSavedRoadsView();
+}
+
+// "View on Map" after submitting: open the map on the road just rated
+function viewSubmittedOnMap() {
+  const id = byId('view-on-map-btn')?.dataset.submissionId || '';
+  guardLeaveAuditForm(() => {
+    if (id) seeSubmissionOnMap(id);
+    else switchAppMode('dashboard');
+  });
 }
 
 function seeSubmissionOnMap(submissionId) {
@@ -9652,6 +9714,7 @@ async function loadSavedRoadForEditing(submissionId) {
     ...found.submission,
   });
   currentSession.isEditingSavedEntry = true;
+  currentSession.sidesAnswered = true;
   hideSubmitFeedbackCard();
   appMode = 'audit';
   currentView = 'audit';
