@@ -3101,7 +3101,7 @@ function applyFiltersAndRender() {
     filteredSegments = sourceList.filter(seg => {
       if (!seg) return false;
       if (searchQuery) {
-        const hay = `${seg.roadName || ''} ${seg.locality || ''} ${seg.zoning || ''} ${seg.density || ''} ${seg.stretchNotes || ''} ${seg.roadId ?? ''}`.toLowerCase();
+        const hay = `${seg.roadName || ''} ${seg.locality || ''} ${seg.zoning || ''} ${seg.density || ''} ${seg.roadId ?? ''}`.toLowerCase();
         if (!hay.includes(searchQuery)) return false;
       }
       const score = getActiveScoreForSegment(seg, slotFilter);
@@ -3849,11 +3849,6 @@ function renderInspectorForSegment(segId, slotFilter) {
         <div><span class="text-audit-muted">Submissions:</span> <strong>${seg.submissionCount}</strong></div>
       </div>
 
-      ${seg.stretchNotes ? `
-        <div class="pt-1.5 text-xs text-audit-slate">
-          <span class="font-bold text-audit-ink">Stretch Notes:</span> ${escapeHtml(seg.stretchNotes)}
-        </div>
-      ` : ''}
 
       <div class="flex items-center gap-2 pt-1">
         <button type="button" onclick="addRatingForRoadFromInspector('${escapeAttr(seg.id)}')"
@@ -4459,7 +4454,7 @@ async function buildReportCardPdf(submissionId) {
       ['Road ID', `#${sub.roadId ?? '-'}`], ['Route length', lengthLabel], ['Waypoints', String(pts.length)]
     ];
     const colW = (CW - 2 * PAD) / 3;
-    const notes = (sub.stretchNotes || '').trim();
+    const notes = '';  // stretch notes are no longer collected or shown
     const noteLines = notes ? wrap(notes, CW - 2 * PAD - 8, 9.5, 'normal') : [];
     const notesH = noteLines.length ? 7.5 + noteLines.length * lh(9.5) + 2.2 : 0;
     const H = PAD + 7 + 2 * 12.5 + (notesH ? notesH + 1.5 : 0) + PAD - 1;
@@ -4903,7 +4898,7 @@ function renderExistingRoadPickerList() {
   const matches = (allSegments || []).filter(seg => {
     if (!seg) return false;
     if (!q) return true;
-    return `${seg.roadName || ''} ${seg.locality || ''} ${seg.zoning || ''} ${seg.density || ''} ${seg.stretchNotes || ''} ${seg.roadId ?? ''}`.toLowerCase().includes(q);
+    return `${seg.roadName || ''} ${seg.locality || ''} ${seg.zoning || ''} ${seg.density || ''} ${seg.roadId ?? ''}`.toLowerCase().includes(q);
   });
 
   if (matches.length === 0) {
@@ -5527,7 +5522,6 @@ function syncFormInputsToSession() {
   if (byId('input-road-name')) currentSession.roadName = v('input-road-name');
   if (byId('input-audit-date') && v('input-audit-date')) currentSession.auditDate = v('input-audit-date');
   if (byId('input-locality')) currentSession.locality = v('input-locality');
-  if (byId('input-stretch-notes')) currentSession.stretchNotes = v('input-stretch-notes');
 }
 
 function wizardFail(msg, el) {
@@ -6413,7 +6407,7 @@ function applyRoadSize(value) {
 function updateRoadMeta(field, value) {
   if (isSessionReadOnly()) return;
   if (currentSession?.isExistingRoad && field !== 'auditDate' && !(field === 'roadSize' && !currentSession.roadSizeFromRoad)) return;
-  if (!['roadName', 'locality', 'stretchNotes', 'auditDate', 'zoning', 'density', 'roadSize'].includes(field)) return;
+  if (!['roadName', 'locality', 'auditDate', 'zoning', 'density', 'roadSize'].includes(field)) return;
   markAuditFormDirty();
 
   if (field === 'locality') { currentSession.localityTouched = true; byId('locality-suggest-note')?.classList.add('hidden'); }
@@ -6658,7 +6652,6 @@ function renderFieldAuditView() {
     const roadInput = byId('input-road-name');
     const dateInput = byId('input-audit-date');
     const locInput = byId('input-locality');
-    const stretchInput = byId('input-stretch-notes');
     const zoningSelect = byId('select-zoning');
     const densitySelect = byId('select-density');
     const revInput = byId('reviewer-name-input');
@@ -6676,10 +6669,6 @@ function renderFieldAuditView() {
     if (locInput) {
       locInput.value = currentSession.locality || '';
       locInput.disabled = lockMeta;
-    }
-    if (stretchInput) {
-      stretchInput.value = currentSession.stretchNotes || '';
-      stretchInput.disabled = lockMeta;
     }
     if (zoningSelect) {
       zoningSelect.value = ZONING_OPTIONS.includes(currentSession.zoning) ? currentSession.zoning : '';
@@ -9015,7 +9004,6 @@ async function submitCurrentRoadAudit() {
     const roadNameInput = byId('input-road-name');
     const dateInput = byId('input-audit-date');
     const locInput = byId('input-locality');
-    const stretchInput = byId('input-stretch-notes');
     const zoningSelect = byId('select-zoning');
     const densitySelect = byId('select-density');
     const revInput = byId('reviewer-name-input');
@@ -9027,7 +9015,6 @@ async function submitCurrentRoadAudit() {
       return;
     }
     if (locInput) currentSession.locality = locInput.value;
-    if (stretchInput) currentSession.stretchNotes = stretchInput.value;
     if (zoningSelect) currentSession.zoning = zoningSelect.value;
     if (densitySelect) currentSession.density = densitySelect.value;
     if (revInput) currentSession.reviewerName = revInput.value;
@@ -9395,10 +9382,6 @@ function buildReadOnlySubmissionFormHtml(sub) {
           <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Route Waypoints &amp; Length</span>
           <span class="font-semibold text-audit-ink tabular-nums">${pts.length} pts · ${escapeHtml(lengthLabel)}</span>
         </div>
-        <div>
-          <span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">Stretch / Landmark Notes</span>
-          <span class="font-semibold text-audit-ink">${escapeHtml(sub.stretchNotes || '—')}</span>
-        </div>
       </div>
 
       <!-- Route map of this submission -->
@@ -9524,8 +9507,7 @@ function buildSubmissionSearchIndex(sub) {
     density: lower(normalizeDensityValue(sub.density)),
     slot: lower(`${sub.timingSlot || ''} ${slotLabel}`),
     reviewer: lower(getEffectiveReviewerName(sub.reviewerName)),
-    notes: lower(`${notesBlob} ${sub.stretchNotes || ''}`),
-    stretch: lower(sub.stretchNotes),
+    notes: lower(notesBlob),
     date: lower(`${sub.auditDate || ''} ${formatReportDate(sub.auditDate)}`),
     account: sub.userId ? 'account signed-in' : 'anonymous guest'
   };
@@ -9542,7 +9524,7 @@ const SAVED_FIELD_ALIASES = {
   density: 'density',
   slot: 'slot', time: 'slot', timing: 'slot',
   reviewer: 'reviewer', by: 'reviewer', auditor: 'reviewer',
-  notes: 'notes', note: 'notes', stretch: 'stretch', landmark: 'stretch',
+  notes: 'notes', note: 'notes',
   date: 'date', on: 'date'
 };
 

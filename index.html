@@ -903,7 +903,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261220u" />
+  <link rel="stylesheet" href="tailwind.css?v=20261220x" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1293,7 +1293,7 @@
                   </div>
                 </div>
 
-                <div data-step="1" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div data-step="1">
                   <div class="relative">
                     <label for="input-locality" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
                       Neighbourhood
@@ -1305,16 +1305,6 @@
                       class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
                     <p id="locality-suggest-note" class="hidden mt-1 text-[11px] text-audit-muted">Filled in from a rated road nearby. Change it if it's wrong.</p>
                     <ul id="locality-suggest" role="listbox" class="hidden absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-audit-line bg-white shadow-lg overflow-hidden"></ul>
-                  </div>
-
-                  <div>
-                    <label for="input-stretch-notes" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">
-                      Stretch / Landmark
-                    </label>
-                    <input id="input-stretch-notes" type="text" maxlength="140"
-                      placeholder="e.g., Santacruz Station to St. Teresa's High School"
-                      oninput="updateRoadMeta('stretchNotes', this.value)"
-                      class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
                   </div>
                 </div>
 
@@ -2207,6 +2197,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261220u"></script>
+  <script src="app.js?v=20261220x"></script>
 </body>
 </html>
