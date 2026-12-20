@@ -4720,6 +4720,15 @@ function isSessionReadOnly() {
   return Boolean(currentSession?.isEditingSavedEntry && !isAuthorizedUser());
 }
 
+// Can the route (A/B pins, start and stop, traced points) be changed?
+// New roads: yes. Ratings of an existing road follow that road's line, except when an admin is
+// editing a saved rating: admins can redraw any rating's route.
+function canEditRoute() {
+  if (!currentSession || isSessionReadOnly()) return false;
+  if (!currentSession.isExistingRoad) return true;
+  return Boolean(currentSession.isEditingSavedEntry && isAdminUser());
+}
+
 function requireSignedInForExistingEdit() {
   if (isAdminUser()) return true;
   switchView(isSignedIn() ? 'saved' : 'account');
@@ -5032,7 +5041,7 @@ function getCurrentPathPoints() {
 }
 
 function toggleWaypointPointPause() {
-  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (!canEditRoute()) return;
   waypointPlacementPaused = !waypointPlacementPaused;
   updateAuditLineSummaryDom();
   showBanner(
@@ -5045,7 +5054,7 @@ function toggleWaypointPointPause() {
 }
 
 function appendAuditWaypoint(rawPt) {
-  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (!canEditRoute()) return;
   if (waypointPlacementPaused) {
     showBanner('Paused. Press Resume under the map to add more points.', 'info', 2500);
     return;
@@ -5074,7 +5083,7 @@ function appendAuditWaypoint(rawPt) {
 }
 
 function undoLastAuditPoint() {
-  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (!canEditRoute()) return;
   const pts = getCurrentPathPoints();
   if (pts.length === 0) return;
   pts.pop();
@@ -5086,7 +5095,7 @@ function undoLastAuditPoint() {
 }
 
 function clearAuditLine() {
-  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (!canEditRoute()) return;
   markAuditFormDirty();
   if (typeof resetAddressSearch === 'function') resetAddressSearch();
   currentSession.pathCoords = [];
@@ -5151,7 +5160,7 @@ function updateAuditLineSummaryDom() {
   const pts = getCurrentPathPoints();
   const lastPt = pts.length > 1 ? pts[pts.length - 1] : null;
   const distMeters = computePathLengthMeters(pts);
-  const locked = Boolean(isSessionReadOnly() || currentSession?.isExistingRoad);
+  const locked = !canEditRoute();
 
   if (layerBtn) layerBtn.disabled = false;
   if (mapEl) {
@@ -5179,8 +5188,10 @@ function updateAuditLineSummaryDom() {
   if (instrEl) {
     if (isSessionReadOnly()) {
       instrEl.textContent = `Saved route (${pts.length} points). Admin sign-in needed to edit.`;
-    } else if (currentSession?.isExistingRoad) {
+    } else if (!canEditRoute()) {
       instrEl.textContent = `This road's route is fixed (${pts.length} points).`;
+    } else if (currentSession?.isEditingSavedEntry && routeMethod === 'trace') {
+      instrEl.textContent = 'Admin edit: tap to add points, or press "Use A and B pins" to redraw the start and stop.';
     } else if (waypointPlacementPaused) {
       instrEl.textContent = 'Paused. Press Resume under the map to keep adding points.';
     } else if (pts.length === 0) {
@@ -5288,7 +5299,7 @@ function syncLeafletMapOverlays(fitToLine = false) {
       const smoothPts = buildSmoothCurve(pts, 14).map(p => [p.lat, p.lng]);
       leafletLineLayer = window.L.polyline(smoothPts, { color: '#14181F', weight: 4, smoothFactor: 1 }).addTo(map);
     }
-    const pinMode = isPinMode() && !isSessionReadOnly() && !currentSession?.isExistingRoad;
+    const pinMode = isPinMode() && canEditRoute();
     if (pinMode) {
       ['start', 'stop'].forEach(which => {
         const p = addrPicks[which];
@@ -5491,7 +5502,7 @@ function initialWizardStep(session) {
 // Called whenever the form renders: a new rating starts at its first step
 function syncWizardWithSession() {
   if (!currentSession) return;
-  const canTrace = !currentSession.isExistingRoad && !isSessionReadOnly();
+  const canTrace = canEditRoute();
   byId('route-method-toggle')?.classList.toggle('hidden', !canTrace);
   byId('route-trace-btn')?.classList.toggle('hidden', !canTrace);
   if (!canTrace && routeMethod === 'search') setRouteMethod('map');
@@ -5848,7 +5859,7 @@ function markOlaRefused(err) {
 async function searchRouteAddress(which, opts = {}) {
   if (useOlaMaps() && !olaSearchBroken) return searchRouteAddressOla(which, opts);
   if (opts.typing) return;  // OpenStreetMap search only runs when Search is pressed
-  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (!canEditRoute()) return;
   const input = byId(`addr-${which}-input`);
   const box = byId(`addr-${which}-results`);
   const q = String(input?.value || '').trim();
@@ -5875,7 +5886,7 @@ async function searchRouteAddress(which, opts = {}) {
 }
 
 async function searchRouteAddressOla(which, opts = {}) {
-  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (!canEditRoute()) return;
   const input = byId(`addr-${which}-input`);
   const box = byId(`addr-${which}-results`);
   const q = String(input?.value || '').trim();
@@ -6284,7 +6295,7 @@ function moveRoutePin(which, latlng, marker) {
 
 // Tapped the map in search mode: drop whichever pin is missing
 function placeRoutePinFromMap(p) {
-  if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+  if (!canEditRoute()) return;
   if (!isPointWithinMMR(p)) { setAddrStatus('Please tap inside the Mumbai region.', 'warn'); return; }
   const which = !addrPicks.start ? 'start' : (!addrPicks.stop ? 'stop' : null);
   if (!which) { setAddrStatus('Drag the A or B pin to move it.'); return; }
@@ -6412,7 +6423,7 @@ function syncAuditMapOverlays(fitToLine = false) {
     container.appendChild(canvas);
     auditMapCanvas = canvas;
     canvas.addEventListener('click', ev => {
-      if (isSessionReadOnly() || currentSession?.isExistingRoad) return;
+      if (!canEditRoute()) return;
       if (waypointPlacementPaused) {
         showBanner('Paused. Press Resume under the map to add points.', 'info', 2500);
         return;
