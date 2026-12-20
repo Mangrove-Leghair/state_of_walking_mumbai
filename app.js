@@ -6027,6 +6027,25 @@ async function osrmRoute(s, e, profile = 'driving') {
 // Driving routes follow the road's centre line, so try those first. One-way streets can
 // make A→B loop round the block, so also try B→A (flipped). If both detour (for example a
 // pedestrian-only street), use the walking route.
+// Divided roads are mapped as two one-way carriageways. If A→B and B→A run side by side,
+// draw the line halfway between them: the road's median.
+function medianOfCarriageways(aPts, bPts) {
+  const aXY = densifyRoute(aPts, 10), bXY = densifyRoute(bPts, 10);
+  if (aXY.length < 3 || bXY.length < 3) return null;
+  const gaps = aXY.map(p => distToLineXY(p, bXY));
+  const sorted = gaps.slice().sort((x, y) => x - y);
+  const typical = sorted[Math.floor(sorted.length / 2)];
+  const close = gaps.filter(d => d <= 100).length / gaps.length;
+  // Same road (gap of a few metres) or two different roads: leave it alone
+  if (typical < 6 || typical > 80 || close < 0.85) return null;
+  const mid = aXY.map((p, i) => {
+    if (gaps[i] > 100) return fromXY(p);  // the carriageways split here (e.g. a flyover): keep this side
+    const q = projectToLineXY(p, bXY);
+    return fromXY({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+  });
+  return mid;
+}
+
 async function centreLineRoute(s, e, getRoute) {
   const straight = Math.max(1, computePathLengthMeters([s, e]) || 1);
   const score = r => r && r.pts.length >= 2 ? (computePathLengthMeters(r.pts) || 0) / straight : Infinity;
@@ -6034,9 +6053,14 @@ async function centreLineRoute(s, e, getRoute) {
   const tries = [];
   const attempt = async (fn) => { try { const r = await fn(); if (r) tries.push(r); return r; } catch (err) { if (/HTTP 40[13]/.test(String(err && err.message))) throw err; return null; } };
   const fwd = await attempt(() => getRoute(s, e, 'driving'));
-  if (score(fwd) <= good) return fwd;
   const back = await attempt(async () => { const r = await getRoute(e, s, 'driving'); return r ? { ...r, pts: r.pts.slice().reverse() } : null; });
-  if (score(back) <= good) return back;
+  const fwdOk = score(fwd) <= good, backOk = score(back) <= good;
+  if (fwdOk && backOk) {
+    const median = medianOfCarriageways(fwd.pts, back.pts);
+    return median ? { pts: median, roadName: fwd.roadName || back.roadName, median: true } : fwd;
+  }
+  if (fwdOk) return fwd;
+  if (backOk) return back;  // one-way road: the other direction is the direct one
   await attempt(() => getRoute(s, e, 'walking'));
   tries.sort((a, b) => score(a) - score(b));
   return tries[0] || null;
