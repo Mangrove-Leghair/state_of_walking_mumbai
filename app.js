@@ -6029,7 +6029,7 @@ async function osrmRoute(s, e, profile = 'driving') {
 // Driving routes follow the road's centre line, so try those first. One-way streets can
 // make A→B loop round the block, so also try B→A (flipped). If both detour (for example a
 // pedestrian-only street), use the walking route.
-// Divided roads are mapped as two one-way carriageways. If A→B and B→A run side by side,
+// Divided roads are mapped as two one-way carriageways. If A→B and B→A run side by side (6–50 m apart),
 // draw the line halfway between them: the road's median.
 let routeDebug = [];  // shown in the status line when the page address has ?routedebug
 const ROUTE_DEBUG = (() => { try { return /[?&]routedebug\b/.test(location.search); } catch (_) { return false; } })();
@@ -6043,7 +6043,8 @@ function medianOfCarriageways(aPts, bPts) {
   const close = gaps.filter(d => d <= 100).length / gaps.length;
   routeDebug.push(`gap between directions: typical ${typical.toFixed(1)} m, max ${sorted[sorted.length - 1].toFixed(0)} m, ${(close * 100).toFixed(0)}% within 100 m`);
   // Same road (gap of a few metres) or two different roads: leave it alone
-  if (typical < 6 || typical > 80 || close < 0.85) return null;
+  // Carriageways of a divided road sit about 10–40 m apart; a parallel street is usually further
+  if (typical < 6 || typical > 50 || close < 0.85) return null;
   const mid = aXY.map((p, i) => {
     if (gaps[i] > 100) return fromXY(p);  // the carriageways split here (e.g. a flyover): keep this side
     const q = projectToLineXY(p, bXY);
@@ -6068,8 +6069,18 @@ async function centreLineRoute(s, e, getRoute) {
     routeDebug.push(median ? 'median used' : 'median not used');
     return median ? { pts: median, roadName: fwd.roadName || back.roadName, median: true } : fwd;
   }
-  if (fwdOk) return fwd;
-  if (backOk) return back;  // one-way road: the other direction is the direct one
+  // One direction is direct, the other loops round (both pins landed on one carriageway of a
+  // divided road, so the other way has to U-turn). The loop still runs along the opposite
+  // carriageway for most of the way: take the median against the part of it beside the direct route.
+  if (fwdOk !== backOk) {
+    const direct = fwdOk ? fwd : back, loop = fwdOk ? back : fwd;
+    if (loop) {
+      const median = medianOfCarriageways(direct.pts, loop.pts);
+      routeDebug.push(median ? 'median used (against the U-turn route)' : 'median not used');
+      if (median) return { pts: median, roadName: direct.roadName || loop.roadName, median: true };
+    }
+    return direct;  // a true one-way street: the direct direction is right
+  }
   await attempt(() => getRoute(s, e, 'walking'));
   tries.sort((a, b) => score(a) - score(b));
   return tries[0] || null;
