@@ -5744,7 +5744,7 @@ function maybeSuggestLocality() {
 // not as-you-type, so we search when the person presses Search. OSRM for routes.
 // =======================================================================
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
-const OSRM_ROUTE_URL = 'https://router.project-osrm.org/route/v1/foot';
+const OSRM_ROUTE_URL = 'https://router.project-osrm.org/route/v1';
 let addrPicks = { start: null, stop: null };
 let addrResults = { start: [], stop: [] };
 let addrLastSearchAt = 0;
@@ -5957,19 +5957,14 @@ async function buildRouteFromAddresses() {
   let pts = null, roadName = '';
   if (useOlaMaps() && !olaSearchBroken) {
     try {
-      const r = await olaWalkingRoute(s, e);
+      const r = await centreLineRoute(s, e, olaRoute);
       if (r) { pts = simplifyRouteToLimit(r.pts); roadName = r.roadName; }
     } catch (err) { pts = null; if (/HTTP 40[13]/.test(String(err && err.message))) markOlaRefused(err); }
   }
   if (!pts) try {
-    const res = await fetch(`${OSRM_ROUTE_URL}/${s.lng},${s.lat};${e.lng},${e.lat}?overview=full&geometries=geojson`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const coords = data?.routes?.[0]?.geometry?.coordinates;
-    if (Array.isArray(coords) && coords.length >= 2) {
-      pts = simplifyRouteToLimit(coords.map(([lng, lat]) => ({ lat, lng })));
-      roadName = String(data.routes[0].legs?.[0]?.summary || '').split(',')[0].trim();
-    }
+    // OSRM's demo server only has car routing, which already follows the centre line
+    const r = await centreLineRoute(s, e, (a, b, mode) => mode === 'walking' ? null : osrmRoute(a, b, 'driving'));
+    if (r) { pts = simplifyRouteToLimit(r.pts); roadName = r.roadName; }
   } catch (_) { pts = null; }
 
   if (pts && applyAddressRoute(pts)) {
@@ -6002,8 +5997,8 @@ function decodePolyline(str, precision = 5) {
   return out;
 }
 
-async function olaWalkingRoute(s, e) {
-  const url = `https://api.olamaps.io/routing/v1/directions?origin=${s.lat},${s.lng}&destination=${e.lat},${e.lng}&mode=walking&alternatives=false&steps=false&overview=full&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`;
+async function olaRoute(s, e, mode = 'driving') {
+  const url = `https://api.olamaps.io/routing/v1/directions?origin=${s.lat},${s.lng}&destination=${e.lat},${e.lng}&mode=${mode}&alternatives=false&steps=false&overview=full&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`;
   const res = await fetch(url, { method: 'POST' });
   if (!res.ok) { let msg = ''; try { msg = (await res.json())?.message || ''; } catch (_) {} throw new Error(`HTTP ${res.status}${msg ? ': ' + msg : ''}`); }
   const data = await res.json();
@@ -6017,6 +6012,34 @@ async function olaWalkingRoute(s, e) {
   if (!near(pts)) { const p6 = decodePolyline(enc, 6); if (near(p6)) pts = p6; else return null; }
   const roadName = String(route.summary || route.legs?.[0]?.summary || '').split(',')[0].trim();
   return { pts, roadName };
+}
+
+async function osrmRoute(s, e, profile = 'driving') {
+  const res = await fetch(`${OSRM_ROUTE_URL}/${profile}/${s.lng},${s.lat};${e.lng},${e.lat}?overview=full&geometries=geojson`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const coords = data?.routes?.[0]?.geometry?.coordinates;
+  if (!Array.isArray(coords) || coords.length < 2) return null;
+  return { pts: coords.map(([lng, lat]) => ({ lat, lng })), roadName: String(data.routes[0].legs?.[0]?.summary || '').split(',')[0].trim() };
+}
+
+// The line should run down the middle of the road, not along a footpath on one side.
+// Driving routes follow the road's centre line, so try those first. One-way streets can
+// make A→B loop round the block, so also try B→A (flipped). If both detour (for example a
+// pedestrian-only street), use the walking route.
+async function centreLineRoute(s, e, getRoute) {
+  const straight = Math.max(1, computePathLengthMeters([s, e]) || 1);
+  const score = r => r && r.pts.length >= 2 ? (computePathLengthMeters(r.pts) || 0) / straight : Infinity;
+  const good = 1.4;
+  const tries = [];
+  const attempt = async (fn) => { try { const r = await fn(); if (r) tries.push(r); return r; } catch (err) { if (/HTTP 40[13]/.test(String(err && err.message))) throw err; return null; } };
+  const fwd = await attempt(() => getRoute(s, e, 'driving'));
+  if (score(fwd) <= good) return fwd;
+  const back = await attempt(async () => { const r = await getRoute(e, s, 'driving'); return r ? { ...r, pts: r.pts.slice().reverse() } : null; });
+  if (score(back) <= good) return back;
+  await attempt(() => getRoute(s, e, 'walking'));
+  tries.sort((a, b) => score(a) - score(b));
+  return tries[0] || null;
 }
 
 // ---- Search mode: start and stop as draggable pins ----
