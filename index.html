@@ -30,6 +30,8 @@
   <!-- Leaflet CSS & JS (with automatic canvas fallback if offline or blocked) -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Draws a road's two footpaths as thin lines either side of it (MIT) -->
+  <script src="https://unpkg.com/leaflet-polylineoffset@1.1.1/leaflet.polylineoffset.js"></script>
 
   <!-- Supabase JS v2 (live cloud sync when configured; empty state when disconnected) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -324,6 +326,39 @@
     .leaflet-tooltip.existing-road-label { background: #1D4ED8; color: #FFFFFF; border: 0; font-weight: 800; font-size: 11px; padding: 3px 8px; border-radius: 9999px; box-shadow: 0 2px 6px rgba(0,0,0,.2); }
     .leaflet-tooltip.existing-road-label::before { display: none; }
 
+    /* Monsoon conditions: rainy blue cards with falling-rain texture */
+    .monsoon-card { position: relative; overflow: hidden; background: linear-gradient(160deg, #E0F2FE 0%, #BAE6FD 55%, #A5D8F3 100%); border: 1px solid #7DD3FC; }
+    .monsoon-rain { position: absolute; inset: 0; pointer-events: none; opacity: .35;
+      background-image: repeating-linear-gradient(105deg, transparent 0 14px, rgba(255,255,255,.9) 14px 15px, transparent 15px 34px); }
+    @media (prefers-reduced-motion: no-preference) { .monsoon-rain { animation: monsoon-fall 1.6s linear infinite; background-size: 100% 68px; } }
+    @keyframes monsoon-fall { from { background-position: 0 0; } to { background-position: -18px 68px; } }
+    .monsoon-chip { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 12px; font-size: 13px; font-weight: 700;
+      background: rgba(255,255,255,.82); color: #0C4A6E; border: 1px solid #7DD3FC; transition: background .15s, box-shadow .15s; text-align: left; }
+    .monsoon-chip:hover:not(:disabled) { background: #fff; }
+    .monsoon-chip.is-on { background: #0C4A6E; color: #fff; border-color: #0C4A6E; box-shadow: 0 0 0 2px rgba(12,74,110,.25); }
+    .monsoon-chip:disabled { opacity: .6; cursor: not-allowed; }
+    .monsoon-tick { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid currentColor; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+    .monsoon-strip { background: linear-gradient(160deg, #E0F2FE, #BAE6FD); border: 1px solid #7DD3FC; }
+
+    /* Junctions: concentric circles, drawn above the roads */
+    .jn-icon-wrap { background: none; border: 0; }
+    .jn-icon { width: 22px; height: 22px; border-radius: 9999px; background: #fff; border: 3px solid var(--jc); box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0,0,0,.45); display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
+    .jn-icon > span { width: 8px; height: 8px; border-radius: 9999px; background: var(--jc); }
+    .jn-icon.jn-faded { opacity: .6; }
+    .jn-icon.jn-pick { width: 30px; height: 30px; border-width: 4px; cursor: grab; }
+    .jn-icon.jn-pick > span { width: 10px; height: 10px; }
+    .jn-icon.jn-inline { width: 16px; height: 16px; border-width: 2px; box-shadow: none; }
+    .jn-icon.jn-inline > span { width: 6px; height: 6px; }
+    .jn-icon.jn-legend { width: 11px; height: 11px; border-width: 2px; box-shadow: none; }
+    .jn-icon.jn-legend > span { width: 3px; height: 3px; }
+    /* Submit rating shows either the street form or the junction form */
+    body:not(.rate-junction) .junction-only { display: none !important; }
+    body.rate-junction .street-only { display: none !important; }
+    body.rate-junction #view-audit > *:not(.keep-in-junction) { display: none !important; }
+    #junction-form .step-hidden { display: none !important; }
+    #jn-nav { bottom: 0; }
+    @media (max-width: 639px) { #jn-nav { bottom: calc(61px + env(safe-area-inset-bottom)); } }
+
     /* Draggable start/stop pins (Search addresses) */
     .route-pin-wrap { background: none; border: 0; }
     .route-pin { width: 30px; height: 30px; margin: 0 auto; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--pin); border: 2.5px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; cursor: grab; }
@@ -391,6 +426,9 @@
     #weights-info-panel,
     #confirm-action-modal,
     #flag-modal,
+    #other-side-modal,
+    #rate-kind-modal,
+    #submit-success-modal,
     #welcome-modal {
       z-index: 4000 !important;
     }
@@ -909,7 +947,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261221o" />
+  <link rel="stylesheet" href="tailwind.css?v=20261222d" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -941,7 +979,7 @@
     <!-- Top-Level Navigation: Map | Submit rating | Submissions | Analysis -->
     <nav id="primary-nav" role="navigation" aria-label="Primary Navigation">
       <button id="mode-btn-dashboard" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('dashboard'))" class="nav-tab is-active">Map</button>
-      <button id="mode-btn-audit" type="button" onclick="guardLeaveAuditForm(() => switchAppMode('audit'), !!(currentSession && currentSession.isEditingSavedEntry))" class="nav-tab">Submit rating</button>
+      <button id="mode-btn-audit" type="button" onclick="guardLeaveAuditForm(() => { switchAppMode('audit'); maybeAskRateKind(); }, !!(currentSession && currentSession.isEditingSavedEntry) || rateKind === 'junction')" class="nav-tab">Submit rating</button>
       <button id="mode-btn-saved" type="button" onclick="guardLeaveAuditForm(() => openSavedTabFromHeader())" class="nav-tab">
         <span>Submissions</span>
         <span id="header-saved-badge" class="hidden" aria-hidden="true">0</span>
@@ -977,7 +1015,7 @@
       <span class="bn-icon"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"></path></svg></span>
       <span>Submissions</span>
     </button>
-    <button id="bn-add" type="button" class="bn-item bn-add" aria-label="Submit a rating" onclick="guardLeaveAuditForm(() => switchAppMode('audit'), !!(currentSession && currentSession.isEditingSavedEntry))">
+    <button id="bn-add" type="button" class="bn-item bn-add" aria-label="Submit a rating" onclick="guardLeaveAuditForm(() => { switchAppMode('audit'); maybeAskRateKind(); }, !!(currentSession && currentSession.isEditingSavedEntry) || rateKind === 'junction')">
       <span class="bn-fab"><svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span>
       <span>Rate</span>
     </button>
@@ -1139,6 +1177,11 @@
           <div class="flex justify-between mt-0.5 text-[9px] font-bold text-audit-slate tabular-nums">
             <span>0</span><span>25</span><span>50</span><span>75</span><span>100</span>
           </div>
+          <div class="flex items-center gap-3 mt-1 text-[9px] font-bold text-audit-slate">
+            <span class="inline-flex items-center gap-1"><span class="inline-block w-4 h-[3px] rounded bg-audit-slate"></span>Street</span>
+            <span class="inline-flex items-center gap-1"><span class="jn-icon jn-legend" style="--jc:#374151"><span></span></span>Junction</span>
+            <span class="inline-flex items-center gap-1"><span class="inline-flex flex-col gap-[2px]"><span class="block w-4 h-[2px] rounded bg-emerald-600"></span><span class="block w-4 h-[2px] rounded bg-red-700"></span></span>By side</span>
+          </div>
         </div>
 
         <button id="map-basemap-pill" type="button" onclick="toggleBasemap()" aria-label="Toggle between Street and Satellite basemap"
@@ -1195,20 +1238,23 @@
 
       <!-- SUB-VIEW 1: AUDIT FORM -->
       <div id="view-audit" class="space-y-5 sm:space-y-6">
-        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 sm:min-h-[80px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="keep-in-junction bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 sm:min-h-[80px] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-audit-accent text-audit-ink">
                 Submit rating
               </span>
-              <h2 class="text-sm sm:text-lg font-bold text-audit-ink">Rate the walkability of a road.</h2>
+              <h2 id="submit-title-text" class="text-sm sm:text-lg font-bold text-audit-ink">Rate the walkability of a road.</h2>
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gray-100 text-audit-slate text-[11px] font-bold" title="Typical time to fill in the whole form">
                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
-                About 5 minutes
+                <span id="submit-time-chip-text">About 5 minutes</span>
               </span>
             </div>
+            <button type="button" onclick="guardLeaveAuditForm(() => setRateKind(rateKind === 'junction' ? 'street' : 'junction'))" class="text-xs font-bold text-audit-slate underline hover:text-audit-ink">
+              <span class="street-only">Rating a junction instead?</span><span class="junction-only">Rating a street instead?</span>
+            </button>
           </div>
-          <div id="road-source-toggle" class="flex sm:inline-flex shrink-0 rounded-xl bg-gray-100 p-1 border border-audit-line" role="group" aria-label="New road or existing road">
+          <div id="road-source-toggle" class="street-only flex sm:inline-flex shrink-0 rounded-xl bg-gray-100 p-1 border border-audit-line" role="group" aria-label="New road or existing road">
             <button id="source-btn-new" type="button" onclick="guardLeaveAuditForm(() => selectRoadSourceMode('new'))"
               class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink transition">
               New road
@@ -1218,6 +1264,65 @@
               Existing road
             </button>
           </div>
+        </div>
+
+
+        <!-- Junction rating (shown instead of the street form when "A junction" is chosen) -->
+        <div id="junction-form" class="keep-in-junction junction-only space-y-5 sm:space-y-6">
+          <div id="jn-editing-bar" class="hidden"></div>
+          <div id="jn-stepper" class="sticky top-0 z-[60] -mx-1 px-1 pt-1 pb-2 bg-audit-canvas/95 backdrop-blur-sm"></div>
+
+          <div data-jstep="1" class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
+            <div class="lg:col-span-5 lg:self-start bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex flex-col gap-4">
+              <div>
+                <label for="jn-name" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Junction name *</label>
+                <input id="jn-name" type="text" maxlength="120" oninput="jnInput('junctionName', this.value)" placeholder="e.g. SV Road and Linking Road"
+                  class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              </div>
+              <div>
+                <label for="jn-date" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Date you were there *</label>
+                <input id="jn-date" type="date" onchange="jnInput('auditDate', this.value)"
+                  class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              </div>
+              <div class="rounded-xl bg-gray-50 border border-audit-line p-3 text-xs text-audit-slate space-y-1">
+                <div class="font-bold text-audit-ink">What counts as a junction?</div>
+                <p>Any place where two or more roads meet and people on foot have to cross. Rate the whole junction: all its crossings and corners.</p>
+              </div>
+            </div>
+            <div class="order-first lg:order-none lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
+              <div>
+                <h3 class="text-sm font-bold text-audit-ink">Where is it?</h3>
+                <p id="jn-where-note" class="text-[11px] text-audit-muted">Tap the centre of the junction on the map, or search for it.</p>
+              </div>
+              <form class="flex gap-1.5" onsubmit="event.preventDefault(); searchJunctionPlace()">
+                <label for="jn-search" class="sr-only">Search for the junction</label>
+                <input id="jn-search" type="text" maxlength="120" autocomplete="off" placeholder="Search, e.g. Linking Road SV Road junction"
+                  class="flex-1 min-w-0 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                <button type="submit" class="px-3 py-2 rounded-xl text-xs font-extrabold bg-audit-ink text-audit-accent hover:bg-gray-800">Search</button>
+              </form>
+              <div id="jn-search-results" class="space-y-1"></div>
+              <div id="jn-map" class="h-[360px] sm:h-[320px] lg:h-[440px] rounded-xl border border-gray-300 overflow-hidden bg-gray-100"></div>
+              <div class="flex items-center gap-2 text-[11px] text-audit-slate"><span class="jn-icon jn-inline" style="--jc:#6B7280"><span></span></span>Junctions already rated. Tap one to add your rating to it.</div>
+            </div>
+          </div>
+
+          <div data-jstep="2" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-5">
+            <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">How is traffic controlled? *</div><div id="jn-type" role="radiogroup" class="flex flex-wrap gap-2"></div></div>
+            <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">How many roads meet here? *</div><div id="jn-arms" role="radiogroup" class="flex flex-wrap gap-2"></div></div>
+            <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">Time of day you were there *</div><div id="jn-slot" role="radiogroup" class="flex flex-wrap gap-2"></div></div>
+            <div class="space-y-1.5 pt-3 border-t border-audit-line">
+              <label for="jn-reviewer" class="block text-xs font-bold uppercase tracking-wider text-audit-slate">Your name (optional)</label>
+              <input id="jn-reviewer" type="text" maxlength="60" oninput="jnInput('reviewerName', this.value)" placeholder="Leave blank to stay anonymous"
+                class="w-full sm:max-w-sm rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent">
+            </div>
+          </div>
+
+          <div data-jstep="3" id="jn-params" class="space-y-3"></div>
+          <div data-jstep="3" id="jn-monsoon-card" class="hidden"></div>
+
+          <div data-jstep="4" id="jn-review"></div>
+
+          <div id="jn-nav" class="sticky z-[60] -mx-1 px-1 pt-2 pb-2 bg-audit-canvas/95 backdrop-blur-sm"></div>
         </div>
 
         <!-- Editing a saved submission (opened from Submissions) -->
@@ -1463,7 +1568,7 @@
             </div>
 
             <!-- Sides of the road: asked just before the parameters -->
-            <div id="road-sides-card" data-step="3" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2.5">
+            <div id="road-sides-card" data-step="2" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2.5">
               <span class="flex items-center text-base font-bold text-audit-ink">
                 Are both sides of the road similar?<button type="button" class="ctx-hint" data-hint="If one side of the road is clearly worse, rate that side. After submitting, you can also rate the other side, but you don't have to. Each side is named by the traffic beside it (traffic keeps left), with the compass footpath underneath. On a one-way road, go by the compass name." aria-label="What does this mean?" onclick="showCtxHint(event, this)">i</button>
               </span>
@@ -1476,6 +1581,7 @@
             </div>
 
             <div id="parameters-list" data-step="3" class="space-y-3"></div>
+            <div id="monsoon-card" data-step="3" class="hidden"></div>
 
             <!-- Step 4: check everything, then submit -->
             <div id="review-summary" data-step="4"></div>
@@ -1513,7 +1619,7 @@
                   class="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-audit-slate underline decoration-gray-300 underline-offset-4 hover:text-audit-ink hover:decoration-audit-ink transition disabled:opacity-50 disabled:cursor-not-allowed">
                   Clear form
                 </button>
-                <button id="submit-audit-btn" type="button" onclick="submitCurrentRoadAudit()"
+                <button id="submit-audit-btn" type="button" onclick="submitRatingFlow()"
                   class="px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition shadow-xs disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2">
                   <span id="submit-btn-spinner" class="hidden w-4 h-4 border-2 border-audit-ink/30 border-t-audit-ink rounded-full animate-spin"></span>
                   <span id="submit-btn-label">Submit rating</span>
@@ -1697,6 +1803,8 @@
             </div>
           </div>
         </div>
+
+        <div id="junction-submissions"></div>
 
         <div id="saved-roads-list" class="space-y-4"></div>
 
@@ -2144,6 +2252,44 @@
   <div id="ctx-hint-pop" class="hidden" role="tooltip"></div>
 
   <!-- First-visit welcome card -->
+  <!-- Submit rating: a street or a junction? -->
+  <div id="rate-kind-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="rate-kind-title" onclick="if (event.target === this) closeRateKindModal()">
+    <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl p-6 space-y-4">
+      <h2 id="rate-kind-title" class="text-xl font-extrabold text-audit-ink text-center">What would you like to rate?</h2>
+      <div class="grid grid-cols-1 gap-3">
+        <button type="button" onclick="chooseRateKind('street')" class="flex items-center gap-4 text-left rounded-2xl border-2 border-gray-200 hover:border-audit-ink hover:bg-audit-accentSoft/50 p-4 transition">
+          <span class="w-12 h-12 rounded-xl bg-audit-ink flex items-center justify-center shrink-0"><svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 3L5 21M16 3l3 18" stroke="#FDC700" stroke-width="2.2" stroke-linecap="round"/><path d="M12 5v2.5M12 11v2.5M12 17v2.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+          <span><span class="block text-base font-extrabold text-audit-ink">A street</span><span class="block text-xs text-audit-muted mt-0.5">The footpaths along a stretch of road you walked</span></span>
+        </button>
+        <button type="button" onclick="chooseRateKind('junction')" class="flex items-center gap-4 text-left rounded-2xl border-2 border-gray-200 hover:border-audit-ink hover:bg-audit-accentSoft/50 p-4 transition">
+          <span class="w-12 h-12 rounded-xl bg-audit-ink flex items-center justify-center shrink-0"><span class="jn-icon" style="--jc:#FDC700;width:30px;height:30px"><span></span></span></span>
+          <span><span class="block text-base font-extrabold text-audit-ink">A junction</span><span class="block text-xs text-audit-muted mt-0.5">How safe it is to cross where roads meet</span></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- After the ratings of one footpath: also rate the opposite one before submitting? -->
+  <div id="other-side-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="other-side-modal-title">
+    <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl p-6 space-y-4 text-center">
+      <h2 id="other-side-modal-title" class="text-xl font-extrabold text-audit-ink">Rate the opposite footpath too?</h2>
+      <p id="other-side-modal-text" class="text-sm text-audit-ink"></p>
+      <p class="text-xs text-audit-muted">Optional. Your answers are copied over, so you only change what is different. Both footpaths are submitted together.</p>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="answerOtherSide(false)" class="px-4 py-3 rounded-xl bg-gray-100 text-audit-ink text-sm font-extrabold hover:bg-gray-200">No, go to submit</button>
+        <button id="other-side-yes" type="button" onclick="answerOtherSide(true)" class="px-4 py-3 rounded-xl bg-audit-accent text-audit-ink text-sm font-extrabold hover:bg-audit-accentHover">Yes, rate it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- After submitting: stays until closed -->
+  <div id="submit-success-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="submit-success-title">
+    <div class="relative w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-white shadow-2xl p-6">
+      <button type="button" onclick="closeSubmitSuccess()" aria-label="Close" class="absolute top-3 right-3 w-9 h-9 rounded-full text-audit-slate hover:bg-gray-100 text-lg font-bold">✕</button>
+      <div id="submit-success-body"></div>
+    </div>
+  </div>
+
   <div id="welcome-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="welcome-title" onclick="if (event.target === this) closeWelcome()">
     <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl overflow-hidden">
       <div class="bg-audit-accent px-6 pt-6 pb-5 text-audit-ink">
@@ -2204,6 +2350,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261221o"></script>
+  <script src="app.js?v=20261222d"></script>
 </body>
 </html>
