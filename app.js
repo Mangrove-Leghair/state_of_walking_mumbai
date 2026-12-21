@@ -207,6 +207,20 @@ function isAdminUser() {
   return isSignedIn() && currentUserProfile?.role === 'admin' && currentUserProfile?.id === currentUserId();
 }
 
+// Moderators can edit any rating and handle flags, but cannot delete, merge roads or change roles.
+function isModeratorUser() {
+  return isSignedIn() && currentUserProfile?.role === 'moderator' && currentUserProfile?.id === currentUserId();
+}
+
+// Admins and moderators: may edit ratings and work through the flag queue
+function canModerate() {
+  return isAdminUser() || isModeratorUser();
+}
+
+function roleLabel(role) {
+  return role === 'admin' ? 'Admin' : role === 'moderator' ? 'Moderator' : 'Contributor';
+}
+
 // Kept for older call sites: "authorized" now means "can manage entries" (admin).
 function isAuthorizedUser() {
   return isAdminUser();
@@ -258,7 +272,7 @@ async function loadCurrentUserProfile() {
       return currentUserProfile;
     }
     currentUserProfile = data
-      ? { id: uid, username: data.username || '', display_name: data.display_name || '', role: data.role === 'admin' ? 'admin' : 'contributor', showOnLeaderboard: data.show_on_leaderboard !== false }
+      ? { id: uid, username: data.username || '', display_name: data.display_name || '', role: ['admin', 'moderator'].includes(data.role) ? data.role : 'contributor', showOnLeaderboard: data.show_on_leaderboard !== false }
       : { id: uid, display_name: '', role: 'contributor' };
     profileLoadState = 'ok';
     return currentUserProfile;
@@ -303,6 +317,18 @@ async function verifyAdminSession(actionLabel) {
   const msg = session && session.user
     ? `Only admins can ${actionLabel}. Ask an admin to grant you access.`
     : `Sign in with an admin account to ${actionLabel}.`;
+  if (appMode === 'dashboard') showToast(msg, 'warn');
+  else showBanner(msg, 'warn', 5000);
+  return null;
+}
+
+// Returns the session when the signed-in user is an admin or a moderator (editing, flags).
+async function verifyEditorSession(actionLabel) {
+  const session = await verifyActiveAuthSession();
+  if (session && session.user && canModerate()) return session;
+  const msg = session && session.user
+    ? `Only admins and moderators can ${actionLabel}. Ask an admin to grant you access.`
+    : `Sign in with an admin or moderator account to ${actionLabel}.`;
   if (appMode === 'dashboard') showToast(msg, 'warn');
   else showBanner(msg, 'warn', 5000);
   return null;
@@ -524,10 +550,10 @@ function renderHeaderAccountButton() {
         : 'w-7 h-7 rounded-full bg-white/15 text-white flex items-center justify-center text-xs font-extrabold';
     }
   }
-  if (badge) badge.classList.toggle('hidden', !isAdminUser());
+  if (badge) { badge.classList.toggle('hidden', !canModerate()); badge.textContent = isAdminUser() ? 'Admin' : 'Mod'; }
   if (btn) {
-    // Signed in: just the avatar (plus Admin badge). Signed out: avatar + "Sign in".
-    const pad = signedIn ? (isAdminUser() ? ' pr-1.5' : ' pr-1') : ' pr-1 sm:pr-3';
+    // Signed in: just the avatar (plus Admin / Mod badge). Signed out: avatar + "Sign in".
+    const pad = signedIn ? (canModerate() ? ' pr-1.5' : ' pr-1') : ' pr-1 sm:pr-3';
     btn.className = (isActive
       ? 'inline-flex items-center gap-1.5 h-9 rounded-full bg-audit-accent text-audit-ink border border-audit-accent pl-1 text-xs font-bold transition shrink-0'
       : 'inline-flex items-center gap-1.5 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 pl-1 text-white text-xs font-bold transition shrink-0') + pad;
@@ -540,7 +566,7 @@ function renderSignedInJumpToReviewSlot() {
   const slotEl = byId('signed-in-jump-to-review-slot');
   if (!slotEl) return;
 
-  const signedIn = isAdminUser();
+  const signedIn = canModerate();
   if (!signedIn) {
     slotEl.innerHTML = '';
     slotEl.classList.add('hidden');
@@ -559,7 +585,7 @@ function renderSignedInJumpToReviewSlot() {
 function renderAuthUiState() {
   try {
     const signedIn = isSignedIn();
-    const admin = isAdminUser();
+    const admin = canModerate();
     if (!admin && currentSession?.isEditingSavedEntry) {
       currentSession = createBlankSession();
       roadSourceMode = 'new';
@@ -574,9 +600,9 @@ function renderAuthUiState() {
 
     if (statusEl) {
       statusEl.textContent = admin
-        ? `Signed in as ${currentUserDisplayName()} (admin). You can edit, delete and jump to entries. `
+        ? (isAdminUser() ? `Signed in as ${currentUserDisplayName()} (admin). You can edit, delete and jump to entries. ` : `Signed in as ${currentUserDisplayName()} (moderator). You can edit and jump to entries; deleting is limited to admins. `)
         : (signedIn
-          ? `Signed in as ${currentUserDisplayName()}. Editing and deleting entries is limited to admins. `
+          ? `Signed in as ${currentUserDisplayName()}. Editing is limited to admins and moderators. `
           : 'Admins: sign in to edit or delete entries. ');
     }
     if (linkEl) {
@@ -636,8 +662,8 @@ async function performEmailPasswordSignIn(email, password) {
     await loadCurrentUserProfile();
     renderAuthUiState();
     await refreshFromCloud(false);
-    showBanner(isAdminUser()
-      ? `Welcome back, ${currentUserDisplayName()}. Admin tools are switched on.`
+    showBanner(canModerate()
+      ? `Welcome back, ${currentUserDisplayName()}. ${isAdminUser() ? 'Admin' : 'Moderator'} tools are switched on.`
       : `Welcome back, ${currentUserDisplayName()}. Your audits will count toward your dashboard.`, 'success', 4500);
     return true;
   } catch (_) {
@@ -2431,9 +2457,15 @@ async function upsertSubmissionToSupabase(sub, medianRating, isEdit = false) {
     updateSupabaseStatusDisplay('error');
     return { ok: false, reason: 'not-configured', detail: 'Supabase disconnected.' };
   }
-  const writeRow = row => (isEdit
-    ? supabaseClient.from('road_audits').upsert(row, { onConflict: 'id' })
-    : supabaseClient.from('road_audits').insert(row));
+  const writeRow = async row => {
+    if (!isEdit) return supabaseClient.from('road_audits').insert(row);
+    const res = await supabaseClient.from('road_audits').update(row).eq('id', row.id).select('id');
+    if (!res.error && Array.isArray(res.data) && res.data.length === 0) {
+      if (isAdminUser()) return supabaseClient.from('road_audits').upsert(row, { onConflict: 'id' });
+      return { error: { message: 'This rating is not in the database yet, so it could not be updated.' } };
+    }
+    return res;
+  };
   try {
     const fullRow = {
       id: sub.submissionId,
@@ -4836,7 +4868,7 @@ function hideSubmitFeedbackCard() {
 // Only editing a saved entry needs a signed-in user, so the form is read-only
 // only if that session ends while an entry is open for editing.
 function isSessionReadOnly() {
-  return Boolean(currentSession?.isEditingSavedEntry && !isAuthorizedUser());
+  return Boolean(currentSession?.isEditingSavedEntry && !canModerate());
 }
 
 // Can the route (A/B pins, start and stop, traced points) be changed?
@@ -4845,13 +4877,13 @@ function isSessionReadOnly() {
 function canEditRoute() {
   if (!currentSession || isSessionReadOnly()) return false;
   if (!currentSession.isExistingRoad) return true;
-  return Boolean(currentSession.isEditingSavedEntry && isAdminUser());
+  return Boolean(currentSession.isEditingSavedEntry && canModerate());
 }
 
 function requireSignedInForExistingEdit() {
-  if (isAdminUser()) return true;
+  if (canModerate()) return true;
   switchView(isSignedIn() ? 'saved' : 'account');
-  showBanner(isSignedIn() ? 'Only admins can edit saved submissions.' : 'Sign in with an admin account to edit saved submissions.', 'warn', 4500);
+  showBanner(isSignedIn() ? 'Only admins and moderators can edit saved submissions.' : 'Sign in with an admin or moderator account to edit saved submissions.', 'warn', 4500);
   return false;
 }
 
@@ -8746,8 +8778,8 @@ function renderAccountView() {
   // ---------- Signed in: contributions dashboard ----------
   const name = currentUserDisplayName();
   const email = String(currentAuthSession.user.email || '');
-  const admin = isAdminUser();
-  if (kicker) kicker.textContent = admin ? 'Admin' : 'My contributions';
+  const admin = canModerate();
+  if (kicker) kicker.textContent = isAdminUser() ? 'Admin' : isModeratorUser() ? 'Moderator' : 'My contributions';
   if (heading) heading.textContent = `Hi @${name}, here is what you have added.`;
 
   if (isInitialDataLoading) {
@@ -8893,9 +8925,9 @@ function renderAccountView() {
   `;
 
   setTimeout(renderCertificatePreview, 0);
-  if (admin && adminUsersState === 'idle') loadAdminUsers();
+  if (isAdminUser() && adminUsersState === 'idle') loadAdminUsers();
   if (admin && adminFlagsState === 'idle') loadAdminFlags();
-  if (admin && overlapDecisionsState === 'idle') loadOverlapDecisions();
+  if (isAdminUser() && overlapDecisionsState === 'idle') loadOverlapDecisions();
 }
 
 function fmtScore1(v) {
@@ -9225,21 +9257,20 @@ async function changeUserRole(userId, newRole) {
   if (!isAdminUser()) return;
   const user = adminUsersCache.find(u => String(u.id) === String(userId));
   const label = user ? (user.username ? `@${user.username}` : (user.display_name || user.email || 'this user')) : 'this user';
-  const granting = newRole === 'admin';
-  const ok = await requestUserConfirmation(
-    granting ? 'Grant admin access?' : 'Remove admin access?',
-    granting
-      ? `${label} will be able to edit and delete any submission and change other users' roles.`
-      : `${label} will go back to being a contributor and lose edit/delete access.`,
-    { confirmLabel: granting ? 'Make admin' : 'Remove admin', cancelLabel: 'Cancel', tone: granting ? 'neutral' : 'danger' }
-  );
+  const granting = newRole !== 'contributor';
+  const copy = {
+    admin: ['Grant admin access?', `${label} will be able to edit and delete any submission and change other users' roles.`, 'Make admin'],
+    moderator: ['Make moderator?', `${label} will be able to edit any rating and handle flags, but not delete ratings, merge roads or change roles. Their flags get priority.`, 'Make moderator'],
+    contributor: ['Remove access?', `${label} will go back to being a contributor and lose ${user?.role === 'moderator' ? 'moderator' : 'admin'} tools.`, 'Make contributor']
+  }[newRole] || ['Change role?', '', 'Change'];
+  const ok = await requestUserConfirmation(copy[0], copy[1], { confirmLabel: copy[2], cancelLabel: 'Cancel', tone: granting ? 'neutral' : 'danger' });
   if (!ok) return;
   try {
     const { error } = await supabaseClient.rpc('admin_set_user_role', { target_user: userId, new_role: newRole });
     if (error) throw error;
     if (user) user.role = newRole;
     refreshAdminPanel();
-    showBanner(granting ? `${label} is now an admin.` : `${label} is now a contributor.`, 'success', 4000);
+    showBanner(`${label} is now ${newRole === 'admin' ? 'an admin' : newRole === 'moderator' ? 'a moderator' : 'a contributor'}.`, 'success', 4000);
   } catch (err) {
     showBanner(`Could not change the role: ${err?.message || err}`, 'warn', 6000);
   }
@@ -9254,7 +9285,7 @@ function buildAdminUserRowsHtml() {
   });
   const rows = adminUsersCache
     .filter(u => !q || `${u.username || ''} @${u.username || ''} ${u.display_name || ''} ${u.email || ''} ${u.role || ''}`.toLowerCase().includes(q))
-    .sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || (countsByUser.get(b.id) || 0) - (countsByUser.get(a.id) || 0));
+ .sort((a, b) => ({ admin: 0, moderator: 1 }[a.role] ?? 2) - ({ admin: 0, moderator: 1 }[b.role] ?? 2) || (countsByUser.get(b.id) || 0) - (countsByUser.get(a.id) || 0));
   if (rows.length === 0) {
     return `<div class="py-4 text-center text-xs text-audit-muted">${adminUsersCache.length ? 'No users match.' : 'No users yet.'}</div>`;
   }
@@ -9267,23 +9298,26 @@ function buildAdminUserRowsHtml() {
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="text-xs font-extrabold text-audit-ink truncate">${u.username ? '@' + escapeHtml(u.username) : escapeHtml(u.display_name || (u.email || '').split('@')[0] || 'User')}</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${isAdm ? 'bg-audit-ink text-audit-accent' : 'bg-gray-100 text-audit-slate'}">${isAdm ? 'Admin' : 'Contributor'}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${isAdm ? 'bg-audit-ink text-audit-accent' : u.role === 'moderator' ? 'bg-violet-700 text-white' : 'bg-gray-100 text-audit-slate'}">${roleLabel(u.role)}</span>
             ${isSelf ? '<span class="text-[10px] font-bold text-audit-muted">(you)</span>' : ''}
           </div>
           <div class="text-[11px] text-audit-muted tabular-nums truncate">${escapeHtml(u.email || '')} · ${reviews} audit${reviews === 1 ? '' : 's'}${u.created_at ? ` · joined ${escapeHtml(formatReportDate(String(u.created_at).slice(0, 10)))}` : ''}</div>
         </div>
-        <div class="shrink-0">
+        <div class="shrink-0 flex flex-wrap gap-1.5">
           ${isSelf
             ? '<span class="text-[11px] text-audit-muted">Another admin can change your role</span>'
-            : (isAdm
-              ? `<button type="button" onclick="changeUserRole('${escapeAttr(u.id)}', 'contributor')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">Remove admin</button>`
-              : `<button type="button" onclick="changeUserRole('${escapeAttr(u.id)}', 'admin')" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-ink text-audit-accent hover:bg-gray-800 transition">Make admin</button>`)}
+            : [
+              u.role !== 'moderator' ? `<button type="button" onclick="changeUserRole('${escapeAttr(u.id)}', 'moderator')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-violet-50 text-violet-800 border border-violet-200 hover:bg-violet-100 transition">Make moderator</button>` : '',
+              !isAdm ? `<button type="button" onclick="changeUserRole('${escapeAttr(u.id)}', 'admin')" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-ink text-audit-accent hover:bg-gray-800 transition">Make admin</button>` : '',
+              u.role === 'admin' || u.role === 'moderator' ? `<button type="button" onclick="changeUserRole('${escapeAttr(u.id)}', 'contributor')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">Remove ${u.role === 'admin' ? 'admin' : 'moderator'}</button>` : ''
+            ].join('')}
         </div>
       </div>`;
   }).join('');
 }
 
 function buildAdminPanelHtml() {
+  if (!isAdminUser()) return buildModeratorPanelHtml();
   const all = loadSavedSubmissions();
   const withAccount = all.filter(item => item.submission?.userId).length;
   const contributors = new Set(all.map(item => item.submission?.userId).filter(Boolean)).size;
@@ -9351,6 +9385,35 @@ function buildAdminPanelHtml() {
       <div class="space-y-2">
         <div class="text-xs font-extrabold text-audit-ink">Users &amp; roles</div>
         ${usersBody}
+      </div>
+    </div>`;
+}
+
+// Moderators: edit tools and the flag queue (no deleting, merging or roles)
+function buildModeratorPanelHtml() {
+  return `
+    <div class="bg-white rounded-2xl border-2 border-violet-600 shadow-xs p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-violet-700">Moderator tools</span>
+          <h3 class="text-sm sm:text-base font-bold text-audit-ink">Fix ratings and work through flags</h3>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="openSavedTabFromHeader()" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Find &amp; edit submissions</button>
+          <button type="button" onclick="exportSavedCsv()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Export CSV</button>
+        </div>
+      </div>
+      <ul class="text-[11px] text-audit-slate space-y-1">
+        <li>• You can <strong>edit</strong> any street or junction rating, including redrawing its route, and use <strong>Jump to Review</strong> in Submissions.</li>
+        <li>• You can mark flags as fixed or dismiss them. Flags you raise go to the top of the queue for admins.</li>
+        <li>• Deleting ratings, merging roads and changing roles stay with admins.</li>
+      </ul>
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-audit-ink">Flagged audits${adminFlagsState === 'ok' && adminFlags.length ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${adminFlags.length}</span>` : ''}</div>
+          <button type="button" onclick="loadAdminFlags()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
+        </div>
+        <div id="admin-flags-slot" class="space-y-2 scroll-mt-24">${buildAdminFlagsHtml()}</div>
       </div>
     </div>`;
 }
@@ -9692,13 +9755,15 @@ async function submitFlag() {
 
 // ---- Admin side ----
 async function loadAdminFlags() {
-  if (!isAdminUser() || !isSupabaseReady()) return;
+  if (!canModerate() || !isSupabaseReady()) return;
   adminFlagsState = 'loading';
   refreshAdminFlagsUi();
   try {
-    const { data, error } = await withTimeout(
-      supabaseClient.from('audit_flags').select('id, audit_id, reason, note, created_at, user_id, status')
-        .eq('status', 'open').order('created_at', { ascending: false }), 15000, 'Flags');
+    const query = cols => withTimeout(supabaseClient.from('audit_flags').select(cols)
+      .eq('status', 'open').order('created_at', { ascending: false }), 15000, 'Flags');
+    let { data, error } = await query('id, audit_id, reason, note, created_at, user_id, status, reporter_role');
+    // Database not updated for moderator flags yet
+    if (error && /reporter_role/i.test(String(error.message || ''))) ({ data, error } = await query('id, audit_id, reason, note, created_at, user_id, status'));
     if (error) throw error;
     adminFlags = (Array.isArray(data) ? data : []).filter(f => f && f.status === 'open');
     adminFlagsState = 'ok';
@@ -9733,7 +9798,7 @@ function inspectFlaggedAudit(id) {
 }
 
 async function closeAuditFlags(auditId, status) {
-  if (!isAdminUser()) return;
+  if (!canModerate()) return;
   const n = adminFlags.filter(f => String(f.audit_id) === String(auditId)).length;
   const ok = await requestUserConfirmation(
     status === 'resolved' ? 'Mark as fixed?' : 'Dismiss flags?',
@@ -9777,19 +9842,23 @@ function buildAdminFlagsHtml() {
     groups.get(k).push(f);
   });
   const reasonLabel = id => (FLAG_REASONS.find(r => r.id === id) || { label: id }).label;
+  // Flags raised by moderators or admins come first
+  const priority = flags => flags.some(f => f.reporter_role === 'moderator' || f.reporter_role === 'admin') ? 1 : 0;
   return Array.from(groups.entries())
-    .sort((a, b) => b[1].length - a[1].length || String(b[1][0].created_at).localeCompare(String(a[1][0].created_at)))
+    .sort((a, b) => priority(b[1]) - priority(a[1]) || b[1].length - a[1].length || String(b[1][0].created_at).localeCompare(String(a[1][0].created_at)))
     .map(([auditId, flags]) => {
+      const fromMod = priority(flags) === 1;
       const sub = subsById.get(auditId);
       const reasons = new Map();
       flags.forEach(f => reasons.set(f.reason, (reasons.get(f.reason) || 0) + 1));
       const notes = flags.filter(f => f.note).slice(0, 3);
       const latest = flags.map(f => String(f.created_at || '')).sort().pop();
       return `
-        <div class="rounded-xl border border-audit-line p-3 sm:p-3.5 space-y-2">
+        <div class="rounded-xl border ${fromMod ? 'border-2 border-violet-500 bg-violet-50/40' : 'border-audit-line'} p-3 sm:p-3.5 space-y-2">
           <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
             <div class="min-w-0 space-y-1">
               <div class="flex items-center gap-2 flex-wrap">
+                ${fromMod ? '<span class="px-2 py-0.5 rounded-md bg-violet-700 text-white text-[10px] font-extrabold uppercase tracking-wider">Priority · moderator flag</span>' : ''}
                 <span class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold tabular-nums">${flags.length} flag${flags.length === 1 ? '' : 's'}</span>
                 <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[11px] font-bold tabular-nums">${escapeHtml(auditId)}</span>
                 <span class="text-xs font-extrabold text-audit-ink truncate">${sub ? escapeHtml(sub.roadName || 'Untitled road') : '<span class="text-audit-muted">Audit no longer exists</span>'}</span>
@@ -9804,7 +9873,7 @@ function buildAdminFlagsHtml() {
               <button type="button" onclick="closeAuditFlags('${escapeAttr(auditId)}', 'dismissed')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Dismiss</button>
             </div>
           </div>
-          ${notes.length ? `<ul class="space-y-1">${notes.map(f => `<li class="rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs text-audit-slate">“${escapeHtml(f.note)}”</li>`).join('')}</ul>` : ''}
+          ${notes.length ? `<ul class="space-y-1">${notes.map(f => `<li class="rounded-lg bg-gray-50 px-2.5 py-1.5 text-xs text-audit-slate">${f.reporter_role === 'moderator' || f.reporter_role === 'admin' ? `<span class="font-extrabold text-violet-800">${roleLabel(f.reporter_role)}:</span> ` : ''}“${escapeHtml(f.note)}”</li>`).join('')}</ul>` : ''}
         </div>`;
     }).join('');
 }
@@ -10573,7 +10642,8 @@ function renderSavedRoadsView() {
   }
 
   const sortBy = byId('saved-sort-select')?.value || 'newest';
-  const canManage = isAdminUser();
+  const canManage = canModerate();
+  const canDeleteSaved = isAdminUser();
   const { allSaved, filtered, tokens, filters } = getFilteredSavedSubmissions();
 
   const activeFilterCount = Object.values(filters).filter(Boolean).length;
@@ -10642,10 +10712,10 @@ function renderSavedRoadsView() {
           class="px-3 py-1.5 rounded-lg text-xs font-bold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">
           Edit
         </button>
-        <button type="button" onclick="deleteSavedRoad('${escapeAttr(subId)}')"
+        ${canDeleteSaved ? `<button type="button" onclick="deleteSavedRoad('${escapeAttr(subId)}')"
           class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">
           Delete
-        </button>
+        </button>` : ''}
       `
       : `
         <button type="button" onclick="toggleSubmissionInspection('${escapeAttr(subId)}')"
@@ -10716,8 +10786,8 @@ function renderSavedRoadsView() {
 
 function jumpToReviewFromFilter(event) {
   if (event && typeof event.preventDefault === 'function') event.preventDefault();
-  if (!isAdminUser()) {
-    showBanner('Jump to Review is an admin tool. Sign in with an admin account.', 'warn', 4500);
+  if (!canModerate()) {
+    showBanner('Jump to Review is for admins and moderators. Sign in with one of those accounts.', 'warn', 4500);
     return;
   }
   const inputEl = byId('saved-search-input');
@@ -10753,7 +10823,7 @@ function jumpToReviewFromFilter(event) {
 
 async function loadSavedRoadForEditing(submissionId) {
   if (typeof setRateKind === 'function') setRateKind('street');
-  const session = await verifyAdminSession('edit saved submissions');
+  const session = await verifyEditorSession('edit saved submissions');
   if (!session) return;
   const saved = loadSavedSubmissions();
   const found = saved.find(item => item.submission?.submissionId === submissionId);
@@ -11079,12 +11149,22 @@ const JUNCTION_PARAMETERS = [
       { score: 40, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
       { score: 10, title: 'None', criteria: 'No marked crossings at all: people cross wherever they can.' }
     ] },
+  { id: 'j_desire', name: 'Crossings where people want to walk (desire lines)', weight: 10,
+    hint: 'Are the crossings on the direct routes people take, or do railings, footbridges or far-off zebras push them into detours?',
+    explain: 'A desire line is the path people naturally want to take: the shortest, most direct way across. You can spot it by watching where people actually cross, worn tracks, gaps cut in railings, or a crowd crossing away from the zebra. When crossings sit off the desire line, many people skip the detour and cross through traffic, and a zebra set back from the corner is often where vehicles stop.',
+    levels: [
+      { score: 100, title: 'Crossings are where people walk', criteria: 'Crossings sit on the direct routes; nobody needs a detour, and people use them.' },
+      { score: 70, title: 'Small detour', criteria: 'A short detour (under about 30 m) to reach a crossing; most people still use it.' },
+      { score: 40, title: 'Long detour, many cross anyway', criteria: 'The zebra is set back from the corner, past the natural path, so many people cross directly through traffic instead, and vehicles end up stopping on the zebra.' },
+      { score: 10, title: 'Blocked: railings, footbridge or subway only', criteria: 'No crossing at street level on the direct path. Railings, a footbridge or a subway force a long detour; people climb over railings or dash across.' }
+    ] },
   { id: 'j_signal', name: 'Pedestrian signal and waiting time', weight: 15,
     hint: 'Do people on foot get their own time to cross, and how long do they wait?',
     levels: [
       { score: 100, title: 'Walk signal, short wait', criteria: 'A pedestrian signal (ideally with a countdown); you wait under a minute and get enough time to cross.' },
       { score: 70, title: 'Signal, long wait or short green', criteria: 'There is a pedestrian signal, but the wait is long (over a minute) or the green is too short to finish crossing.' },
       { score: 40, title: 'No walk signal, traffic slows', criteria: 'No pedestrian phase; you cross in gaps, helped by slow traffic or a traffic warden.' },
+      { score: 20, title: 'Signals only for vehicles', criteria: 'Traffic lights control the vehicles, but people get no walk phase: you cross between moving vehicles or in the few seconds while one direction waits.' },
       { score: 10, title: 'No signal, fast traffic', criteria: 'No signal and fast, continuous traffic: you have to dodge vehicles.' }
     ] },
   { id: 'j_distance', name: 'Crossing distance and refuge islands', weight: 15,
@@ -11093,7 +11173,8 @@ const JUNCTION_PARAMETERS = [
       { score: 100, title: 'Short, or with refuges', criteria: 'Short crossings (about two lanes), or wide roads have a refuge island big enough to wait on.' },
       { score: 70, title: 'Medium', criteria: 'Some wide crossings, but refuges where they matter most.' },
       { score: 40, title: 'Wide, poor refuges', criteria: 'Wide roads with refuges that are missing, too small or blocked.' },
-      { score: 10, title: 'Very wide, no refuge', criteria: 'Many lanes to cross in one go, with nowhere to stop.' }
+      { score: 25, title: 'Median planted or fenced', criteria: 'There is a median, but it is landscaped, fenced or railed off, so you cannot stand on it to wait halfway.', flag: 'Median planted or fenced: no place to wait' },
+      { score: 10, title: 'Very wide, no refuge', criteria: 'Many lanes to cross in one go, with nowhere to stop. With no refuge or kerb build-out, vehicles have no natural place to stop either.' }
     ] },
   { id: 'j_turning', name: 'Vehicle turning speed', weight: 15,
     hint: 'How fast do turning vehicles cut across the crossings? Wide corners and free left turns make them fast.',
@@ -11112,14 +11193,14 @@ const JUNCTION_PARAMETERS = [
       { score: 10, title: 'None, high kerbs', criteria: 'No ramps: high kerbs you have to step or lift over.' }
     ] },
   { id: 'j_visibility', name: 'Visibility and sightlines', weight: 10,
-    hint: 'Can drivers and people crossing see each other in time?',
+    hint: 'Standing at the kerb, can you see vehicles coming in time, and can drivers see you, even a small child?',
     levels: [
-      { score: 100, title: 'Clear views', criteria: 'Drivers and people crossing see each other clearly from every direction.' },
-      { score: 70, title: 'Mostly clear', criteria: 'Mostly clear, with one spot partly hidden.' },
-      { score: 40, title: 'Partly blocked', criteria: 'Parked vehicles, hoardings or stalls hide people waiting to cross.' },
-      { score: 10, title: 'Crossings hidden', criteria: 'You cannot see oncoming traffic until you step into the road.' }
+      { score: 100, title: 'You see them, they see you', criteria: 'From the kerb you can see vehicles coming from every direction well before they reach you, and drivers can see you.' },
+      { score: 70, title: 'One blind spot', criteria: 'Mostly clear, but at one corner a bus stop, tree or parked car hides traffic until it is close.' },
+      { score: 40, title: 'You have to lean out to look', criteria: 'Parked cars, autos, stalls or hoardings block the view: you step past them into the road just to see, and a child would be hidden.' },
+      { score: 10, title: 'You step out blind', criteria: 'You cannot see oncoming traffic until you are already in the road.' }
     ] },
-  { id: 'j_corners', name: 'Clear corners (no parking or encroachment)', weight: 10,
+  { id: 'j_corners', name: 'Clear corners (no parking or encroachment)', weight: 5,
     hint: 'Is there room to wait at the corners, or are they taken over by parking, vendors or garbage?',
     levels: [
       { score: 100, title: 'Corners clear', criteria: 'Corners are clear, with room for a group to wait.' },
@@ -11127,7 +11208,7 @@ const JUNCTION_PARAMETERS = [
       { score: 40, title: 'Pushed into the road', criteria: 'Parking, vendors or garbage push people waiting into the road.' },
       { score: 10, title: 'Corners taken over', criteria: 'Corners are fully occupied: nowhere safe to wait.' }
     ] },
-  { id: 'j_lighting', name: 'Lighting at night', weight: 10,
+  { id: 'j_lighting', name: 'Lighting at night', weight: 5,
     hint: 'Are the crossings lit well after dark? Choose "Can\'t tell" if you visited in daylight.',
     levels: [
       { score: 100, title: 'Well lit', criteria: 'Crossings and corners are brightly and evenly lit.' },
@@ -11137,6 +11218,13 @@ const JUNCTION_PARAMETERS = [
       { score: null, title: "Can't tell (visited in daylight)", criteria: 'Left out of the score.' }
     ] }
 ];
+// Things worth recording that are not scored (shown on the map, in reviews and analysis)
+const JUNCTION_ISSUES = [
+  { id: 'zebra_blocked', label: 'Vehicles stop on the zebra crossing' },
+  { id: 'red_light', label: 'Vehicles jump the red light' }
+];
+const JUNCTION_WEIGHT_TOTAL = JUNCTION_PARAMETERS.reduce((a, p) => a + p.weight, 0);
+
 const JUNCTION_TYPES = [
   { id: 'signal', label: 'Traffic signals' },
   { id: 'none', label: 'No signals' },
@@ -11183,7 +11271,9 @@ function blankJunctionSession() {
     scores: {},
     answered: {},
     notes: {},
+    issues: [],
     reviewerName: '',
+    reviewerTouched: false,
     userId: null,
     createdAt: null,
     monsoon: {}
@@ -11216,7 +11306,8 @@ function normalizeJunctionRating(raw) {
     reviewerName: String(raw.reviewerName || '').slice(0, 60),
     userId: raw.userId || null,
     createdAt: raw.createdAt || '',
-    monsoon: raw.monsoon && typeof raw.monsoon === 'object' && raw.monsoon.water ? normalizeMonsoon(raw.monsoon) : null
+    monsoon: raw.monsoon && typeof raw.monsoon === 'object' && raw.monsoon.water ? normalizeMonsoon(raw.monsoon) : null,
+    issues: Array.isArray(raw.issues) ? raw.issues.filter(x => JUNCTION_ISSUES.some(o => o.id === x)) : []
   };
 }
 
@@ -11350,6 +11441,7 @@ function junctionPopupHtml(j) {
         <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(j.median)}">${j.median !== null ? j.median.toFixed(1) + ' / 100' : 'Unscored'}</span>
       </div>
       <div class="space-y-0.5">${rows}</div>
+      ${junctionIssuesHtml(j.ratings.filter(r => ratingAgeDays(r) <= RATING_MAX_AGE_DAYS))}
       ${monsoonStripHtml(summarizeMonsoon(j.ratings.filter(r => r.monsoon && ratingAgeDays(r) <= RATING_MAX_AGE_DAYS).map(r => r.monsoon)))}
       <div class="text-[11px] text-audit-muted">${j.ratingCount} rating${j.ratingCount === 1 ? '' : 's'}${j.lastRatedDate ? ` · last rated ${escapeHtml(formatReportDate(j.lastRatedDate))}` : ''}${j.stale ? ' · no ratings in 2 years' : ''}</div>
       <button type="button" onclick="rateExistingJunction(${j.junctionId})" class="w-full py-1.5 px-3 rounded-lg bg-audit-ink hover:bg-gray-800 text-audit-accent text-xs font-extrabold">Rate this junction →</button>
@@ -11459,9 +11551,19 @@ function renderJunctionForm() {
   const typeBox = byId('jn-type'); if (typeBox) typeBox.innerHTML = chips(JUNCTION_TYPES, s.junctionType, 'jnSetType');
   const armsBox = byId('jn-arms'); if (armsBox) armsBox.innerHTML = chips(JUNCTION_ARMS, s.arms, 'jnSetArms');
   const slotBox = byId('jn-slot'); if (slotBox) slotBox.innerHTML = chips(TIMING_SLOTS.map(t => ({ id: t.id, label: t.label })), s.timingSlot, 'jnSetSlot');
-  const rev = byId('jn-reviewer'); if (rev && document.activeElement !== rev) rev.value = s.reviewerName || '';
+  // Signed in: start with the account name (people can still change it)
+  if (isSignedIn() && !s.isEditing && !s.reviewerTouched && !String(s.reviewerName || '').trim()) s.reviewerName = currentUserDisplayName();
+  const rev = byId('jn-reviewer');
+  if (rev) {
+    if (document.activeElement !== rev) rev.value = s.reviewerName || '';
+    rev.placeholder = isSignedIn() && !s.isEditing ? currentUserDisplayName() : 'Leave blank to stay anonymous';
+  }
+  const revNote = byId('jn-reviewer-note');
+  if (revNote) revNote.innerHTML = s.isEditing ? '' : isSignedIn()
+    ? `<span class="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-1.5 align-middle"></span>Signed in as <strong>${escapeHtml(currentUserDisplayName())}</strong>. This rating counts toward your contributions.`
+    : 'No account needed. <button type="button" onclick="switchView(\'account\')" class="font-bold underline">Sign in</button> to have it count toward your contributions.';
   // step 3
-  if (jnStep === 3) { renderJunctionParams(); renderMonsoonCard('junction'); }
+  if (jnStep === 3) { renderJunctionParams(); renderJunctionIssues(); renderMonsoonCard('junction'); }
   // step 4
   if (jnStep === 4) renderJunctionReview();
   // nav
@@ -11478,7 +11580,58 @@ function renderJunctionForm() {
 function jnSetType(v) { junctionSession.junctionType = v; jnMarkDirty(); renderJunctionForm(); }
 function jnSetArms(v) { junctionSession.arms = v; jnMarkDirty(); renderJunctionForm(); }
 function jnSetSlot(v) { junctionSession.timingSlot = v; jnMarkDirty(); renderJunctionForm(); }
-function jnInput(field, v) { junctionSession[field] = v; jnMarkDirty(); }
+function jnInput(field, v) {
+  junctionSession[field] = v;
+  if (field === 'reviewerName') junctionSession.reviewerTouched = true;
+  jnMarkDirty();
+}
+
+function jnToggleIssue(id) {
+  const s = junctionSession;
+  const set = new Set(s.issues || []);
+  if (set.has(id)) set.delete(id); else set.add(id);
+  s.issues = JUNCTION_ISSUES.map(o => o.id).filter(x => set.has(x));
+  jnMarkDirty();
+  renderJunctionIssues();
+}
+
+function renderJunctionIssues() {
+  const box = byId('jn-issues');
+  const s = junctionSession;
+  if (!box || !s) return;
+  box.innerHTML = `<div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2.5">
+      <div><h3 class="text-base font-bold text-audit-ink">Anything else you saw? <span class="text-xs font-semibold text-audit-muted">(optional, not scored)</span></h3>
+        <p class="text-xs text-audit-muted mt-1">Tick what you noticed while you were there.</p></div>
+      <div class="flex flex-wrap gap-2">${JUNCTION_ISSUES.map(o => {
+        const on = (s.issues || []).includes(o.id);
+        return `<button type="button" role="checkbox" aria-checked="${on}" onclick="jnToggleIssue('${o.id}')"
+          class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-bold border transition ${on ? 'bg-audit-ink text-white border-audit-ink' : 'bg-white text-audit-ink border-gray-300 hover:bg-gray-50'}">
+          <span class="w-4 h-4 rounded border-2 ${on ? 'border-white' : 'border-gray-400'} inline-flex items-center justify-center text-[10px]" aria-hidden="true">${on ? '✓' : ''}</span>${escapeHtml(o.label)}</button>`;
+      }).join('')}</div>
+    </div>`;
+}
+
+// Problems across a junction's ratings: ticked issues plus a planted / fenced median
+function junctionIssueSummary(ratings) {
+  const out = [];
+  const n = ratings.length;
+  if (!n) return out;
+  JUNCTION_ISSUES.forEach(o => {
+    const c = ratings.filter(r => (r.issues || []).includes(o.id)).length;
+    if (c) out.push({ label: o.label, count: c, of: n });
+  });
+  JUNCTION_PARAMETERS.forEach(pm => pm.levels.filter(l => l.flag).forEach(l => {
+    const c = ratings.filter(r => r.scores && r.scores[pm.id] === l.score).length;
+    if (c) out.push({ label: l.flag, count: c, of: n });
+  }));
+  return out;
+}
+
+function junctionIssuesHtml(ratings) {
+  const list = junctionIssueSummary(ratings);
+  if (!list.length) return '';
+  return `<div class="flex flex-wrap gap-1">${list.map(i => `<span class="inline-block px-2 py-0.5 rounded-full bg-rose-50 text-rose-900 border border-rose-200 text-[10px] font-bold">${escapeHtml(i.label)}${i.of > 1 ? ` · ${i.count} of ${i.of}` : ''}</span>`).join('')}</div>`;
+}
 
 function jnFail(msg, el) {
   showBanner(msg, 'warn');
@@ -11625,6 +11778,34 @@ function jnPick(id, value) {
 function jnChange(id) { jnExpanded.add(id); renderJunctionParams(); }
 function jnNote(id, v) { junctionSession.notes[id] = v; jnMarkDirty(); }
 
+// "What's a desire line?" with a small drawing: the zebra off to one side, and the path people take
+function desireLineExplainerHtml(pm) {
+  return `<details class="mt-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 group">
+      <summary class="cursor-pointer text-xs font-extrabold text-audit-ink list-none flex items-center gap-1.5"><span class="inline-flex w-4 h-4 rounded-full bg-audit-ink text-audit-accent text-[10px] items-center justify-center">?</span>What's a desire line?</summary>
+      <div class="mt-2 flex flex-col sm:flex-row gap-3 items-start">
+        <svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way intersection: the zebra crossing is set back far from the corner, so people cross straight at the corner instead, along the desire line.">
+          <rect x="0" y="0" width="240" height="170" fill="#E5E7EB"/>
+          <rect x="0" y="62" width="240" height="46" fill="#4B5563"/>
+          <rect x="92" y="0" width="46" height="170" fill="#4B5563"/>
+          <line x1="0" y1="85" x2="92" y2="85" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
+          <line x1="138" y1="85" x2="240" y2="85" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
+          <line x1="115" y1="0" x2="115" y2="62" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
+          <line x1="115" y1="108" x2="115" y2="170" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
+          ${[0, 1, 2, 3, 4].map(i => `<rect x="205" y="${65 + i * 9}" width="22" height="5" fill="#fff"/>`).join('')}
+          <line x1="140" y1="110" x2="198" y2="110" stroke="#B45309" stroke-width="2.5"/>
+          ${[0, 1, 2, 3, 4, 5, 6].map(i => `<line x1="${143 + i * 9}" y1="110" x2="${143 + i * 9}" y2="114" stroke="#B45309" stroke-width="1.5"/>`).join('')}
+          <path d="M150 48 L216 48 L216 120 L150 120" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M150 48 L150 120" fill="none" stroke="#DC2626" stroke-width="2.5" stroke-dasharray="5 4"/>
+          <circle cx="150" cy="42" r="5" fill="#111827"/><circle cx="150" cy="126" r="5" fill="#111827"/>
+          <text x="154" y="98" font-size="9" font-weight="800" fill="#FECACA">desire line</text>
+          <text x="160" y="40" font-size="8.5" font-weight="800" fill="#0F766E">detour to zebra</text>
+          <text x="160" y="142" font-size="8" font-weight="700" fill="#B45309">railing along kerb</text>
+        </svg>
+        <p class="text-xs leading-relaxed text-audit-slate">${escapeHtml(pm.explain)}</p>
+      </div>
+    </details>`;
+}
+
 function renderJunctionParams() {
   const box = byId('jn-params');
   const s = junctionSession;
@@ -11647,7 +11828,8 @@ function renderJunctionParams() {
       <div class="flex items-start gap-3 mb-3">
         <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
         <div class="flex-1 min-w-0"><h3 class="text-base font-bold text-audit-ink leading-tight">${escapeHtml(pm.name)} <span class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-audit-ink text-audit-accent align-middle">${pm.weight}%</span></h3>
-          <p class="text-xs text-audit-muted mt-1">${escapeHtml(pm.hint)}</p></div>
+          <p class="text-xs text-audit-muted mt-1">${escapeHtml(pm.hint)}</p>
+          ${pm.explain ? desireLineExplainerHtml(pm) : ''}</div>
       </div>
       <div role="radiogroup" aria-label="${escapeAttr(pm.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pm.levels.map(l => paramOptionButton({
         on: done && v === l.score, disabled: false, onclick: `jnPick('${pm.id}', '${l.score === null ? 'null' : l.score}')`, score: l.score, title: l.title
@@ -11694,6 +11876,9 @@ function renderJunctionReview() {
             <div class="mt-1.5 text-xs text-audit-muted">${escapeHtml(lv ? lv.title : 'Not rated')}</div></li>`;
         }).join('')}</ul>
       </div>
+      ${junctionIssueSummary([s]).length ? `<div class="lg:col-span-12 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3 space-y-2">
+        <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Problems you saw</span><button type="button" onclick="jnGoTo(3)" class="text-xs font-bold text-audit-slate underline">Edit</button></div>
+        ${junctionIssuesHtml([s])}</div>` : ''}
       ${monsoonReviewHtml(s, 'jnGoTo(3)') ? `<div class="lg:col-span-12">${monsoonReviewHtml(s, 'jnGoTo(3)')}</div>` : ''}
     </div>`;
 }
@@ -11707,9 +11892,17 @@ async function saveJunctionToSupabase(rec, isEdit = false) {
       score: computeJunctionScore(rec), audit_json: rec, updated_at: new Date().toISOString()
     };
     if (rec.userId) row.user_id = rec.userId;
-    const { error } = isEdit
-      ? await supabaseClient.from('junction_audits').upsert(row, { onConflict: 'id' })
-      : await supabaseClient.from('junction_audits').insert(row);
+    let error = null;
+    if (isEdit) {
+      const res = await supabaseClient.from('junction_audits').update(row).eq('id', row.id).select('id');
+      error = res.error;
+      if (!error && Array.isArray(res.data) && res.data.length === 0) {
+        if (isAdminUser()) ({ error } = await supabaseClient.from('junction_audits').upsert(row, { onConflict: 'id' }));
+        else error = { message: 'This rating is not in the database yet, so it could not be updated.' };
+      }
+    } else {
+      ({ error } = await supabaseClient.from('junction_audits').insert(row));
+    }
     if (error) throw error;
     return { ok: true };
   } catch (err) {
@@ -11726,7 +11919,7 @@ async function submitJunctionRating() {
   const btn = byId('jn-submit-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
   try {
     const s = junctionSession;
-    if (s.isEditing && !(await verifyAdminSession('edit junction ratings'))) { renderJunctionForm(); return; }
+    if (s.isEditing && !(await verifyEditorSession('edit junction ratings'))) { renderJunctionForm(); return; }
     const near = s.junctionId ? null : nearestJunction(s.point);
     const id = s.junctionId || near?.junctionId || (allJunctions.reduce((m, j) => Math.max(m, j.junctionId), 0) + 1);
     const typed = String(byId('jn-reviewer')?.value || s.reviewerName || '').trim();
@@ -11767,6 +11960,7 @@ function renderJunctionSubmissions() {
   if (!box) return;
   const list = junctionRatings.slice().sort((a, b) => String(b.createdAt || b.auditDate).localeCompare(String(a.createdAt || a.auditDate)));
   const admin = isAdminUser();
+  const editor = canModerate();
   box.innerHTML = `
     <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
       <div class="flex items-center justify-between gap-2">
@@ -11782,7 +11976,7 @@ function renderJunctionSubmissions() {
           <span class="text-base font-extrabold tabular-nums" style="color:${scoreToColorHex(sc)}">${sc !== null ? sc.toFixed(1) : '—'}</span>
           <button type="button" onclick="focusJunctionOnMap(${r.junctionId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink">Map</button>
           <button type="button" onclick="downloadJunctionReport(this, '${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink" title="Download report card (PDF)"><span>PDF</span></button>
-          ${admin ? `<button type="button" onclick="editJunctionRating('${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-audit-ink hover:bg-gray-800 text-audit-accent">Edit</button>` : ''}
+          ${editor ? `<button type="button" onclick="editJunctionRating('${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-audit-ink hover:bg-gray-800 text-audit-accent">Edit</button>` : ''}
           ${admin ? `<button type="button" onclick="deleteJunctionRating('${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">Delete</button>` : ''}
         </li>`;
       }).join('')}</ul>`}
@@ -11791,7 +11985,7 @@ function renderJunctionSubmissions() {
 
 // Admins: open a junction rating in the form, change it, save it back as the same rating
 async function editJunctionRating(id) {
-  const session = await verifyAdminSession('edit junction ratings');
+  const session = await verifyEditorSession('edit junction ratings');
   if (!session) return;
   const rec = junctionRatings.find(r => r.submissionId === id);
   if (!rec) return;
