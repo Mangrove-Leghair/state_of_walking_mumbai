@@ -156,6 +156,7 @@ function markAuditFormDirty() {
 }
 
 function hasUnsavedAuditChanges() {
+  if (typeof rateKind !== 'undefined' && rateKind === 'junction') return appMode === 'audit' && currentView === 'audit' && jnDirty && !jnSubmitting;
   return appMode === 'audit' && currentView === 'audit' && auditFormDirty &&
     !isSubmittingAudit && trackedAuditSession === currentSession;
 }
@@ -173,6 +174,7 @@ function guardLeaveAuditForm(action, applies) {
   ).then(ok => {
     if (ok) {
       auditFormDirty = false;
+      if (typeof jnDirty !== 'undefined' && jnDirty) { jnDirty = false; junctionSession = null; }
       action();
     }
   });
@@ -2003,6 +2005,10 @@ function createBlankSession(options = {}) {
     side: ['N', 'S', 'E', 'W'].includes(opts.side) ? opts.side : null,
     sideRole: ['worse', 'other'].includes(opts.sideRole) ? opts.sideRole : null,
     alsoRateOtherSide: false,
+    // Names of the places the route starts and ends at (from search, or looked up for tapped pins)
+    startName: typeof opts.startName === 'string' ? opts.startName : '',
+    stopName: typeof opts.stopName === 'string' ? opts.stopName : '',
+    monsoon: opts.monsoon && typeof opts.monsoon === 'object' ? { ...opts.monsoon } : {},
     // Rated roads this new route overlaps that the reviewer said are a different stretch
     overlapDismissed: Array.isArray(opts.overlapDismissed) ? opts.overlapDismissed.map(Number).filter(Number.isFinite) : [],
     // Existing roads keep their road size, unless they never had one
@@ -2118,6 +2124,9 @@ function normalizeSubmission(raw) {
     sideMode: raw.sideMode === 'one' ? 'one' : 'both',
     side: raw.sideMode === 'one' && ['N', 'S', 'E', 'W'].includes(raw.side) ? raw.side : null,
     sideRole: raw.sideMode === 'one' ? (raw.sideRole === 'other' ? 'other' : 'worse') : null,
+    startName: typeof raw.startName === 'string' ? raw.startName.slice(0, 120) : '',
+    stopName: typeof raw.stopName === 'string' ? raw.stopName.slice(0, 120) : '',
+    monsoon: raw.monsoon && typeof raw.monsoon === 'object' ? { ...raw.monsoon } : {},
     overlapDismissed: Array.isArray(raw.overlapDismissed) ? raw.overlapDismissed.map(Number).filter(Number.isFinite) : [],
     pathCoords,
     startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
@@ -2233,6 +2242,7 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
       roadSize: normalizedSub.roadSize || null,
       side: normalizedSub.sideMode === 'one' ? normalizedSub.side : null,
       sideRole: normalizedSub.sideRole || null,
+      monsoon: normalizedSub.monsoon && normalizedSub.monsoon.water ? normalizedSub.monsoon : null,
       reviewerName: getEffectiveReviewerName(normalizedSub.reviewerName),
       userId: normalizedSub.userId || null,
       score,
@@ -2275,6 +2285,7 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
         });
         return {
           ...part,
+          ...partSideMedians(part, recs),
           ratingCount: recs.length,
           median: computeMedian(recs.map(r => r.score).filter(v => hasRecordedScore(v))),
           slotMedians,
@@ -2285,6 +2296,47 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
       });
       return finalizeSegmentMedians({ ...rest, pathCoords: geom.main, extraPaths: geom.extras, lengthMeters: geom.lengthMeters, parts });
     });
+}
+
+// Footpath quality by side for one part of a road. Sides are relative to the way the part's
+// line runs: left and right. A rating of one footpath counts for its side; a rating of the
+// whole road (both sides similar) counts for both.
+function partSideMedians(part, recs) {
+  const ll = Array.isArray(part?.latlngs) ? part.latlngs : [];
+  if (ll.length < 2 || !recs.some(r => r.side)) return { hasSides: false };
+  const a = ll[0], b = ll[ll.length - 1];
+  const dx = (b.lng - a.lng) * Math.cos(a.lat * Math.PI / 180), dy = b.lat - a.lat;
+  const L = Math.hypot(dx, dy) || 1;
+  const leftVec = [-dy / L, dx / L];
+  const isLeft = code => (SIDE_VEC[code][0] * leftVec[0] + SIDE_VEC[code][1] * leftVec[1]) > 0;
+  const left = [], right = [];
+  let leftCode = null, rightCode = null;
+  recs.forEach(r => {
+    if (!hasRecordedScore(r.score)) return;
+    if (!r.side || !SIDE_VEC[r.side]) { left.push(r.score); right.push(r.score); return; }
+    if (isLeft(r.side)) { left.push(r.score); leftCode = leftCode || r.side; }
+    else { right.push(r.score); rightCode = rightCode || r.side; }
+  });
+  leftCode = leftCode || SIDE_OPPOSITE[rightCode] || null;
+  rightCode = rightCode || SIDE_OPPOSITE[leftCode] || null;
+  return { hasSides: true, sideLeft: { code: leftCode, median: computeMedian(left), count: left.length },
+           sideRight: { code: rightCode, median: computeMedian(right), count: right.length } };
+}
+
+// ---- Seasons in Mumbai, by the date the road was walked ----
+// Monsoon 1 Jun – 15 Oct · Winter 16 Oct – 15 Mar · Summer 16 Mar – 31 May
+const SEASONS = [
+  { id: 'winter', label: 'Winter', range: '16 Oct – 15 Mar' },
+  { id: 'summer', label: 'Summer', range: '16 Mar – 31 May' },
+  { id: 'monsoon', label: 'Monsoon', range: '1 Jun – 15 Oct' }
+];
+function seasonOf(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr || ''));
+  if (!m) return null;
+  const md = Number(m[2]) * 100 + Number(m[3]);
+  if (md >= 601 && md <= 1015) return 'monsoon';
+  if (md >= 316 && md <= 531) return 'summer';
+  return 'winter';
 }
 
 // ---- How old a rating is ----
@@ -2611,6 +2663,7 @@ async function refreshFromCloud(showFeedback = false) {
       applyFiltersAndRender();
       if (showFeedback) showToast('Connected (0 rows)', 'info');
     }
+    loadJunctionRatings();
 
     if (currentView === 'saved') renderSavedRoadsView();
     if (currentView === 'analytics') renderAnalyticsView();
@@ -2809,6 +2862,7 @@ function buildRatingSessionForSegment(seg, bypassPicker) {
 }
 
 function addRatingForRoadFromInspector(segId) {
+  if (typeof setRateKind === 'function') setRateKind('street');
   try {
     const seg = (allSegments || []).find(s => s.id === segId);
     if (!seg) return;
@@ -3055,6 +3109,14 @@ function confidenceStyle(item, isSelected) {
   return { ...base, opacity: item.faded ? 0.45 : 0.94, dashArray: one ? '10 7' : null };
 }
 
+function sideLineStyle(part, key, isSelected) {
+  const side = part && part[key];
+  const base = confidenceStyle(part, isSelected);
+  const w = isSelected ? 4.2 : 3.4;
+  return { ...base, color: side && hasRecordedScore(side.median) ? scoreToColorHex(side.median) : '#9CA3AF',
+           weight: w, dashArray: side && hasRecordedScore(side.median) ? base.dashArray : '2 6', _offset: w / 2 + 2.2 };
+}
+
 function getActiveScoreForPart(part, seg, slotFilter) {
   if (!part) return getActiveScoreForSegment(seg, slotFilter);
   if (!slotFilter || slotFilter === 'all') return part.median ?? getActiveScoreForSegment(seg, slotFilter);
@@ -3119,6 +3181,7 @@ function applyFiltersAndRender() {
 
     renderSegmentSidebarList(slotFilter);
     renderPolylinesOnMap(slotFilter);
+    if (typeof renderJunctionLayer === 'function') renderJunctionLayer();
     updateSummaryStats(slotFilter);
 
     if (selectedSegmentId) {
@@ -3211,15 +3274,26 @@ function renderPolylinesOnMap(slotFilter) {
 
       // One road, drawn as parts coloured by the ratings that cover each part
       const parts = Array.isArray(seg.parts) && seg.parts.length ? seg.parts : null;
+      const canOffset = Boolean(window.L.Polyline && window.L.Polyline.prototype.setOffset);
       const pieceLayers = parts
-        ? parts.map((part, idx) => {
-            const pl = window.L.polyline(part.latlngs.map(p => [p.lat, p.lng]), {
+        ? parts.flatMap((part, idx) => {
+            const coords = part.latlngs.map(p => [p.lat, p.lng]);
+            // Rated by side: one thin line for each footpath, coloured by its own score
+            if (part.hasSides && canOffset && !part.stale && (!slotFilter || slotFilter === 'all')) {
+              return [['sideLeft', -1], ['sideRight', 1]].map(([key, sign]) => {
+                const st = sideLineStyle(part, key, isSelected);
+                const pl = window.L.polyline(coords, { lineCap: 'round', lineJoin: 'round', ...st, offset: sign * st._offset });
+                pl._sowPartIndex = idx; pl._sowSideKey = key;
+                return pl;
+              });
+            }
+            const pl = window.L.polyline(coords, {
               color: scoreToColorHex(getActiveScoreForPart(part, seg, slotFilter)),
               lineCap: 'round', lineJoin: 'round',
               ...confidenceStyle(part, isSelected)
             });
             pl._sowPartIndex = idx;
-            return pl;
+            return [pl];
           })
         : [window.L.polyline(latLngs, { color, lineCap: 'round', lineJoin: 'round', ...confidenceStyle(seg, isSelected) })];
       const polyline = window.L.featureGroup(pieceLayers);
@@ -3237,7 +3311,7 @@ function renderPolylinesOnMap(slotFilter) {
 
       polyline.on('mouseout', () => {
         if (seg.id === selectedSegmentId) return;
-        polyline.eachLayer(l => l.setStyle(confidenceStyle(parts ? parts[l._sowPartIndex] : seg, false)));
+        polyline.eachLayer(l => l.setStyle(l._sowSideKey ? sideLineStyle(parts[l._sowPartIndex], l._sowSideKey, false) : confidenceStyle(parts ? parts[l._sowPartIndex] : seg, false)));
       });
 
       polyline.on('click', e => {
@@ -3286,6 +3360,20 @@ function renderPolylinesOnMap(slotFilter) {
   }
 }
 
+function sidePopupHtml(part) {
+  if (!part || !part.hasSides) return '';
+  const row = side => {
+    const v = side && hasRecordedScore(side.median) ? Number(side.median) : null;
+    const name = side && SIDE_CHIP[side.code] ? `Footpath ${SIDE_CHIP[side.code].toLowerCase()}` : 'Other footpath';
+    return `<div class="flex items-center justify-between gap-3 text-[11px]"><span class="font-semibold text-audit-slate">${escapeHtml(name)}</span>
+      <span class="font-extrabold tabular-nums" style="color:${scoreToColorHex(v)}">${v !== null ? v.toFixed(1) : 'Not rated'}</span></div>`;
+  };
+  return `<div class="rounded-lg bg-white border border-gray-200 px-2.5 py-1.5 space-y-1">
+      <div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">By side</div>
+      ${row(part.sideLeft)}${row(part.sideRight)}
+    </div>`;
+}
+
 function buildPopupHtml(seg, slotFilter, part = null) {
   const score = getActiveScoreForSegment(seg, slotFilter);
   const color = scoreToColorHex(score);
@@ -3309,6 +3397,8 @@ function buildPopupHtml(seg, slotFilter, part = null) {
       </div>
 
       ${partHtml}
+      ${sidePopupHtml(part || (Array.isArray(seg.parts) && seg.parts.length === 1 ? seg.parts[0] : null))}
+      ${monsoonStripHtml(monsoonForSegment(seg))}
       <div class="flex items-center justify-between gap-3 rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
         <span class="text-[11px] font-semibold text-audit-slate">${showPart ? 'Whole road' : 'Median Walkability Score'}</span>
         <span class="text-sm font-extrabold tabular-nums whitespace-nowrap" style="color:${color}">${formattedScore}</span>
@@ -3759,6 +3849,17 @@ function renderInspectorForSegment(segId, slotFilter) {
   const canDelete = isAuthorizedUser();
   const safePathCoords = Array.isArray(seg.pathCoords) ? seg.pathCoords : [];
 
+  const seasonRecs = (seg.submissions || []).filter(r => isRatingCurrent(r) && hasRecordedScore(r.score));
+  const seasonGridHtml = SEASONS.map(se => {
+    const vals = seasonRecs.filter(r => seasonOf(r.auditDate) === se.id).map(r => r.score);
+    const med = vals.length ? computeMedian(vals) : null;
+    return `
+      <div class="rounded-xl border border-audit-line/80 bg-white/80 p-2.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${se.label}</div>
+        <div class="text-sm font-extrabold tabular-nums mt-0.5" style="color:${med !== null ? scoreToColorHex(med) : '#94A3B8'}">${med !== null ? med.toFixed(1) : '—'}</div>
+        <div class="text-[10px] text-audit-muted tabular-nums">${vals.length} rating${vals.length === 1 ? '' : 's'}</div>
+      </div>`;
+  }).join('');
   const slotGridHtml = TIMING_SLOTS.map(slot => {
     const sMed = seg.slotMedians?.[slot.id];
     const hasVal = sMed !== null && sMed !== undefined;
@@ -3873,6 +3974,12 @@ function renderInspectorForSegment(segId, slotFilter) {
     <div class="space-y-2">
       <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Walkability by time of day${hintIcon('The median score of ratings made in each part of the day. A dash means nobody has rated this road at that time yet.')}</h4>
       <div class="grid grid-cols-4 gap-2">${slotGridHtml}</div>
+    </div>
+
+    <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Walkability by season${hintIcon('The median score of ratings walked in each season. Monsoon is 1 June to 15 October, winter 16 October to 15 March, summer 16 March to 31 May. A dash means nobody has rated this road in that season yet.')}</h4>
+      <div class="grid grid-cols-3 gap-2">${seasonGridHtml}</div>
+      ${(() => { const ms = monsoonForSegment(seg); return ms ? monsoonStripHtml(ms, 'Monsoon conditions') : ''; })()}
     </div>
 
     <div class="space-y-2">
@@ -4065,22 +4172,24 @@ function reportMercator(lat, lng, zoom) {
   };
 }
 
-async function renderReportMapImage(pathCoords, routeColor, width = 1000, height = 360) {
+async function renderReportMapImage(pathCoords, routeColor, width = 1000, height = 360, opts = {}) {
   const pts = (Array.isArray(pathCoords) ? pathCoords : []).filter(p => Number.isFinite(Number(p?.lat)) && Number.isFinite(Number(p?.lng)));
   if (pts.length === 0) return null;
   const pad = 70;
+  const fitPts = Array.isArray(opts.fitPts) && opts.fitPts.length ? opts.fitPts : pts;
 
   let zoom = 8;
   for (let z = 18; z >= 8; z--) {
-    const px = pts.map(p => reportMercator(Number(p.lat), Number(p.lng), z));
+    const px = fitPts.map(p => reportMercator(Number(p.lat), Number(p.lng), z));
     const spanX = Math.max(...px.map(p => p.x)) - Math.min(...px.map(p => p.x));
     const spanY = Math.max(...px.map(p => p.y)) - Math.min(...px.map(p => p.y));
     if (spanX <= width - 2 * pad && spanY <= height - 2 * pad) { zoom = z; break; }
   }
 
   const px = pts.map(p => reportMercator(Number(p.lat), Number(p.lng), zoom));
-  const cx = (Math.min(...px.map(p => p.x)) + Math.max(...px.map(p => p.x))) / 2;
-  const cy = (Math.min(...px.map(p => p.y)) + Math.max(...px.map(p => p.y))) / 2;
+  const fitPx = fitPts.map(p => reportMercator(Number(p.lat), Number(p.lng), zoom));
+  const cx = (Math.min(...fitPx.map(p => p.x)) + Math.max(...fitPx.map(p => p.x))) / 2;
+  const cy = (Math.min(...fitPx.map(p => p.y)) + Math.max(...fitPx.map(p => p.y))) / 2;
   const originX = cx - width / 2;
   const originY = cy - height / 2;
 
@@ -4129,8 +4238,16 @@ async function renderReportMapImage(pathCoords, routeColor, width = 1000, height
     ctx.lineCap = 'round';
     ctx.stroke();
   };
+  if (opts.junction) {
+    // concentric circles, like the junction icon on the map
+    const p = screen[0];
+    ctx.beginPath(); ctx.arc(p.x, p.y, 26, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    ctx.lineWidth = 9; ctx.strokeStyle = routeColor || '#14181F'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(p.x, p.y, 9, 0, Math.PI * 2); ctx.fillStyle = routeColor || '#14181F'; ctx.fill();
+  } else {
   drawLine('#FFFFFF', 11);
   drawLine(routeColor || '#14181F', 6);
+  }
 
   const dot = (p, fill) => {
     ctx.beginPath();
@@ -4141,8 +4258,10 @@ async function renderReportMapImage(pathCoords, routeColor, width = 1000, height
     ctx.strokeStyle = '#FFFFFF';
     ctx.stroke();
   };
-  dot(screen[0], '#16A34A');
-  if (screen.length > 1) dot(screen[screen.length - 1], '#DC2626');
+  if (!opts.junction) {
+    dot(screen[0], '#16A34A');
+    if (screen.length > 1) dot(screen[screen.length - 1], '#DC2626');
+  }
 
   // scale bar
   const midLat = pts.reduce((a, p) => a + Number(p.lat), 0) / pts.length;
@@ -4773,7 +4892,7 @@ function setSubmitButtonVisualState(state) {
   } else {
     btn.disabled = false;
     spinner.classList.add('hidden');
-    label.textContent = currentSession?.isEditingSavedEntry ? 'Save Changes' : (currentSession?.alsoRateOtherSide ? 'Submit and rate the opposite footpath' : 'Submit rating');
+    label.textContent = currentSession?.isEditingSavedEntry ? 'Save Changes' : (pendingFirstSide ? 'Submit both footpaths' : 'Submit rating');
     btn.classList.remove('bg-emerald-600', 'text-white');
     btn.classList.add('bg-audit-accent', 'text-audit-ink');
   }
@@ -5512,6 +5631,7 @@ function syncWizardWithSession() {
     // A saved line being edited keeps its hand-placed points; new ratings start with A and B pins
     setRouteMethod(getCurrentPathPoints().length >= 2 && currentSession.isEditingSavedEntry ? 'trace' : 'map');
     wizardStep = initialWizardStep(currentSession);
+    if (!currentSession.pairedWithFirst) pendingFirstSide = null;  // a different rating: drop any waiting footpath
     paramExpanded = new Set();
     paramNotesOpen = new Set(Object.keys(currentSession.notes || {}).filter(k => String(currentSession.notes[k] || '').trim()));
   }
@@ -5531,7 +5651,8 @@ function applyWizardStep() {
   renderWizardStepper();
   renderWizardNav();
   byId('wizard-nav')?.classList.toggle('step-hidden', wizardStep === WIZARD_STEPS.length);
-  if (wizardStep === 4) renderReviewSummary();
+  if (wizardStep === 4) { renderReviewSummary(); updateSubmitLabelForOtherSide(); }
+  if (wizardStep === 3) renderMonsoonCard('street');
   if (wizardStep === 1) setTimeout(() => { try { leafletMapInstance?.invalidateSize(); } catch (_) {} }, 60);
 }
 
@@ -5591,11 +5712,13 @@ function validateWizardStep(step) {
     if (!DENSITY_OPTIONS.includes(currentSession.density)) return wizardFail('Please choose the density level.', byId('select-density'));
     if (!ROAD_SIZE_IDS.includes(currentSession.roadSize)) return wizardFail('Please choose the road size.', byId('select-road-size'));
     if (!TIMING_SLOTS.some(t => t.id === currentSession.timingSlot)) return wizardFail('Please choose the time of day you walked it.', byId('timing-slot-buttons')?.querySelector('button'));
+    if (currentSession.sidesAnswered === false) return wizardFail('Please answer: are both sides of the road similar?', byId('road-sides-card'));
+    if (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side]) return wizardFail('Please tap the footpath you are rating.', byId('road-sides-field'));
     return true;
   }
   if (step === 3) {
-    if (currentSession.sidesAnswered === false) return wizardFail('Please answer: are both sides of the road similar?', byId('road-sides-card'));
-    if (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side]) return wizardFail('Please tap the footpath you are rating.', byId('road-sides-field'));
+    const monsoonGap = monsoonMissing('street');
+    if (monsoonGap.length && !getMissingParameters().length) return wizardFail(`Monsoon conditions: please answer ${monsoonGap.join(', ')}.`, byId('monsoon-card'));
     const missing = getMissingParameters();
     if (missing.length === 1 && missing[0].id === 'personal_safety' && currentSession.safetyDetail?.eyes !== null && currentSession.safetyDetail?.eyes !== undefined && !currentSession.safetyDetail?.lighting) {
       renderParameterCards();
@@ -5610,14 +5733,68 @@ function validateWizardStep(step) {
   return true;
 }
 
+let pendingFirstSide = null;  // first footpath, waiting while the opposite one is rated
+
+function shouldOfferOtherSide() {
+  return Boolean(currentSession && !pendingFirstSide && !isSessionReadOnly() && !currentSession.isEditingSavedEntry
+    && currentSession.sideMode === 'one' && currentSession.sideRole !== 'other' && SIDE_LABELS[currentSession.side]);
+}
+
 function wizardNext() {
   if (!validateWizardStep(wizardStep)) return;
+  if (wizardStep === 3 && shouldOfferOtherSide()) { openOtherSideModal(); return; }
   wizardGoTo(wizardStep + 1);
 }
-function wizardBack() { wizardGoTo(wizardStep - 1); }
+
+function wizardBack() {
+  // On the opposite footpath's ratings, Back returns to the first footpath
+  if (pendingFirstSide && wizardStep === 3) { backToFirstSide(); return; }
+  wizardGoTo(wizardStep - 1);
+}
+
+function openOtherSideModal() {
+  const m = byId('other-side-modal');
+  if (!m) { wizardGoTo(4); return; }
+  const opp = SIDE_OPPOSITE[currentSession.side];
+  const t = byId('other-side-modal-text');
+  if (t) t.textContent = opp ? `You rated the footpath ${SIDE_CHIP[currentSession.side].toLowerCase()}. Do you also want to rate the opposite one, ${SIDE_CHIP[opp].toLowerCase()}?` : 'Do you also want to rate the opposite footpath?';
+  m.classList.remove('hidden');
+  setTimeout(() => byId('other-side-yes')?.focus(), 30);
+}
+function closeOtherSideModal() { byId('other-side-modal')?.classList.add('hidden'); }
+
+function answerOtherSide(yes) {
+  closeOtherSideModal();
+  if (!yes) { wizardGoTo(4); return; }
+  const first = currentSession;
+  syncFormInputsToSession();
+  let second;
+  try { second = structuredClone(first); } catch (_) { second = JSON.parse(JSON.stringify(first)); }
+  second.submissionId = generatePrimaryReviewId();
+  second.side = SIDE_OPPOSITE[first.side] || null;
+  second.sideRole = 'other';
+  second.sideMode = 'one';
+  second.sidesAnswered = true;
+  second.pairedWithFirst = true;
+  pendingFirstSide = first;
+  currentSession = second;
+  renderFieldAuditView();          // opens on step 3 (its ratings)
+  wizardGoTo(3);
+  showBanner(`Now the opposite footpath, ${SIDE_CHIP[second.side] ? SIDE_CHIP[second.side].toLowerCase() : ''}. Your first answers are filled in: change what is different.`, 'info', 6000);
+}
+
+function backToFirstSide() {
+  if (!pendingFirstSide) return;
+  currentSession = pendingFirstSide;
+  pendingFirstSide = null;
+  renderFieldAuditView();
+  wizardGoTo(3);
+  showBanner('Back to the first footpath. The opposite footpath\'s answers were not kept.', 'info', 4500);
+}
 
 // Tapping a step: going back is always fine; going forward checks the steps in between
 function wizardJump(n) {
+  if (pendingFirstSide && n < 3) { backToFirstSide(); wizardGoTo(n); return; }
   if (n <= wizardStep) { wizardGoTo(n); return; }
   for (let s = wizardStep; s < n; s++) {
     if (!validateWizardStep(s)) { if (s !== wizardStep) wizardGoTo(s, { scroll: false }); return; }
@@ -5645,7 +5822,7 @@ function renderWizardStepper() {
       </ol>
       <div class="flex items-center gap-2">
         <div class="flex-1 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-audit-accent transition-all" style="width:${Math.round(((wizardStep - 1) / (WIZARD_STEPS.length - 1)) * 100)}%"></div></div>
-        <span class="text-[11px] font-semibold text-audit-muted tabular-nums whitespace-nowrap">${wizardStep === 3 ? `${rated + (currentSession?.sidesAnswered === false ? 0 : 1)} of ${PARAMETERS.length + 1} answered` : `Step ${wizardStep} of ${WIZARD_STEPS.length}`}</span>
+        <span class="text-[11px] font-semibold text-audit-muted tabular-nums whitespace-nowrap">${wizardStep === 3 ? `${rated} of ${PARAMETERS.length} rated${pendingFirstSide ? ' · opposite footpath' : ''}` : `Step ${wizardStep} of ${WIZARD_STEPS.length}`}</span>
       </div>
     </div>`;
 }
@@ -5670,12 +5847,13 @@ function renderReviewSummary() {
   const box = byId('review-summary');
   if (!box || !currentSession) return;
   const s = currentSession;
+  const pair = pendingFirstSide ? [pendingFirstSide, currentSession] : null;
   const score = computeSubmissionWeightedScore(s);
   const slot = (TIMING_SLOTS.find(t => t.id === s.timingSlot) || {}).label || '—';
-  const edit = n => `<button type="button" onclick="wizardGoTo(${n})" class="text-xs font-bold text-audit-slate underline hover:text-audit-ink">Edit</button>`;
+  const edit = n => `<button type="button" onclick="wizardJump(${n})" class="text-xs font-bold text-audit-slate underline hover:text-audit-ink">Edit</button>`;
   const row = (label, value) => `<div class="flex items-baseline justify-between gap-3 py-1.5"><span class="text-xs text-audit-muted">${label}</span><span class="text-sm font-semibold text-audit-ink text-right">${value}</span></div>`;
   // One row per parameter: name and weight, a horizontal bar, then what was picked
-  const params = PARAMETERS.map(p => {
+  const paramsFor = s => PARAMETERS.map(p => {
     const v = s.scores?.[p.id];
     const has = hasRecordedScore(v);
     const col = has ? scoreToColorHex(Number(v)) : '#9CA3AF';
@@ -5700,32 +5878,46 @@ function renderReviewSummary() {
         <div class="mt-1.5 text-xs text-audit-muted leading-snug">${detail}</div>
       </li>`;
   }).join('');
+  const scoreCard = (sess, title) => {
+    const sc = computeSubmissionWeightedScore(sess);
+    return `<div class="bg-white rounded-2xl border-2 shadow-xs px-5 py-4 flex items-center justify-between gap-3" style="border-color:${sc !== null ? scoreToColorHex(sc) : '#E5E7EB'}">
+          <div class="min-w-0">
+            <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-slate">${title}</div>
+            <div class="text-sm font-semibold text-audit-ink truncate">${escapeHtml(sess.roadName || 'This road')}</div>
+            ${sc !== null ? `<span class="inline-block mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-white" style="background:${scoreToColorHex(sc)}">${escapeHtml(getScoreBandLabel(sc))}</span>` : ''}
+          </div>
+          <div class="text-right shrink-0"><span class="text-4xl font-extrabold tabular-nums" style="color:${sc !== null ? scoreToColorHex(sc) : '#9CA3AF'}">${sc !== null ? sc.toFixed(1) : '—'}</span><span class="text-sm font-semibold text-audit-muted"> / 100</span></div>
+        </div>`;
+  };
+  const sideTitle = sess => SIDE_CHIP[sess.side] ? `Footpath ${SIDE_CHIP[sess.side].toLowerCase()}` : 'Your rating';
+  const params = paramsFor(s);
   box.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-5 space-y-4">
-        <div class="bg-white rounded-2xl border-2 shadow-xs px-5 py-4 flex items-center justify-between gap-3" style="border-color:${score !== null ? scoreToColorHex(score) : '#E5E7EB'}">
-          <div class="min-w-0">
-            <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-slate">Your rating</div>
-            <div class="text-sm font-semibold text-audit-ink truncate">${escapeHtml(s.roadName || 'This road')}</div>
-            ${score !== null ? `<span class="inline-block mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-white" style="background:${scoreToColorHex(score)}">${escapeHtml(getScoreBandLabel(score))}</span>` : ''}
-          </div>
-          <div class="text-right shrink-0"><span class="text-4xl font-extrabold tabular-nums" style="color:${score !== null ? scoreToColorHex(score) : '#9CA3AF'}">${score !== null ? score.toFixed(1) : '—'}</span><span class="text-sm font-semibold text-audit-muted"> / 100</span></div>
-        </div>
+        ${pair ? pair.map(x => scoreCard(x, sideTitle(x))).join('') : scoreCard(s, 'Your rating')}
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
           <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Where</span>${edit(1)}</div>
-          ${row('Road', escapeHtml(s.roadName || '—'))}${row('Neighbourhood', escapeHtml(s.locality || '—'))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}
+          ${row('Road', escapeHtml(s.roadName || '—'))}${s.startName || s.stopName ? row('From → to', escapeHtml(`${s.startName || 'A'} → ${s.stopName || 'B'}`)) : ''}${row('Neighbourhood', escapeHtml(s.locality || '—'))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}
           ${row('Route', `${computePathLengthMeters(getCurrentPathPoints()) || 0} m`)}
         </div>
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
           <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">About the road</span>${edit(2)}</div>
           ${row('Zoning', zoningBadgeHtml(normalizeZoningValue(s.zoning)))}${row('Density', escapeHtml(normalizeDensityValue(s.density)))}
           ${row('Road size', escapeHtml(roadSizeShort(s.roadSize) || '—'))}${row('Time of day', escapeHtml(slot))}
-          ${s.sideMode === 'one' && SIDE_LABELS[s.side] ? row('Side', escapeHtml(sideDescription(s))) : row('Sides', 'Both sides similar')}
+          ${pair ? row('Sides', 'Both footpaths, rated separately') : (s.sideMode === 'one' && SIDE_LABELS[s.side] ? row('Side', escapeHtml(sideDescription(s))) : row('Sides', 'Both sides similar'))}
         </div>
       </div>
-      <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
-        <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Ratings</span>${edit(3)}</div>
-        <ul class="divide-y divide-gray-100 mt-1">${params}</ul>
+      <div class="lg:col-span-7 space-y-4"><div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
+        ${pair ? `
+          <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${escapeHtml(sideTitle(pair[0]))}</span>
+            <button type="button" onclick="backToFirstSide()" class="text-xs font-bold text-audit-slate underline hover:text-audit-ink" title="Goes back to the first footpath; the opposite footpath's answers are not kept">Edit</button></div>
+          <ul class="divide-y divide-gray-100 mt-1">${paramsFor(pair[0])}</ul>
+          <div class="flex items-center justify-between mt-4 pt-3 border-t-2 border-audit-line"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${escapeHtml(sideTitle(pair[1]))}</span>${edit(3)}</div>
+          <ul class="divide-y divide-gray-100 mt-1">${params}</ul>`
+        : `<div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Ratings</span>${edit(3)}</div>
+        <ul class="divide-y divide-gray-100 mt-1">${params}</ul>`}
+      </div>
+      ${monsoonReviewHtml(s, 'wizardJump(3)')}
       </div>
     </div>`;
 }
@@ -6543,8 +6735,78 @@ function leftSideCode(pts, pair) {
   }, { code: null, d: -Infinity }).code;
 }
 
+// ---- Start and end place names (shown in the side diagram and with the rating) ----
+const placeNameCache = new Map();
+let placeNameLastCall = 0;
+
+async function reverseGeocodeName(p) {
+  const key = `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
+  if (placeNameCache.has(key)) return placeNameCache.get(key);
+  const firstPart = t => String(t || '').split(',')[0].trim();
+  let name = '';
+  if (useOlaMaps() && !olaSearchBroken) {
+    try {
+      const res = await fetch(`https://api.olamaps.io/places/v1/reverse-geocode?latlng=${p.lat},${p.lng}&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`);
+      if (res.ok) {
+        const d = await res.json();
+        const list = Array.isArray(d?.results) ? d.results : [];
+        // Prefer a landmark or building over a bare road name
+        const landmark = list.find(r => r && r.name && !/\b(road|rd|marg|lane|street|highway)\b/i.test(r.name));
+        name = (landmark || list[0] || {}).name || firstPart((list[0] || {}).formatted_address);
+      } else if (res.status === 401 || res.status === 403) markOlaRefused(new Error(`HTTP ${res.status}`));
+    } catch (_) {}
+  }
+  if (!name) {
+    try {
+      const wait = 1100 - (Date.now() - placeNameLastCall);  // Nominatim: one request a second
+      if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      placeNameLastCall = Date.now();
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=en&lat=${p.lat}&lon=${p.lng}`);
+      if (res.ok) {
+        const d = await res.json();
+        const a = d?.address || {};
+        name = d?.name || a.amenity || a.building || a.shop || a.office || a.public_building || a.road || firstPart(d?.display_name);
+      }
+    } catch (_) {}
+  }
+  name = String(name || '').trim().slice(0, 60);
+  if (name) placeNameCache.set(key, name);
+  return name;
+}
+
+// Fill currentSession.startName / stopName for the ends of the route, once per route
+function ensureEndpointNames() {
+  const session = currentSession;
+  if (!session || isSessionReadOnly()) return;
+  const pts = getCurrentPathPoints();
+  if (pts.length < 2) return;
+  const a = pts[0], b = pts[pts.length - 1];
+  const key = `${a.lat.toFixed(4)},${a.lng.toFixed(4)}|${b.lat.toFixed(4)},${b.lng.toFixed(4)}`;
+  if (session.endpointKey === key) return;
+  session.endpointKey = key;
+  const near = (p, q) => q && Number.isFinite(q.lat) && computePathLengthMeters([p, q]) <= 80;
+  const searched = (which, p) => {
+    const pick = addrPicks[which];
+    return pick && near(p, pick) && pick.name && !/^(Pin on the map|Start of your line|End of your line)$/.test(pick.name)
+      ? String(pick.name).split(',')[0].trim() : '';
+  };
+  const sName = searched('start', a), eName = searched('stop', b);
+  Promise.all([sName || reverseGeocodeName(a), eName || reverseGeocodeName(b)]).then(([n1, n2]) => {
+    if (currentSession !== session || session.endpointKey !== key) return;
+    session.startName = n1 || '';
+    session.stopName = n2 || '';
+    renderRoadSidesField();
+    if (wizardStep === 4) renderReviewSummary();
+  });
+}
+
+function shortPlace(name, max = 18) {
+  const t = String(name || '').trim();
+  return t.length > max ? t.slice(0, max - 1).trim() + '…' : t;
+}
+
 // Small diagram of the traced road, turned to match the map, with two tappable footpaths
-function sideDiagramSvg(pts, pair, selected, readOnly) {
+function sideDiagramSvg(pts, pair, selected, readOnly, names = {}) {
   const v = routeVectorMeters(pts);
   const leftCode = leftSideCode(pts, pair);
   if (!v || !leftCode) return '';
@@ -6583,13 +6845,15 @@ function sideDiagramSvg(pts, pair, selected, readOnly) {
     x = Math.max(anchor === 'end' ? 120 : 6, Math.min(anchor === 'start' ? W - 120 : W - 6, x));
     y = Math.max(12, Math.min(H - 16, y));
     const on = selected === code;
-    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="${on ? 800 : 700}" fill="#14181F" ${readOnly ? '' : `onclick="setRoadSide('${code}')" style="cursor:pointer"`}>${escapeHtml(SIDE_CHIP[code])}<tspan x="${x.toFixed(1)}" dy="12" font-size="9.5" font-weight="600" fill="#6B7280">${escapeHtml(SIDE_COMPASS[code])}</tspan></text>`;
+    const hand = sign > 0 ? 'your left' : 'your right';
+    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="${on ? 800 : 700}" fill="#14181F" ${readOnly ? '' : `onclick="setRoadSide('${code}')" style="cursor:pointer"`}>${escapeHtml(SIDE_CHIP[code])}<tspan x="${x.toFixed(1)}" dy="12" font-size="9.5" font-weight="600" fill="#6B7280">${hand}, walking A → B</tspan></text>`;
   };
-  // Start/Stop words sit just past the ends of the road, along its line
+  // A and B (the real places) sit just past the ends of the road, along its line
   const endLabel = (word, sign) => {
-    let [x, y] = pt(sign * (L + 25), 0).split(',').map(Number);
-    x = Math.max(16, Math.min(W - 16, x)); y = Math.max(10, Math.min(H - 4, y + 3.5));
-    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#14181F">${word}</text>`;
+    let [x, y] = pt(sign * (L + 24), 0).split(',').map(Number);
+    const anchor = x < 60 ? 'start' : (x > W - 60 ? 'end' : 'middle');
+    x = Math.max(4, Math.min(W - 4, x)); y = Math.max(10, Math.min(H - 4, y + 3.5));
+    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="800" fill="#14181F">${escapeHtml(word)}</text>`;
   };
   const [sx, sy] = pt(-L - 2, 0).split(',').map(Number);
   const [ex, ey] = pt(L + 2, 0).split(',').map(Number);
@@ -6598,9 +6862,11 @@ function sideDiagramSvg(pts, pair, selected, readOnly) {
       <line x1="${pt(-L, 0).split(',')[0]}" y1="${pt(-L, 0).split(',')[1]}" x2="${pt(L, 0).split(',')[0]}" y2="${pt(L, 0).split(',')[1]}" stroke="#FDC700" stroke-width="1.5" stroke-dasharray="7 6"/>
       ${arrow(-34, 6, roadHalf / 2)}${arrow(34, -6, -roadHalf / 2)}
       ${fp(leftCode, 1)}${fp(rightCode, -1)}
-      <circle cx="${sx}" cy="${sy}" r="7" fill="#FDC700" stroke="#14181F" stroke-width="2"/>
-      <circle cx="${ex}" cy="${ey}" r="7" fill="#14181F" stroke="#FFFFFF" stroke-width="2"/>
-      ${endLabel('Start', -1)}${endLabel('Stop', 1)}
+      <circle cx="${sx}" cy="${sy}" r="8" fill="#16A34A" stroke="#FFFFFF" stroke-width="2"/>
+      <text x="${sx}" y="${(sy + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#FFFFFF">A</text>
+      <circle cx="${ex}" cy="${ey}" r="8" fill="#DC2626" stroke="#FFFFFF" stroke-width="2"/>
+      <text x="${ex}" y="${(ey + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#FFFFFF">B</text>
+      ${endLabel(shortPlace(names.start) || 'Start', -1)}${endLabel(shortPlace(names.stop) || 'Stop', 1)}
       ${label(leftCode, 1)}${label(rightCode, -1)}
       <g transform="translate(${W - 18},20)"><path d="M0,-11 L5,4 L0,1 L-5,4 Z" fill="#14181F"/><text x="0" y="16" text-anchor="middle" font-size="9" font-weight="800" fill="#14181F">N</text></g>
     </svg>`;
@@ -6707,6 +6973,8 @@ function renderRoadSidesField() {
   }
   const pair = routeSidePair(getCurrentPathPoints());
   if (currentSession.side && (!pair || !pair.includes(currentSession.side))) currentSession.side = null;
+  const sNames = { start: currentSession.startName || '', stop: currentSession.stopName || '' };
+  if (!readOnly && getCurrentPathPoints().length >= 2) ensureEndpointNames();
   const chip = (on, label, sub, onclick) => `<button type="button" role="radio" aria-checked="${on}" ${readOnly ? 'disabled' : ''} onclick="${onclick}"
       class="px-3.5 py-3 rounded-xl border text-left transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accentSoft border-audit-ink ring-1 ring-audit-ink' : 'bg-white border-gray-300 hover:border-gray-400 hover:bg-gray-50'}">
         <span class="block text-sm font-bold text-audit-ink">${label}</span>
@@ -6724,13 +6992,20 @@ function renderRoadSidesField() {
     } else {
       html += `<div class="rounded-xl border border-audit-line bg-gray-50 p-3 space-y-1">
           <div class="text-[11px] font-bold text-audit-slate">${isOther ? 'Tap the footpath you are rating.' : 'Tap the footpath that is worse.'}
-            <span class="font-semibold text-audit-muted">The road is drawn the way it runs on the map, from Start to Stop.</span></div>
-          <div class="flex justify-center">${sideDiagramSvg(getCurrentPathPoints(), pair, currentSession.side, readOnly)}</div>
-          <div class="text-[11px] text-center font-bold ${currentSession.side ? 'text-audit-ink' : 'text-audit-muted'}">${currentSession.side ? `Selected: ${SIDE_CHIP[currentSession.side]} (${SIDE_COMPASS[currentSession.side]})` : 'No footpath selected yet'}</div>
+            <span class="font-semibold text-audit-muted">The road is drawn the way it runs on the map.</span></div>
+          <div class="text-[11px] text-audit-ink flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold">A</span>
+            <span class="font-semibold">${escapeHtml(sNames.start || 'Where you started')}</span>
+            <span class="text-audit-muted">→</span>
+            <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-extrabold">B</span>
+            <span class="font-semibold">${escapeHtml(sNames.stop || 'Where you stopped')}</span>
+          </div>
+          <div class="flex justify-center">${sideDiagramSvg(getCurrentPathPoints(), pair, currentSession.side, readOnly, sNames)}</div>
+          <div class="text-[11px] text-center font-bold ${currentSession.side ? 'text-audit-ink' : 'text-audit-muted'}">${currentSession.side ? `Selected: ${SIDE_CHIP[currentSession.side]}, on ${currentSession.side === leftSideCode(getCurrentPathPoints(), pair) ? 'your left' : 'your right'} walking from ${escapeHtml(sNames.start || 'A')} to ${escapeHtml(sNames.stop || 'B')}` : 'No footpath selected yet'}</div>
         </div>
         <p class="text-[11px] text-audit-muted">${isOther
-          ? 'This rating is for the other side of the road. Change anything that is different from your first rating.'
-          : 'Answer the rest of the form for this footpath. After you submit, you can rate the other side too if you like.'}</p>`;
+          ? 'This rating is for the opposite footpath. Your first answers are filled in: change anything that is different.'
+          : 'You will rate this footpath first. After its ratings you can rate the opposite footpath too, before submitting.'}</p>`;
     }
   }
   box.innerHTML = html;
@@ -6742,8 +7017,7 @@ function renderRoadSidesField() {
 function renderOtherSideQuestion() {
   const box = byId('other-side-question');
   if (!box || !currentSession) return;
-  const show = !isSessionReadOnly() && !currentSession.isEditingSavedEntry
-    && currentSession.sideMode === 'one' && currentSession.sideRole !== 'other' && SIDE_LABELS[currentSession.side];
+  const show = false;  // replaced by the question after the ratings (openOtherSideModal)
   box.classList.toggle('hidden', !show);
   if (!show) { currentSession.alsoRateOtherSide = false; box.innerHTML = ''; updateSubmitLabelForOtherSide(); return; }
   const yes = Boolean(currentSession.alsoRateOtherSide);
@@ -6771,7 +7045,7 @@ function setAlsoRateOtherSide(val) {
 function updateSubmitLabelForOtherSide() {
   const label = byId('submit-btn-label');
   if (!label || isSubmittingAudit || currentSession?.isEditingSavedEntry) return;
-  label.textContent = currentSession?.alsoRateOtherSide ? 'Submit and rate the opposite footpath' : 'Submit rating';
+  label.textContent = pendingFirstSide ? 'Submit both footpaths' : 'Submit rating';
 }
 
 function setRoadSideMode(mode) {
@@ -7464,6 +7738,7 @@ function renderParameterCards() {
       </article>`;
   }).join('');
   renderWizardStepper();
+  renderMonsoonCard('street');
 }
 
 function getMissingParameters() {
@@ -7675,17 +7950,33 @@ function renderAnalyticsView() {
     const accGood = accRoads.filter(v => v >= 80).length;
     const litGood = litRoads.filter(v => v >= 75).length;
 
-    // Change over time, per road (needs 2+ ratings)
+    // Change over time. Only ratings of the SAME stretch (routes overlapping by half or more) and the
+    // same side of the road are compared, so a rating of a different part of the road isn't
+    // mistaken for the road getting better or worse.
     const trendRows = [];
     roadGroups.forEach(subs => {
       const scored = subs
-        .map(x => ({ sub: x, score: computeSubmissionWeightedScore(x) }))
-        .filter(x => hasRecordedScore(x.score))
+        .map(x => ({ sub: x, score: computeSubmissionWeightedScore(x), pts: Array.isArray(x.pathCoords) ? x.pathCoords : [] }))
+        .filter(x => hasRecordedScore(x.score) && x.pts.length >= 2)
         .sort((a, b) => String(a.sub.auditDate || '').localeCompare(String(b.sub.auditDate || '')) ||
                         String(a.sub.createdAt || '').localeCompare(String(b.sub.createdAt || '')));
       if (scored.length < 2) return;
-      const first = Number(scored[0].score), last = Number(scored[scored.length - 1].score);
-      trendRows.push({ name: scored[scored.length - 1].sub.roadName || 'Road', first, last, delta: last - first });
+      const sideKey = x => (x.sub.sideMode === 'one' && x.sub.side) ? x.sub.side : 'both';
+      const sameStretch = (a, b) => sideKey(a) === sideKey(b)
+        && Math.max(overlapShare(a.pts, [b.pts]), overlapShare(b.pts, [a.pts])) >= 0.5;
+      // Group ratings into stretches: each rating joins the first group it overlaps
+      const groups = [];
+      scored.forEach(x => {
+        const g = groups.find(grp => grp.some(y => sameStretch(x, y)));
+        if (g) g.push(x); else groups.push([x]);
+      });
+      const withChange = groups.filter(g => g.length >= 2 && String(g[0].sub.auditDate) !== String(g[g.length - 1].sub.auditDate));
+      withChange.forEach((g, gi) => {
+        const first = Number(g[0].score), last = Number(g[g.length - 1].score);
+        const name = (g[g.length - 1].sub.roadName || 'Road') + (withChange.length > 1 ? ` (stretch ${gi + 1})` : '')
+          + (sideKey(g[0]) !== 'both' ? ` · ${sideDescription(g[0].sub)}` : '');
+        trendRows.push({ name, first, last, delta: last - first });
+      });
     });
     const improvedRows = trendRows.filter(r => r.delta >= 5).sort((a, b) => b.delta - a.delta).slice(0, 3);
     const declinedRows = trendRows.filter(r => r.delta <= -5).sort((a, b) => a.delta - b.delta).slice(0, 3);
@@ -7695,7 +7986,7 @@ function renderAnalyticsView() {
       'Score spread': 'Good is 70 or more, Moderate 40 to 69.9, Poor below 40, using each road\'s median score.',
       'Strengths and gaps': 'The parameters with the highest and lowest median ratings across all rated roads.',
       'Access and lighting': 'Accessibility is how easy the road is for wheelchairs, prams and older people. Lighting comes from the personal safety rating.',
-      'Change over time': 'Compares a road\'s earlier ratings with its newer ones. Roads need ratings on different dates to appear here.',
+      'Change over time': 'Compares earlier and newer ratings of the same stretch and side of a road, walked on different dates. Ratings of different parts of a road are not compared.',
       'Temporal Personal Safety Analysis': 'Personal safety combines eyes on the street (people, shops and activity around you) and lighting, split by the time of day the rating was made.'
     };
     const cardShell = (eyebrow, title, body, hint = CARD_HINTS[eyebrow] || '') => `
@@ -7787,7 +8078,7 @@ function renderAnalyticsView() {
         ? waitingMsg('Shows once a road has been rated more than once.')
         : (improvedRows.length || declinedRows.length)
           ? `<div>${improvedRows.map(r => trendRow(r, true)).join('')}${declinedRows.map(r => trendRow(r, false)).join('')}</div>
-             <p class="text-[11px] text-audit-muted">First rating compared with the latest. Only changes of 5 points or more are shown.</p>`
+             <p class="text-[11px] text-audit-muted">The first rating of a stretch compared with its latest, on the same stretch and side of the road. Only changes of 5 points or more are shown.</p>`
           : waitingMsg('No road has changed by 5 points or more yet.'));
 
     // ---- Temporal Personal Safety: how safety, eyes on street and lighting change through the day ----
@@ -7888,6 +8179,63 @@ function renderAnalyticsView() {
               <span class="shrink-0 tabular-nums text-[11px] text-audit-muted">${fmt1(r.dayMed)} → ${fmt1(r.darkMed)} <strong class="text-red-600">▼ ${fmt1(r.delta)}</strong></span>
             </div>`).join('')}</div>` : ''}
         </div>`;
+    // ---- Seasons: how walkability changes through the year ----
+    const seasonSubs = savedEntries.map(item => item.submission).filter(sub => sub && isRatingCurrent(sub));
+    const seasonStats = SEASONS.map(se => {
+      const subs = seasonSubs.filter(sub => seasonOf(sub.auditDate) === se.id);
+      const overall = subs.map(sub => computeSubmissionWeightedScore(sub)).filter(v => hasRecordedScore(v)).map(Number);
+      const byParam = {};
+      PARAMETERS.forEach(p => {
+        const vals = subs.map(sub => sub.scores?.[p.id]).filter(v => hasRecordedScore(v)).map(Number);
+        byParam[p.id] = vals.length ? computeMedian(vals) : null;
+      });
+      return { ...se, count: overall.length, median: overall.length ? computeMedian(overall) : null, byParam };
+    });
+    const seasonTile = st => `
+      <div class="rounded-xl border border-audit-line bg-gray-50/70 p-3 space-y-1.5">
+        <div class="flex items-baseline justify-between gap-2"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${st.label}</span><span class="text-[10px] text-audit-muted">${st.range}</span></div>
+        <div class="text-xl font-extrabold tabular-nums" style="color:${st.median !== null ? scoreToColorHex(st.median) : '#94A3B8'}">${st.median !== null ? `${fmt1(st.median)} <span class="text-xs font-semibold text-audit-muted">/ 100</span>` : '—'}</div>
+        <div class="w-full h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${st.median !== null ? Math.max(2, st.median) : 0}%;background:${st.median !== null ? scoreToColorHex(st.median) : '#CBD5E1'}"></div></div>
+        <div class="text-[11px] text-audit-muted tabular-nums">${st.count} rating${st.count === 1 ? '' : 's'}${st.count > 0 && st.count < MIN_TILE_SAMPLE ? ' · early data' : ''}</div>
+      </div>`;
+    const seasonParamTable = `
+      <details class="text-xs">
+        <summary class="cursor-pointer font-bold text-audit-slate underline">By parameter</summary>
+        <div class="overflow-x-auto mt-2">
+          <table class="w-full text-left tabular-nums">
+            <thead><tr class="text-[10px] uppercase tracking-wider text-audit-muted"><th class="py-1 pr-2 font-bold">Parameter</th>${SEASONS.map(se => `<th class="py-1 px-2 font-bold text-right">${se.label}</th>`).join('')}</tr></thead>
+            <tbody>${PARAMETERS.map(p => `<tr class="border-t border-gray-100"><td class="py-1.5 pr-2 font-semibold text-audit-ink">${escapeHtml(p.name)}</td>${seasonStats.map(st => {
+              const v = st.byParam[p.id];
+              return `<td class="py-1.5 px-2 text-right font-extrabold" style="color:${v !== null ? scoreToColorHex(v) : '#94A3B8'}">${v !== null ? fmt1(v) : '—'}</td>`;
+            }).join('')}</tr>`).join('')}</tbody>
+          </table>
+        </div>
+      </details>`;
+    const seasonHtml = cardShell('Seasons', 'How walkability changes through the year',
+      seasonStats.every(st => st.count === 0)
+        ? waitingMsg('Shows once roads have been rated.')
+        : `<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">${seasonStats.map(seasonTile).join('')}</div>
+           ${(() => {
+             const ms = summarizeMonsoon(seasonSubs.filter(sub => monsoonApplies(sub.auditDate) && sub.monsoon && sub.monsoon.water).map(sub => sub.monsoon)
+               .concat((typeof junctionRatings !== 'undefined' ? junctionRatings : []).filter(r => r.monsoon && ratingAgeDays(r) <= RATING_MAX_AGE_DAYS).map(r => r.monsoon)));
+             if (!ms) return `<div class="monsoon-card rounded-xl px-3.5 py-3 text-xs text-sky-950"><div class="monsoon-rain" aria-hidden="true"></div><span class="relative">Monsoon conditions (waterlogging, slippery surfaces, hazards) show here once roads are rated in the monsoon.</span></div>`;
+             const pct = v => `${Math.round(v * 100)}%`;
+             return `<div class="monsoon-card rounded-xl px-3.5 py-3 space-y-2">
+               <div class="monsoon-rain" aria-hidden="true"></div>
+               <div class="relative flex items-center justify-between gap-2"><span class="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-sky-950">${RAIN_ICON.replace('w-5 h-5', 'w-4 h-4')}Monsoon conditions</span>
+                 <span class="text-lg font-extrabold tabular-nums text-sky-950">${ms.median !== null ? ms.median.toFixed(0) : '—'}<span class="text-xs font-semibold"> / 100</span></span></div>
+               <div class="relative grid grid-cols-2 sm:grid-cols-4 gap-2 text-sky-950">
+                 <div><div class="text-xl font-extrabold tabular-nums">${pct(ms.waterlogShare)}</div><div class="text-[11px]">waterlog ankle-deep or more</div></div>
+                 <div><div class="text-xl font-extrabold tabular-nums">${pct(ms.slipperyShare)}</div><div class="text-[11px]">slippery along much of it</div></div>
+                 <div class="col-span-2"><div class="text-[11px] font-bold">Most reported hazards</div><div class="text-xs">${ms.topHazards.length ? escapeHtml(ms.topHazards.join(' · ')) : 'None reported'}</div></div>
+               </div>
+               <p class="relative text-[11px] text-sky-900/80">From ${ms.count} monsoon rating${ms.count === 1 ? '' : 's'} of roads and junctions. A separate monsoon score: it doesn't change walkability scores.</p>
+             </div>`;
+           })()}
+           ${seasonParamTable}
+           <p class="text-[11px] text-audit-muted">Medians of individual ratings, grouped by the date the road was walked. Ratings older than two years are not counted.</p>`,
+      'Groups ratings by the season the road was walked in: monsoon 1 June to 15 October, winter 16 October to 15 March, summer 16 March to 31 May.');
+
     const temporalSafetyHtml = cardShell('Temporal Personal Safety Analysis', 'How safe streets feel at different times of day',
       !anySafetyData
         ? waitingMsg('Shows once roads have personal safety ratings.')
@@ -8133,6 +8481,10 @@ function renderAnalyticsView() {
 
       ${temporalSafetyHtml}
 
+      ${seasonHtml}
+
+      ${junctionAnalysisHtml(cardShell, waitingMsg)}
+
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
         <div class="lg:col-span-7">${neighbourhoodHtml}</div>
         <div class="lg:col-span-5 space-y-5">${accLitHtml}${trendHtml}</div>
@@ -8232,9 +8584,13 @@ function computeContributionStats(uid) {
 
   const neighbourhoods = new Set(mine.map(sub => canonicalNeighbourhood(sub.locality)).filter(Boolean));
   const slots = new Set(mine.map(sub => sub.timingSlot).filter(Boolean));
-  const afterDark = mine.filter(sub => sub.timingSlot === 'evening' || sub.timingSlot === 'night').length;
-  const activeDays = new Set(mine.map(sub => sub.auditDate).filter(Boolean));
-  const lastDate = mine.map(sub => sub.auditDate || '').sort().pop() || '';
+  const afterDark = mine.filter(sub => sub.timingSlot === 'evening' || sub.timingSlot === 'night').length
+    + (typeof junctionRatings !== 'undefined' ? junctionRatings : []).filter(r => r.userId === uid && (r.timingSlot === 'evening' || r.timingSlot === 'night')).length;
+  // Junction ratings count too
+  const myJunctions = (typeof junctionRatings !== 'undefined' ? junctionRatings : []).filter(r => r.userId && r.userId === uid);
+  const junctionIds = new Set(myJunctions.map(r => String(r.junctionId)).filter(id => id && id !== 'null'));
+  const activeDays = new Set(mine.map(sub => sub.auditDate).concat(myJunctions.map(r => r.auditDate)).filter(Boolean));
+  const lastDate = mine.map(sub => sub.auditDate || '').concat(myJunctions.map(r => r.auditDate || '')).sort().pop() || '';
 
   // Roads this person put on the map (their audit is the earliest on that road)
   let roadsMapped = 0;
@@ -8265,6 +8621,9 @@ function computeContributionStats(uid) {
     medianScoreGiven: computeMedian(scores),
     rank: standing.rank,
     contributors: standing.contributors,
+    junctions: junctionIds.size,
+    junctionReviews: myJunctions.length,
+    totalAudits: mine.length + myJunctions.length,
     cityShare: all.length ? mine.length / all.length : 0
   };
 }
@@ -8503,8 +8862,8 @@ function renderAccountView() {
       ${statTile('Contributor rank', st.rank ? `#${st.rank}` : '—', `${st.rank ? `by roads, of ${st.contributors} contributor${st.contributors === 1 ? '' : 's'}` : 'Submit an audit to get ranked'} · <button type="button" onclick="openLeaderboard()" class="font-bold text-audit-ink underline">Leaderboard</button>`)}
       ${statTile('Neighbourhoods', st.neighbourhoods, st.neighbourhoodNames.slice(0, 3).map(escapeHtml).join(', ') || 'None yet')}
       ${statTile('After-dark audits', st.afterDark, 'Evening and night ratings are rare and valuable')}
-      ${statTile('Active days', st.activeDays, st.lastDate ? `Last audit ${escapeHtml(formatReportDate(st.lastDate))}` : 'No audits yet')}
-      ${statTile('Share of city data', `${(st.cityShare * 100).toFixed(st.cityShare > 0 && st.cityShare < 0.1 ? 1 : 0)}%`, hasRecordedScore(st.medianScoreGiven) ? `Your median score given: ${fmtScore1(st.medianScoreGiven)}` : 'Of all audits in the database')}
+      ${statTile('Active days', st.activeDays, (st.lastDate ? `Last audit ${escapeHtml(formatReportDate(st.lastDate))}` : 'No audits yet') + ` · ${(st.cityShare * 100).toFixed(st.cityShare > 0 && st.cityShare < 0.1 ? 1 : 0)}% of city street data`)}
+      ${statTile('Junctions rated', st.junctions, st.junctionReviews ? `${st.junctionReviews} junction rating${st.junctionReviews === 1 ? '' : 's'}` : 'Rate how safe a junction is to cross')}
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
@@ -8712,10 +9071,10 @@ function buildCertificateData() {
     stats: [
       { label: 'Roads reviewed', value: st.roads },
       { label: 'Km reviewed', value: formatKm(st.uniqueMeters) },
-      { label: 'Audits', value: st.reviews },
+      { label: 'Audits', value: st.totalAudits },
+      { label: 'Junctions rated', value: st.junctions },
       { label: 'New roads added', value: st.roadsMapped },
-      { label: 'Neighbourhoods', value: st.neighbourhoods },
-      { label: 'After-dark audits', value: st.afterDark }
+      { label: 'Neighbourhoods', value: st.neighbourhoods }
     ],
     rank: st.rank,
     contributors: st.contributors,
@@ -9044,17 +9403,30 @@ function computeLeaderboardRows() {
     const at = String(sub.createdAt || sub.auditDate || '');
     if (at >= row.lastAt) { row.lastAt = at; row.lastName = String(sub.reviewerName || '').trim(); }
   });
+  // Junction ratings: count as audits, plus the number of different junctions
+  (typeof junctionRatings !== 'undefined' ? junctionRatings : []).forEach(jr => {
+    if (!jr.userId) return;
+    const uid = String(jr.userId);
+    if (!byUser.has(uid)) byUser.set(uid, { uid, audits: 0, roads: new Map(), lastName: '', lastAt: '' });
+    const row = byUser.get(uid);
+    row.audits += 1;
+    row.junctions = row.junctions || new Set();
+    row.junctions.add(String(jr.junctionId));
+    const at = String(jr.createdAt || jr.auditDate || '');
+    if (at >= row.lastAt) { row.lastAt = at; row.lastName = String(jr.reviewerName || '').trim(); }
+  });
   return Array.from(byUser.values()).map(r => ({
     uid: r.uid,
     audits: r.audits,
     roads: r.roads.size,
     meters: Array.from(r.roads.values()).reduce((a, b) => a + b, 0),
-    fallbackName: r.lastName
+    fallbackName: r.lastName,
+    junctions: r.junctions ? r.junctions.size : 0
   }));
 }
 
 function sortLeaderboardRows(rows, key = leaderboardSort) {
-  const val = r => key === 'km' ? r.meters : (key === 'audits' ? r.audits : r.roads);
+  const val = r => key === 'km' ? r.meters : (key === 'audits' ? r.audits : (key === 'junctions' ? r.junctions : r.roads));
   const sorted = rows.slice().sort((a, b) =>
     val(b) - val(a) || b.roads - a.roads || b.meters - a.meters || b.audits - a.audits || a.uid.localeCompare(b.uid));
   // Only a full tie (same main figure, roads, km and audits) shares a rank: 1, 2, 2, 4
@@ -9083,7 +9455,7 @@ function leaderboardVisibleRows() {
 }
 
 function setLeaderboardSort(key) {
-  leaderboardSort = ['roads', 'km', 'audits'].includes(key) ? key : 'roads';
+  leaderboardSort = ['roads', 'km', 'audits', 'junctions'].includes(key) ? key : 'roads';
   refreshLeaderboardCard();
 }
 
@@ -9106,7 +9478,8 @@ function buildLeaderboardCardHtml() {
   if (leaderboardState === 'idle') setTimeout(() => loadLeaderboardNames(), 0);
   const me = currentUserId();
   const all = loadSavedSubmissions();
-  const anonCount = all.filter(item => !item.submission?.userId).length;
+  const anonCount = all.filter(item => !item.submission?.userId).length
+    + (typeof junctionRatings !== 'undefined' ? junctionRatings : []).filter(r => !r.userId).length;
   const rowsAll = leaderboardVisibleRows();
   // Ties make ranks repeat, so cut by position, not by rank
   const limit = leaderboardExpanded ? LEADERBOARD_MAX : LEADERBOARD_TOP;
@@ -9118,13 +9491,14 @@ function buildLeaderboardCardHtml() {
 
   const metric = r => leaderboardSort === 'km'
     ? formatKm(r.meters)
-    : (leaderboardSort === 'audits' ? `${r.audits}` : `${r.roads}`);
-  const metricLabel = leaderboardSort === 'km' ? 'distinct km' : (leaderboardSort === 'audits' ? 'audits' : 'roads');
+    : (leaderboardSort === 'audits' ? `${r.audits}` : (leaderboardSort === 'junctions' ? `${r.junctions}` : `${r.roads}`));
+  const metricLabel = leaderboardSort === 'km' ? 'distinct km' : (leaderboardSort === 'audits' ? 'audits' : (leaderboardSort === 'junctions' ? 'junctions' : 'roads'));
   const sub = r => {
     const bits = [];
     if (leaderboardSort !== 'roads') bits.push(`${r.roads} road${r.roads === 1 ? '' : 's'}`);
     if (leaderboardSort !== 'km') bits.push(formatKm(r.meters));
     if (leaderboardSort !== 'audits') bits.push(`${r.audits} audit${r.audits === 1 ? '' : 's'}`);
+    if (leaderboardSort !== 'junctions' && r.junctions) bits.push(`${r.junctions} junction${r.junctions === 1 ? '' : 's'}`);
     return bits.join(' · ');
   };
   const rankBadge = rank => rank <= 3
@@ -9177,7 +9551,7 @@ function buildLeaderboardCardHtml() {
             : (leaderboardSort === 'audits' ? 'Every rating submitted counts, including repeat ratings of the same road.' : 'The number of different roads someone has rated. Ties are broken by kilometres, then ratings.'))}</h3>
         </div>
         <div class="self-start sm:self-auto flex items-center gap-0.5 p-0.5 rounded-full border border-audit-line" role="group" aria-label="Rank by">
-          ${sortBtn('roads', 'Roads')}${sortBtn('km', 'Kilometres')}${sortBtn('audits', 'Audits')}
+          ${sortBtn('roads', 'Roads')}${sortBtn('km', 'Kilometres')}${sortBtn('audits', 'Audits')}${sortBtn('junctions', 'Junctions')}
         </div>
       </div>
       ${body}
@@ -9439,7 +9813,26 @@ function buildAdminFlagsHtml() {
 // 12. SUBMIT RATING & PUBLISH TO MAP DASHBOARD
 // =======================================================================
 
-async function submitCurrentRoadAudit() {
+// Submit, or with a waiting first footpath, submit both footpaths (first, then the opposite one
+// on the same road)
+async function submitRatingFlow() {
+  if (!pendingFirstSide || isSubmittingAudit || currentSession?.isEditingSavedEntry) return submitCurrentRoadAudit();
+  const second = currentSession, first = pendingFirstSide;
+  syncFormInputsToSession();
+  currentSession = first;
+  const r1 = await submitCurrentRoadAudit({ chain: true });
+  if (!r1) { currentSession = second; renderFieldAuditView(); return; }
+  pendingFirstSide = null;
+  second.isExistingRoad = true;
+  second.roadId = r1.roadId;
+  second.roadName = r1.sub.roadName;
+  second.locality = r1.sub.locality;
+  second.pathCoords = r1.sub.pathCoords.map(p => ({ ...p }));
+  currentSession = second;
+  await submitCurrentRoadAudit({ pairedWith: r1 });
+}
+
+async function submitCurrentRoadAudit(opts = {}) {
   try {
     if (isSessionReadOnly()) {
       requireSignedInForExistingEdit();
@@ -9528,6 +9921,12 @@ async function submitCurrentRoadAudit() {
     }
 
     if (!validateParametersComplete(true)) return;
+    const monsoonGapAtSubmit = monsoonMissing('street');
+    if (monsoonGapAtSubmit.length) {
+      wizardGoTo(3, { scroll: false });
+      wizardFail(`Monsoon conditions: please answer ${monsoonGapAtSubmit.join(', ')}.`, byId('monsoon-card'));
+      return;
+    }
 
     isSubmittingAudit = true;
     setSubmitButtonVisualState('submitting');
@@ -9542,8 +9941,7 @@ async function submitCurrentRoadAudit() {
     // New audits belong to the signed-in account (if any); edits keep the original contributor.
     const ownerUserId = wasEditingSavedEntry ? (currentSession.userId || null) : currentUserId();
 
-    const continueToOtherSide = !wasEditingSavedEntry && Boolean(currentSession.alsoRateOtherSide)
-      && currentSession.sideMode === 'one' && currentSession.sideRole !== 'other';
+    const continueToOtherSide = false;  // the opposite footpath is now rated before submitting
     const finalizedSub = normalizeSubmission({
       ...currentSession,
       submissionId: primaryReviewId,
@@ -9555,6 +9953,8 @@ async function submitCurrentRoadAudit() {
       pathCoords: pts,
       startCoord: pts[0],
       stopCoord: pts[pts.length - 1],
+      // monsoon answers only for visits in the monsoon
+      monsoon: monsoonApplies(currentSession.auditDate) ? normalizeMonsoon(currentSession.monsoon) : {},
       reviewerName: resolvedReviewerName,
       userId: ownerUserId,
       createdAt: wasEditingSavedEntry && currentSession.createdAt ? currentSession.createdAt : new Date().toISOString()
@@ -9585,6 +9985,10 @@ async function submitCurrentRoadAudit() {
       : computeSubmissionWeightedScore(finalizedSub);
 
     const cloudResult = await upsertSubmissionToSupabase(finalizedSub, medianRating, wasEditingSavedEntry);
+    if (opts.chain) {  // first of two footpaths: the second is submitted next
+      isSubmittingAudit = false;
+      return { sub: finalizedSub, roadId: assignedRoadId, cloudResult };
+    }
 
     applyFiltersAndRender();
     if (currentView === 'saved') renderSavedRoadsView();
@@ -9612,13 +10016,14 @@ async function submitCurrentRoadAudit() {
       ? ''
       : (isSignedIn() ? ' Added to your contributions.' : ' Tip: create a free account to track your contributions.');
     const successMsg = `Submitted "${finalizedSub.roadName}" (${finalizedSub.submissionId} · Road #${assignedRoadId} · ${scoreLabel}). ${syncNote}${contributionNote}`;
-    showBanner(successMsg, 'success', 6000);
-    if (continueToOtherSide && SIDE_LABELS[finalizedSub.side]) {
-      startOtherSideRating(finalizedSub.submissionId);
-      showBanner('Saved. Now rate the opposite footpath: your answers are filled in, so change only what is different.', 'success', 7000);
-      return;
+    if (wasEditingSavedEntry) {
+      showBanner(successMsg, 'success', 6000);
+      return { sub: finalizedSub, roadId: assignedRoadId, cloudResult };
     }
-    showSubmitFeedbackCard(successMsg, 'success', { reportSubmissionId: finalizedSub.submissionId, mapSubmissionId: finalizedSub.submissionId });
+    // A window that stays until closed, so it isn't missed (especially on phones)
+    const items = (opts.pairedWith ? [opts.pairedWith] : []).concat([{ sub: finalizedSub, roadId: assignedRoadId, cloudResult }]);
+    showSubmitSuccess(items, contributionNote.trim());
+    return { sub: finalizedSub, roadId: assignedRoadId, cloudResult };
   } catch (err) {
     isSubmittingAudit = false;
     setSubmitButtonVisualState('idle');
@@ -9639,6 +10044,66 @@ function toggleSubmissionInspection(submissionId) {
     expandedSubmissionIds.add(idStr);
   }
   renderSavedRoadsView();
+}
+
+// ---- Success window after submitting ----
+function showSubmitSuccess(items, contributionNote) {
+  const m = byId('submit-success-modal'), body = byId('submit-success-body');
+  if (!m || !body) return;
+  const both = items.length > 1;
+  const allSynced = items.every(it => it.cloudResult && it.cloudResult.ok);
+  const firstId = items[0].sub.submissionId;
+  const isJunction = Boolean(items[0].junction);
+  body.innerHTML = `
+    <div class="flex flex-col items-center text-center gap-2">
+      <span class="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow">
+        <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+      </span>
+      <h2 id="submit-success-title" class="text-xl font-extrabold text-audit-ink">${isJunction ? 'Junction rating submitted' : (both ? 'Both footpaths submitted' : 'Rating submitted')}</h2>
+      <p class="text-sm text-audit-muted">${escapeHtml(isJunction ? items[0].sub.junctionName : items[0].sub.roadName)} · thank you for ${isJunction ? 'checking it' : 'walking it'}.</p>
+    </div>
+    <div class="space-y-2.5 mt-4">
+      ${items.map(it => {
+        const sc = it.junction ? computeJunctionScore(it.sub) : computeSubmissionWeightedScore(it.sub);
+        const title = it.junction ? 'Junction safety' : (it.sub.sideMode === 'one' && SIDE_CHIP[it.sub.side] ? `Footpath ${SIDE_CHIP[it.sub.side].toLowerCase()}` : 'Whole road');
+        return `<div class="rounded-2xl border border-audit-line bg-gray-50 px-4 py-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0"><div class="text-sm font-bold text-audit-ink truncate">${escapeHtml(title)}</div>
+              <div class="text-[11px] text-audit-muted tabular-nums">${escapeHtml(it.sub.submissionId)}</div></div>
+            <div class="text-right shrink-0"><span class="text-2xl font-extrabold tabular-nums" style="color:${sc !== null ? scoreToColorHex(sc) : '#9CA3AF'}">${sc !== null ? sc.toFixed(1) : '—'}</span><span class="text-xs text-audit-muted"> / 100</span></div>
+          </div>
+          ${`<button type="button" onclick="${it.junction ? 'downloadJunctionReport' : 'successDownload'}(this, '${escapeAttr(it.sub.submissionId)}')"
+            class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-audit-ink/20 text-sm font-extrabold text-audit-ink hover:bg-gray-100">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"></path></svg>
+            <span>Download report card (PDF)</span>
+          </button>`}
+        </div>`;
+      }).join('')}
+    </div>
+    <p class="text-[11px] text-center mt-3 ${allSynced ? 'text-emerald-800' : 'text-amber-800'}">${allSynced ? 'Saved to the shared database.' : 'Saved in this browser. It will be shared when the connection works again.'}${contributionNote ? ' ' + escapeHtml(contributionNote) : ''}</p>
+    <div class="grid grid-cols-2 gap-2.5 mt-4">
+      <button type="button" onclick="closeSubmitSuccess(); ${isJunction ? `focusJunctionOnMap(${Number(items[0].sub.junctionId)})` : `seeSubmissionOnMap('${escapeAttr(firstId)}')`}" class="px-4 py-3 rounded-xl bg-audit-ink text-audit-accent text-sm font-extrabold hover:bg-gray-800">View on map</button>
+      <button type="button" onclick="closeSubmitSuccess()" class="px-4 py-3 rounded-xl bg-audit-accent text-audit-ink text-sm font-extrabold hover:bg-audit-accentHover">${isJunction ? 'Rate another junction' : 'Rate another road'}</button>
+    </div>`;
+  hideBanner();
+  m.classList.remove('hidden');
+  setTimeout(() => m.querySelector('button')?.focus(), 30);
+}
+
+function closeSubmitSuccess() {
+  byId('submit-success-modal')?.classList.add('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function successDownload(btn, id) {
+  const label = btn?.querySelector('span');
+  const old = label ? label.textContent : '';
+  if (label) label.textContent = 'Preparing PDF…';
+  if (btn) btn.disabled = true;
+  try { await downloadReportCard(id); } finally {
+    if (label) label.textContent = old;
+    if (btn) btn.disabled = false;
+  }
 }
 
 // "View on Map" after submitting: open the map on the road just rated
@@ -10089,6 +10554,7 @@ function showMoreSavedResults() {
 }
 
 function renderSavedRoadsView() {
+  if (typeof renderJunctionSubmissions === 'function') setTimeout(renderJunctionSubmissions, 0);
   const container = byId('saved-roads-list');
   if (!container) return;
 
@@ -10286,6 +10752,7 @@ function jumpToReviewFromFilter(event) {
 }
 
 async function loadSavedRoadForEditing(submissionId) {
+  if (typeof setRateKind === 'function') setRateKind('street');
   const session = await verifyAdminSession('edit saved submissions');
   if (!session) return;
   const saved = loadSavedSubmissions();
@@ -10597,3 +11064,1162 @@ function initApp() {
 }
 
 window.addEventListener('DOMContentLoaded', initApp);
+
+// =======================================================================
+// JUNCTIONS: rating how safe it is to cross where roads meet
+// Stored apart from street ratings (Supabase table junction_audits), so the street maths
+// (road parts, trends, leaderboard) never mixes the two.
+// =======================================================================
+const JUNCTION_PARAMETERS = [
+  { id: 'j_crossings', name: 'Marked crossings on every arm', weight: 15,
+    hint: 'Is there a clear zebra or marked crossing on each road that meets here?',
+    levels: [
+      { score: 100, title: 'Every arm has a clear crossing', criteria: 'Fresh zebra or marked crossings on every road that meets here, where people actually want to cross.' },
+      { score: 70, title: 'Most arms', criteria: 'Crossings on most arms; one is missing or badly placed.' },
+      { score: 40, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
+      { score: 10, title: 'None', criteria: 'No marked crossings at all: people cross wherever they can.' }
+    ] },
+  { id: 'j_signal', name: 'Pedestrian signal and waiting time', weight: 15,
+    hint: 'Do people on foot get their own time to cross, and how long do they wait?',
+    levels: [
+      { score: 100, title: 'Walk signal, short wait', criteria: 'A pedestrian signal (ideally with a countdown); you wait under a minute and get enough time to cross.' },
+      { score: 70, title: 'Signal, long wait or short green', criteria: 'There is a pedestrian signal, but the wait is long (over a minute) or the green is too short to finish crossing.' },
+      { score: 40, title: 'No walk signal, traffic slows', criteria: 'No pedestrian phase; you cross in gaps, helped by slow traffic or a traffic warden.' },
+      { score: 10, title: 'No signal, fast traffic', criteria: 'No signal and fast, continuous traffic: you have to dodge vehicles.' }
+    ] },
+  { id: 'j_distance', name: 'Crossing distance and refuge islands', weight: 15,
+    hint: 'How far do you have to cross in one go, and is there somewhere safe to wait in the middle?',
+    levels: [
+      { score: 100, title: 'Short, or with refuges', criteria: 'Short crossings (about two lanes), or wide roads have a refuge island big enough to wait on.' },
+      { score: 70, title: 'Medium', criteria: 'Some wide crossings, but refuges where they matter most.' },
+      { score: 40, title: 'Wide, poor refuges', criteria: 'Wide roads with refuges that are missing, too small or blocked.' },
+      { score: 10, title: 'Very wide, no refuge', criteria: 'Many lanes to cross in one go, with nowhere to stop.' }
+    ] },
+  { id: 'j_turning', name: 'Vehicle turning speed', weight: 15,
+    hint: 'How fast do turning vehicles cut across the crossings? Wide corners and free left turns make them fast.',
+    levels: [
+      { score: 100, title: 'Slow turns', criteria: 'Tight corners or raised crossings / speed tables: vehicles turn slowly and give way.' },
+      { score: 70, title: 'Mostly slow', criteria: 'Most turns are slow; one corner lets vehicles turn quickly.' },
+      { score: 40, title: 'Fast turns', criteria: 'Wide corners or free left turns: vehicles turn fast across people crossing.' },
+      { score: 10, title: 'Free left slip lanes', criteria: 'High-speed slip lanes cut through the crossings; vehicles rarely slow down.' }
+    ] },
+  { id: 'j_ramps', name: 'Kerb ramps and level crossings', weight: 10,
+    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath at the crossings?',
+    levels: [
+      { score: 100, title: 'Ramps at every crossing', criteria: 'Ramps at every crossing, lined up with it, flush with the road, ideally with tactile paving.' },
+      { score: 70, title: 'Most crossings', criteria: 'Ramps at most crossings; some are steep or slightly off.' },
+      { score: 40, title: 'Few, steep or blocked', criteria: 'Only a few ramps, or they are steep, broken or blocked.' },
+      { score: 10, title: 'None, high kerbs', criteria: 'No ramps: high kerbs you have to step or lift over.' }
+    ] },
+  { id: 'j_visibility', name: 'Visibility and sightlines', weight: 10,
+    hint: 'Can drivers and people crossing see each other in time?',
+    levels: [
+      { score: 100, title: 'Clear views', criteria: 'Drivers and people crossing see each other clearly from every direction.' },
+      { score: 70, title: 'Mostly clear', criteria: 'Mostly clear, with one spot partly hidden.' },
+      { score: 40, title: 'Partly blocked', criteria: 'Parked vehicles, hoardings or stalls hide people waiting to cross.' },
+      { score: 10, title: 'Crossings hidden', criteria: 'You cannot see oncoming traffic until you step into the road.' }
+    ] },
+  { id: 'j_corners', name: 'Clear corners (no parking or encroachment)', weight: 10,
+    hint: 'Is there room to wait at the corners, or are they taken over by parking, vendors or garbage?',
+    levels: [
+      { score: 100, title: 'Corners clear', criteria: 'Corners are clear, with room for a group to wait.' },
+      { score: 70, title: 'Minor obstruction', criteria: 'A little clutter, but you can still wait on the footpath.' },
+      { score: 40, title: 'Pushed into the road', criteria: 'Parking, vendors or garbage push people waiting into the road.' },
+      { score: 10, title: 'Corners taken over', criteria: 'Corners are fully occupied: nowhere safe to wait.' }
+    ] },
+  { id: 'j_lighting', name: 'Lighting at night', weight: 10,
+    hint: 'Are the crossings lit well after dark? Choose "Can\'t tell" if you visited in daylight.',
+    levels: [
+      { score: 100, title: 'Well lit', criteria: 'Crossings and corners are brightly and evenly lit.' },
+      { score: 70, title: 'Mostly lit', criteria: 'Mostly lit, with a darker corner or crossing.' },
+      { score: 40, title: 'Patchy', criteria: 'Some lights, but several dark crossings or corners.' },
+      { score: 10, title: 'Dark', criteria: 'Little or no lighting at the crossings.' },
+      { score: null, title: "Can't tell (visited in daylight)", criteria: 'Left out of the score.' }
+    ] }
+];
+const JUNCTION_TYPES = [
+  { id: 'signal', label: 'Traffic signals' },
+  { id: 'none', label: 'No signals' },
+  { id: 'roundabout', label: 'Roundabout or rotary' },
+  { id: 'police', label: 'Traffic police' }
+];
+const JUNCTION_ARMS = [
+  { id: '3', label: '3 roads (T or Y)' },
+  { id: '4', label: '4 roads' },
+  { id: '5plus', label: '5 or more' }
+];
+const JUNCTION_SAME_M = 35;           // ratings this close count as the same junction
+const JUNCTION_CACHE_KEY = 'sow_junction_audits_v1';
+const JUNCTION_STEPS = [
+  { n: 1, label: 'Where', short: 'Where' },
+  { n: 2, label: 'About the junction', short: 'About' },
+  { n: 3, label: 'Rate', short: 'Rate' },
+  { n: 4, label: 'Check & submit', short: 'Check' }
+];
+
+let rateKind = 'street';              // which form Submit rating shows: 'street' | 'junction'
+let junctionRatings = [];             // all junction ratings (normalized)
+let allJunctions = [];                // grouped by junction
+let junctionSession = null;
+let jnStep = 1;
+let jnDirty = false;
+let jnMap = null, jnMarker = null, jnExistingLayer = null;
+let jnSearchResults = [];
+let jnExpanded = new Set();
+let junctionLayerGroup = null;
+let junctionTableMissing = false;
+
+function blankJunctionSession() {
+  return {
+    kind: 'junction',
+    submissionId: generatePrimaryReviewId().replace(/^REV-/, 'JCT-'),
+    junctionId: null,
+    junctionName: '',
+    point: null,
+    auditDate: getTodayIsoDate(),
+    timingSlot: null,
+    junctionType: null,
+    arms: null,
+    scores: {},
+    answered: {},
+    notes: {},
+    reviewerName: '',
+    userId: null,
+    createdAt: null,
+    monsoon: {}
+  };
+}
+
+function normalizeJunctionRating(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw.point || {};
+  const lat = Number(p.lat ?? raw.lat), lng = Number(p.lng ?? raw.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const scores = {}, answered = {};
+  JUNCTION_PARAMETERS.forEach(pm => {
+    const v = raw.scores?.[pm.id];
+    if (v === null && raw.answered?.[pm.id]) { scores[pm.id] = null; answered[pm.id] = true; }
+    else if (hasRecordedScore(v)) { scores[pm.id] = Number(v); answered[pm.id] = true; }
+  });
+  return {
+    kind: 'junction',
+    submissionId: String(raw.submissionId || raw.id || ''),
+    junctionId: Number.isFinite(Number(raw.junctionId)) ? Number(raw.junctionId) : null,
+    junctionName: String(raw.junctionName || '').slice(0, 120),
+    point: { lat, lng },
+    auditDate: typeof raw.auditDate === 'string' ? raw.auditDate.slice(0, 10) : '',
+    timingSlot: TIMING_SLOTS.some(t => t.id === raw.timingSlot) ? raw.timingSlot : null,
+    junctionType: JUNCTION_TYPES.some(t => t.id === raw.junctionType) ? raw.junctionType : null,
+    arms: JUNCTION_ARMS.some(a => a.id === raw.arms) ? raw.arms : null,
+    scores, answered,
+    notes: raw.notes && typeof raw.notes === 'object' ? { ...raw.notes } : {},
+    reviewerName: String(raw.reviewerName || '').slice(0, 60),
+    userId: raw.userId || null,
+    createdAt: raw.createdAt || '',
+    monsoon: raw.monsoon && typeof raw.monsoon === 'object' && raw.monsoon.water ? normalizeMonsoon(raw.monsoon) : null
+  };
+}
+
+// Weighted score over the parameters that were rated (lighting "can't tell" is left out)
+function computeJunctionScore(rec) {
+  let sum = 0, w = 0;
+  JUNCTION_PARAMETERS.forEach(pm => {
+    const v = rec?.scores?.[pm.id];
+    if (hasRecordedScore(v)) { sum += Number(v) * pm.weight; w += pm.weight; }
+  });
+  return w > 0 ? sum / w : null;
+}
+
+function readJunctionCache() {
+  try { const a = JSON.parse(localStorage.getItem(JUNCTION_CACHE_KEY) || '[]'); return Array.isArray(a) ? a.map(normalizeJunctionRating).filter(Boolean) : []; } catch (_) { return []; }
+}
+function writeJunctionCache() {
+  try { localStorage.setItem(JUNCTION_CACHE_KEY, JSON.stringify(junctionRatings)); } catch (_) {}
+}
+
+// Group ratings into junctions; each junction's score is the median of its current ratings
+function rebuildJunctions() {
+  const byId = new Map();
+  junctionRatings.forEach(r => {
+    const id = Number(r.junctionId);
+    if (!Number.isFinite(id)) return;
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push(r);
+  });
+  allJunctions = Array.from(byId.entries()).map(([id, recs]) => {
+    recs.sort((a, b) => String(b.auditDate).localeCompare(String(a.auditDate)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+    const current = recs.filter(r => ratingAgeDays(r) <= RATING_MAX_AGE_DAYS);
+    const lat = recs.reduce((s, r) => s + r.point.lat, 0) / recs.length;
+    const lng = recs.reduce((s, r) => s + r.point.lng, 0) / recs.length;
+    const scores = current.map(computeJunctionScore).filter(v => hasRecordedScore(v));
+    const paramMedians = {};
+    JUNCTION_PARAMETERS.forEach(pm => {
+      const vals = current.map(r => r.scores[pm.id]).filter(v => hasRecordedScore(v));
+      paramMedians[pm.id] = vals.length ? computeMedian(vals) : null;
+    });
+    const latest = recs[0];
+    return {
+      junctionId: id, name: latest.junctionName || `Junction #${id}`, point: { lat, lng },
+      junctionType: latest.junctionType, arms: latest.arms,
+      ratings: recs, ratingCount: current.length, median: scores.length ? computeMedian(scores) : null,
+      paramMedians, lastRatedDate: latest.auditDate, stale: current.length === 0
+    };
+  }).sort((a, b) => a.junctionId - b.junctionId);
+}
+
+function nearestJunction(p, maxM = JUNCTION_SAME_M) {
+  let best = null, bestD = maxM;
+  allJunctions.forEach(j => { const d = computePathLengthMeters([p, j.point]); if (d <= bestD) { bestD = d; best = j; } });
+  return best;
+}
+
+async function loadJunctionRatings() {
+  const cached = readJunctionCache();
+  junctionRatings = cached;
+  if (isSupabaseReady()) {
+    try {
+      const { data, error } = await withTimeout(supabaseClient.from('junction_audits').select('*').order('updated_at', { ascending: false }), DATA_LOAD_TIMEOUT_MS, 'Loading junctions');
+      if (error) throw error;
+      const byId = new Map();
+      (data || []).forEach(row => {
+        const rec = normalizeJunctionRating({ ...(row.audit_json || {}), submissionId: row.id, junctionId: row.junction_id, userId: row.user_id || row.audit_json?.userId });
+        if (rec && rec.submissionId) byId.set(rec.submissionId, rec);
+      });
+      // keep ratings saved only in this browser (not yet synced) as well
+      cached.forEach(r => { if (!byId.has(r.submissionId) && r.localOnly) byId.set(r.submissionId, r); });
+      junctionRatings = Array.from(byId.values());
+      junctionTableMissing = false;
+    } catch (err) {
+      junctionTableMissing = /junction_audits|does not exist|schema cache|relation/i.test(String(err?.message || ''));
+    }
+  }
+  writeJunctionCache();
+  rebuildJunctions();
+  renderJunctionLayer();
+  if (currentView === 'analytics') renderAnalyticsView();
+  if (currentView === 'saved') renderJunctionSubmissions();
+  if (currentView === 'account' && typeof renderAccountView === 'function') { try { renderAccountView(); } catch (_) {} }
+}
+
+// ---- Map: junctions drawn above the roads as concentric circles ----
+function junctionIconHtml(color, faded) {
+  return `<div class="jn-icon${faded ? ' jn-faded' : ''}" style="--jc:${color}"><span></span></div>`;
+}
+
+function renderJunctionLayer() {
+  if (!leafletMap || !window.L) return;
+  try {
+    if (!leafletMap.getPane('junctionPane')) {
+      const pane = leafletMap.createPane('junctionPane');
+      pane.style.zIndex = 640;  // above road lines (overlay pane is 400), below popups
+    }
+    if (!junctionLayerGroup) junctionLayerGroup = window.L.layerGroup().addTo(leafletMap);
+    junctionLayerGroup.clearLayers();
+    const q = (byId('search-road-input')?.value || '').trim().toLowerCase();
+    allJunctions.forEach(j => {
+      if (q && !j.name.toLowerCase().includes(q)) return;
+      const color = j.stale ? '#9CA3AF' : scoreToColorHex(j.median);
+      const m = window.L.marker([j.point.lat, j.point.lng], {
+        pane: 'junctionPane', keyboard: true, title: `${j.name} (junction)`,
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale), iconSize: [24, 24], iconAnchor: [12, 12] })
+      });
+      m.bindPopup(() => junctionPopupHtml(j), { maxWidth: 300, minWidth: 256 });
+      m.on('click', () => dismissRoadTapHint && dismissRoadTapHint());
+      junctionLayerGroup.addLayer(m);
+      m._sowJunctionId = j.junctionId;
+    });
+  } catch (_) {}
+}
+
+function junctionPopupHtml(j) {
+  const type = (JUNCTION_TYPES.find(t => t.id === j.junctionType) || {}).label;
+  const arms = (JUNCTION_ARMS.find(a => a.id === j.arms) || {}).label;
+  const rows = JUNCTION_PARAMETERS.map(pm => {
+    const v = j.paramMedians[pm.id];
+    return `<div class="flex items-center justify-between gap-2 text-[11px]"><span class="text-audit-slate truncate">${escapeHtml(pm.name)}</span>
+      <span class="font-extrabold tabular-nums shrink-0" style="color:${v !== null ? scoreToColorHex(v) : '#9CA3AF'}">${v !== null ? Number(v).toFixed(0) : '—'}</span></div>`;
+  }).join('');
+  return `
+    <div class="p-3.5 space-y-2 text-audit-ink" style="min-width:256px">
+      <div>
+        <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Junction #${j.junctionId}${type ? ' · ' + escapeHtml(type) : ''}${arms ? ' · ' + escapeHtml(arms) : ''}</div>
+        <div class="text-sm font-extrabold leading-snug">${escapeHtml(j.name)}</div>
+      </div>
+      <div class="flex items-center justify-between gap-3 rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
+        <span class="text-[11px] font-semibold text-audit-slate">Junction safety score</span>
+        <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(j.median)}">${j.median !== null ? j.median.toFixed(1) + ' / 100' : 'Unscored'}</span>
+      </div>
+      <div class="space-y-0.5">${rows}</div>
+      ${monsoonStripHtml(summarizeMonsoon(j.ratings.filter(r => r.monsoon && ratingAgeDays(r) <= RATING_MAX_AGE_DAYS).map(r => r.monsoon)))}
+      <div class="text-[11px] text-audit-muted">${j.ratingCount} rating${j.ratingCount === 1 ? '' : 's'}${j.lastRatedDate ? ` · last rated ${escapeHtml(formatReportDate(j.lastRatedDate))}` : ''}${j.stale ? ' · no ratings in 2 years' : ''}</div>
+      <button type="button" onclick="rateExistingJunction(${j.junctionId})" class="w-full py-1.5 px-3 rounded-lg bg-audit-ink hover:bg-gray-800 text-audit-accent text-xs font-extrabold">Rate this junction →</button>
+    </div>`;
+}
+
+function focusJunctionOnMap(junctionId) {
+  const j = allJunctions.find(x => x.junctionId === Number(junctionId));
+  switchAppMode('dashboard');
+  setTimeout(() => {
+    if (!leafletMap || !j) return;
+    leafletMap.setView([j.point.lat, j.point.lng], 17);
+    junctionLayerGroup?.eachLayer(l => { if (l._sowJunctionId === j.junctionId) l.openPopup(); });
+  }, 250);
+}
+
+// ---- Choosing what to rate ----
+function maybeAskRateKind() {
+  if (currentSession?.isEditingSavedEntry) return;
+  const streetBusy = hasUnsavedAuditChanges();
+  const jnBusy = rateKind === 'junction' && jnDirty;
+  if (streetBusy || jnBusy) return;
+  byId('rate-kind-modal')?.classList.remove('hidden');
+}
+function closeRateKindModal() { byId('rate-kind-modal')?.classList.add('hidden'); }
+
+function chooseRateKind(kind) {
+  closeRateKindModal();
+  setRateKind(kind);
+}
+
+function setRateKind(kind) {
+  rateKind = kind === 'junction' ? 'junction' : 'street';
+  document.body.classList.toggle('rate-junction', rateKind === 'junction');
+  const h = byId('submit-title-text');
+  if (h) h.textContent = rateKind === 'junction' ? 'Rate how safe a junction is to cross.' : 'Rate the walkability of a road.';
+  const t = byId('submit-time-chip-text');
+  if (t) t.textContent = rateKind === 'junction' ? 'About 3 minutes' : 'About 5 minutes';
+  if (rateKind === 'junction') {
+    if (!junctionSession) { junctionSession = blankJunctionSession(); jnStep = 1; }
+    renderJunctionForm();
+  } else {
+    setTimeout(() => { try { leafletMapInstance?.invalidateSize(); } catch (_) {} }, 60);
+  }
+}
+
+function rateExistingJunction(junctionId) {
+  const j = allJunctions.find(x => x.junctionId === Number(junctionId));
+  if (!j) return;
+  leafletMap?.closePopup();
+  switchAppMode('audit');
+  junctionSession = blankJunctionSession();
+  junctionSession.junctionId = j.junctionId;
+  junctionSession.junctionName = j.name;
+  junctionSession.point = { ...j.point };
+  junctionSession.junctionType = j.junctionType;
+  junctionSession.arms = j.arms;
+  jnStep = 2;
+  jnDirty = false;
+  setRateKind('junction');
+}
+
+// ---- The junction form ----
+function jnMarkDirty() { jnDirty = true; }
+
+function renderJunctionForm() {
+  const s = junctionSession;
+  if (!s) return;
+  document.querySelectorAll('#junction-form [data-jstep]').forEach(el => {
+    el.classList.toggle('step-hidden', Number(el.dataset.jstep) !== jnStep);
+  });
+  const bar = byId('jn-editing-bar');
+  if (bar) {
+    bar.classList.toggle('hidden', !s.isEditing);
+    if (s.isEditing) bar.innerHTML = `<div class="rounded-2xl bg-audit-accentSoft border border-audit-accent px-4 py-3 text-xs sm:text-sm text-audit-ink flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <span><strong class="font-extrabold">Editing junction rating</strong> ${escapeHtml(s.submissionId)} · by ${escapeHtml(s.reviewerName || 'Anonymous')}</span>
+      <button type="button" onclick="cancelJunctionEdit()" class="self-start sm:self-auto px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-gray-300 hover:bg-gray-50">Cancel editing</button></div>`;
+  }
+  // stepper
+  const stepper = byId('jn-stepper');
+  if (stepper) stepper.innerHTML = `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-3 sm:px-4 py-2.5 space-y-2">
+      <ol class="grid grid-cols-4 gap-1.5">${JUNCTION_STEPS.map(st => {
+        const on = st.n === jnStep, done = st.n < jnStep;
+        return `<li><button type="button" onclick="jnJump(${st.n})" ${on ? 'aria-current="step"' : ''} class="w-full flex items-center gap-1.5 sm:gap-2 rounded-xl px-1.5 sm:px-2.5 py-1.5 text-left transition ${on ? 'bg-audit-accentSoft ring-1 ring-audit-accent' : 'hover:bg-gray-50'}">
+          <span class="w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-extrabold ${done ? 'bg-emerald-600 text-white' : (on ? 'bg-audit-ink text-audit-accent' : 'bg-gray-100 text-audit-slate')}">${done ? '✓' : st.n}</span>
+          <span class="min-w-0 text-[11px] sm:text-xs font-bold ${on ? 'text-audit-ink' : 'text-audit-slate'} truncate"><span class="sm:hidden">${st.short}</span><span class="hidden sm:inline">${st.label}</span></span></button></li>`;
+      }).join('')}</ol>
+      <div class="flex items-center gap-2"><div class="flex-1 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-audit-accent transition-all" style="width:${Math.round(((jnStep - 1) / 3) * 100)}%"></div></div>
+        <span class="text-[11px] font-semibold text-audit-muted tabular-nums">${jnStep === 3 ? `${JUNCTION_PARAMETERS.filter(p => s.answered[p.id]).length} of ${JUNCTION_PARAMETERS.length} rated` : `Step ${jnStep} of 4`}</span></div>
+    </div>`;
+  // step 1
+  const nameIn = byId('jn-name'); if (nameIn && document.activeElement !== nameIn) nameIn.value = s.junctionName || '';
+  const dateIn = byId('jn-date'); if (dateIn) { dateIn.value = s.auditDate || ''; dateIn.max = getTodayIsoDate(); }
+  const where = byId('jn-where-note');
+  if (where) {
+    const existing = s.junctionId ? allJunctions.find(j => j.junctionId === s.junctionId) : null;
+    where.innerHTML = !s.point
+      ? 'Tap the centre of the junction on the map, or search for it.'
+      : (existing ? `<strong>${escapeHtml(existing.name)}</strong> is already on the map (${existing.ratingCount} rating${existing.ratingCount === 1 ? '' : 's'}). Your rating will be added to it.`
+                  : 'New junction. Drag the pin if it is not quite at the centre.');
+  }
+  if (jnStep === 1) setTimeout(initJunctionMap, 30);
+  // step 2
+  const chips = (list, cur, fn) => list.map(o => `<button type="button" role="radio" aria-checked="${cur === o.id}" onclick="${fn}('${o.id}')"
+      class="px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold transition ${cur === o.id ? 'bg-audit-accentSoft border-audit-ink ring-1 ring-audit-ink text-audit-ink' : 'bg-white border-gray-300 text-audit-slate hover:bg-gray-50'}">${escapeHtml(o.label)}</button>`).join('');
+  const typeBox = byId('jn-type'); if (typeBox) typeBox.innerHTML = chips(JUNCTION_TYPES, s.junctionType, 'jnSetType');
+  const armsBox = byId('jn-arms'); if (armsBox) armsBox.innerHTML = chips(JUNCTION_ARMS, s.arms, 'jnSetArms');
+  const slotBox = byId('jn-slot'); if (slotBox) slotBox.innerHTML = chips(TIMING_SLOTS.map(t => ({ id: t.id, label: t.label })), s.timingSlot, 'jnSetSlot');
+  const rev = byId('jn-reviewer'); if (rev && document.activeElement !== rev) rev.value = s.reviewerName || '';
+  // step 3
+  if (jnStep === 3) { renderJunctionParams(); renderMonsoonCard('junction'); }
+  // step 4
+  if (jnStep === 4) renderJunctionReview();
+  // nav
+  const nav = byId('jn-nav');
+  if (nav) nav.innerHTML = `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-lg px-3 sm:px-4 py-2.5 flex items-center justify-between gap-3">
+      <button type="button" onclick="jnBack()" ${jnStep === 1 ? 'disabled' : ''} class="px-4 py-2.5 rounded-xl text-sm font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 disabled:opacity-40">Back</button>
+      ${jnStep < 4
+        ? `<button type="button" onclick="jnNext()" class="px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover">Next: ${escapeHtml(JUNCTION_STEPS[jnStep].label)} →</button>`
+        : `<button id="jn-submit-btn" type="button" onclick="submitJunctionRating()" class="px-5 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover">${s.isEditing ? 'Save changes' : 'Submit junction rating'}</button>`}
+    </div>`;
+}
+
+function jnSetType(v) { junctionSession.junctionType = v; jnMarkDirty(); renderJunctionForm(); }
+function jnSetArms(v) { junctionSession.arms = v; jnMarkDirty(); renderJunctionForm(); }
+function jnSetSlot(v) { junctionSession.timingSlot = v; jnMarkDirty(); renderJunctionForm(); }
+function jnInput(field, v) { junctionSession[field] = v; jnMarkDirty(); }
+
+function jnFail(msg, el) {
+  showBanner(msg, 'warn');
+  if (el) setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus?.(); } catch (_) {} }, 60);
+  return false;
+}
+function jnValidate(step) {
+  const s = junctionSession;
+  if (step === 1) {
+    if (!s.point) return jnFail('Please tap the junction on the map, or search for it.', byId('jn-map'));
+    if (!String(s.junctionName || '').trim()) return jnFail('Please give the junction a name, e.g. "SV Road and Linking Road".', byId('jn-name'));
+    if (s.auditDate > getTodayIsoDate()) return jnFail('The date cannot be in the future.', byId('jn-date'));
+  }
+  if (step === 2) {
+    if (!s.junctionType) return jnFail('Please choose how the junction is controlled.', byId('jn-type'));
+    if (!s.arms) return jnFail('Please choose how many roads meet here.', byId('jn-arms'));
+    if (!s.timingSlot) return jnFail('Please choose the time of day you were there.', byId('jn-slot'));
+  }
+  if (step === 3) {
+    const missing = JUNCTION_PARAMETERS.filter(p => !s.answered[p.id]);
+    if (missing.length) { renderJunctionParams(); return jnFail(`${missing.length} still to rate: ${missing.map(p => p.name).slice(0, 2).join(', ')}${missing.length > 2 ? '…' : ''}.`, byId(`jn-card-${missing[0].id}`)); }
+    const gap = monsoonMissing('junction');
+    if (gap.length) { renderMonsoonCard('junction'); return jnFail(`Monsoon conditions: please answer ${gap.join(', ')}.`, byId('jn-monsoon-card')); }
+  }
+  return true;
+}
+function jnGoTo(n) {
+  jnStep = Math.max(1, Math.min(4, n));
+  hideBanner();
+  renderJunctionForm();
+  const top = byId('jn-stepper');
+  if (top) window.scrollTo({ top: Math.max(0, top.getBoundingClientRect().top + window.scrollY - 8), behavior: 'smooth' });
+}
+function jnNext() { if (jnValidate(jnStep)) jnGoTo(jnStep + 1); }
+function jnBack() { jnGoTo(jnStep - 1); }
+function jnJump(n) {
+  if (n <= jnStep) { jnGoTo(n); return; }
+  for (let st = jnStep; st < n; st++) if (!jnValidate(st)) { if (st !== jnStep) jnGoTo(st); return; }
+  jnGoTo(n);
+}
+
+// Step 1 map: one pin at the centre of the junction
+function initJunctionMap() {
+  const el = byId('jn-map');
+  if (!el || !window.L || el.offsetParent === null) return;
+  if (!jnMap) {
+    jnMap = window.L.map(el, { center: [19.076, 72.8777], zoom: 12, zoomControl: true });
+    window.L.tileLayer(TILE_CONFIGS.street.url, { maxZoom: 19, attribution: TILE_CONFIGS.street.attribution }).addTo(jnMap);
+    jnExistingLayer = window.L.layerGroup().addTo(jnMap);
+    jnMap.on('click', e => placeJunctionPin({ lat: e.latlng.lat, lng: e.latlng.lng }));
+  }
+  jnMap.invalidateSize();
+  jnExistingLayer.clearLayers();
+  allJunctions.forEach(j => {
+    window.L.marker([j.point.lat, j.point.lng], { interactive: true, title: j.name,
+      icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(j.stale ? '#9CA3AF' : scoreToColorHex(j.median), j.stale), iconSize: [20, 20], iconAnchor: [10, 10] }) })
+      .on('click', () => placeJunctionPin({ ...j.point }))
+      .bindTooltip(`${j.name} (rated)`, { direction: 'top', offset: [0, -10] })
+      .addTo(jnExistingLayer);
+  });
+  const p = junctionSession?.point;
+  if (p) {
+    if (!jnMarker) {
+      jnMarker = window.L.marker([p.lat, p.lng], { draggable: true, zIndexOffset: 1000,
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: '<div class="jn-icon jn-pick" style="--jc:#14181F"><span></span></div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(jnMap);
+      jnMarker.on('dragend', ev => placeJunctionPin(ev.target.getLatLng(), true));
+    } else jnMarker.setLatLng([p.lat, p.lng]);
+    if (!jnMap._sowCentredOn || jnMap._sowCentredOn !== `${p.lat},${p.lng}`) { jnMap.setView([p.lat, p.lng], Math.max(jnMap.getZoom(), 17)); jnMap._sowCentredOn = `${p.lat},${p.lng}`; }
+  } else if (jnMarker) { jnMap.removeLayer(jnMarker); jnMarker = null; }
+}
+
+function placeJunctionPin(latlng, dragged = false) {
+  const s = junctionSession;
+  if (!s) return;
+  const p = { lat: Number(latlng.lat), lng: Number(latlng.lng) };
+  if (!isPointWithinMMR(p)) { showBanner('Please choose a junction inside the Mumbai region.', 'warn'); initJunctionMap(); return; }
+  jnMarkDirty();
+  const existing = nearestJunction(p);
+  if (existing) {
+    s.junctionId = existing.junctionId;
+    s.point = { ...existing.point };
+    s.junctionName = existing.name;
+    if (!s.junctionType) s.junctionType = existing.junctionType;
+    if (!s.arms) s.arms = existing.arms;
+  } else {
+    const wasExisting = s.junctionId;
+    s.junctionId = null;
+    s.point = p;
+    if (wasExisting) s.junctionName = '';
+    if (!String(s.junctionName || '').trim()) {
+      reverseGeocodeName(p).then(n => {
+        if (junctionSession === s && !String(s.junctionName || '').trim() && n) { s.junctionName = `Junction near ${n}`; renderJunctionForm(); }
+      });
+    }
+  }
+  if (jnMap && !dragged) jnMap._sowCentredOn = null;
+  renderJunctionForm();
+}
+
+async function searchJunctionPlace() {
+  const q = String(byId('jn-search')?.value || '').trim();
+  const box = byId('jn-search-results');
+  if (!box) return;
+  if (q.length < 3) { box.innerHTML = '<p class="text-[11px] text-audit-muted">Type at least 3 letters.</p>'; return; }
+  box.innerHTML = '<p class="text-[11px] text-audit-muted">Searching…</p>';
+  let rows = [];
+  try {
+    if (useOlaMaps() && !olaSearchBroken) {
+      const res = await fetch(`https://api.olamaps.io/places/v1/autocomplete?input=${encodeURIComponent(q)}&location=${MUMBAI_CENTRE.lat},${MUMBAI_CENTRE.lng}&radius=60000&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`);
+      if (!res.ok) { markOlaRefused(new Error(`HTTP ${res.status}`)); throw new Error('ola'); }
+      rows = parseOlaPredictions(await res.json());
+    } else throw new Error('use osm');
+  } catch (_) {
+    try {
+      const res = await fetch(`${NOMINATIM_URL}?format=jsonv2&limit=5&countrycodes=in&bounded=1&viewbox=${mmrViewbox()}&accept-language=en&q=${encodeURIComponent(q)}`);
+      rows = res.ok ? (await res.json()).map(r => ({ lat: Number(r.lat), lng: Number(r.lon), name: shortPlaceName(r) })) : [];
+    } catch (_) { rows = []; }
+  }
+  jnSearchResults = rows.filter(r => r.placeId || (Number.isFinite(r.lat) && isPointWithinMMR(r))).slice(0, 6);
+  box.innerHTML = jnSearchResults.length
+    ? jnSearchResults.map((r, i) => `<button type="button" onclick="pickJunctionPlace(${i})" class="w-full text-left rounded-lg px-2.5 py-2 text-xs text-audit-ink bg-gray-50 hover:bg-audit-accentSoft">${escapeHtml(r.name)}</button>`).join('')
+    : '<p class="text-[11px] text-audit-muted">Nothing found in the Mumbai region. Try the two road names, e.g. "SV Road Linking Road".</p>';
+}
+
+async function pickJunctionPlace(i) {
+  const r = jnSearchResults[i];
+  if (!r) return;
+  if (!Number.isFinite(r.lat) && r.placeId && useOlaMaps()) { try { Object.assign(r, await olaPlaceLocation(r.placeId)); } catch (_) {} }
+  if (!Number.isFinite(r.lat)) return;
+  const box = byId('jn-search-results'); if (box) box.innerHTML = '';
+  if (!String(junctionSession.junctionName || '').trim()) junctionSession.junctionName = String(r.name || '').split(',')[0].trim();
+  placeJunctionPin(r);
+}
+
+// Step 3: tap cards for the eight parameters
+function jnPick(id, value) {
+  const s = junctionSession;
+  s.scores[id] = value === 'null' ? null : Number(value);
+  s.answered[id] = true;
+  jnExpanded.delete(id);
+  jnMarkDirty();
+  renderJunctionForm();
+}
+function jnChange(id) { jnExpanded.add(id); renderJunctionParams(); }
+function jnNote(id, v) { junctionSession.notes[id] = v; jnMarkDirty(); }
+
+function renderJunctionParams() {
+  const box = byId('jn-params');
+  const s = junctionSession;
+  if (!box || !s) return;
+  box.innerHTML = JUNCTION_PARAMETERS.map((pm, idx) => {
+    const done = Boolean(s.answered[pm.id]);
+    const v = s.scores[pm.id];
+    const lv = pm.levels.find(l => l.score === (v === undefined ? undefined : v));
+    const col = hasRecordedScore(v) ? scoreToColorHex(v) : '#9CA3AF';
+    if (done && !jnExpanded.has(pm.id)) {
+      return `<article id="jn-card-${pm.id}" class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3 flex items-center gap-3">
+        <span class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 text-xs font-extrabold">✓</span>
+        <div class="flex-1 min-w-0"><div class="text-sm font-bold text-audit-ink">${escapeHtml(pm.name)} <span class="text-[11px] font-semibold text-audit-muted">${pm.weight}%</span></div>
+          <div class="text-xs text-audit-muted truncate">${escapeHtml(lv ? lv.title : '')}</div></div>
+        <span class="text-base font-extrabold tabular-nums" style="color:${col}">${hasRecordedScore(v) ? v : '—'}</span>
+        <button type="button" onclick="jnChange('${pm.id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold text-audit-slate bg-gray-100 hover:bg-gray-200">Change</button>
+      </article>`;
+    }
+    return `<article id="jn-card-${pm.id}" class="bg-white rounded-2xl border border-audit-ink/20 shadow-xs p-4 sm:p-5">
+      <div class="flex items-start gap-3 mb-3">
+        <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
+        <div class="flex-1 min-w-0"><h3 class="text-base font-bold text-audit-ink leading-tight">${escapeHtml(pm.name)} <span class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-audit-ink text-audit-accent align-middle">${pm.weight}%</span></h3>
+          <p class="text-xs text-audit-muted mt-1">${escapeHtml(pm.hint)}</p></div>
+      </div>
+      <div role="radiogroup" aria-label="${escapeAttr(pm.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pm.levels.map(l => paramOptionButton({
+        on: done && v === l.score, disabled: false, onclick: `jnPick('${pm.id}', '${l.score === null ? 'null' : l.score}')`, score: l.score, title: l.title
+      })).join('')}</div>
+      ${done && lv ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(lv.criteria)}</p>` : ''}
+      <label class="block mt-3"><span class="sr-only">Note</span>
+        <input type="text" maxlength="200" value="${escapeAttr(s.notes[pm.id] || '')}" oninput="jnNote('${pm.id}', this.value)" placeholder="Optional note"
+          class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent"></label>
+    </article>`;
+  }).join('');
+}
+
+function renderJunctionReview() {
+  const box = byId('jn-review');
+  const s = junctionSession;
+  if (!box || !s) return;
+  const sc = computeJunctionScore(s);
+  const type = (JUNCTION_TYPES.find(t => t.id === s.junctionType) || {}).label || '—';
+  const arms = (JUNCTION_ARMS.find(a => a.id === s.arms) || {}).label || '—';
+  const slot = (TIMING_SLOTS.find(t => t.id === s.timingSlot) || {}).label || '—';
+  const row = (a, b) => `<div class="flex items-baseline justify-between gap-3 py-1.5"><span class="text-xs text-audit-muted">${a}</span><span class="text-sm font-semibold text-audit-ink text-right">${b}</span></div>`;
+  box.innerHTML = `
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 space-y-4">
+        <div class="bg-white rounded-2xl border-2 shadow-xs px-5 py-4 flex items-center justify-between gap-3" style="border-color:${sc !== null ? scoreToColorHex(sc) : '#E5E7EB'}">
+          <div class="min-w-0"><div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-slate">Junction safety</div>
+            <div class="text-sm font-semibold text-audit-ink truncate">${escapeHtml(s.junctionName)}</div>
+            ${sc !== null ? `<span class="inline-block mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold text-white" style="background:${scoreToColorHex(sc)}">${escapeHtml(getScoreBandLabel(sc))}</span>` : ''}</div>
+          <div class="text-right shrink-0"><span class="text-4xl font-extrabold tabular-nums" style="color:${sc !== null ? scoreToColorHex(sc) : '#9CA3AF'}">${sc !== null ? sc.toFixed(1) : '—'}</span><span class="text-sm font-semibold text-audit-muted"> / 100</span></div>
+        </div>
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
+          <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">The junction</span><button type="button" onclick="jnGoTo(2)" class="text-xs font-bold text-audit-slate underline">Edit</button></div>
+          ${row('Name', escapeHtml(s.junctionName))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}${row('Control', escapeHtml(type))}${row('Roads meeting', escapeHtml(arms))}${row('Time of day', escapeHtml(slot))}
+        </div>
+      </div>
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
+        <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Ratings</span><button type="button" onclick="jnGoTo(3)" class="text-xs font-bold text-audit-slate underline">Edit</button></div>
+        <ul class="divide-y divide-gray-100 mt-1">${JUNCTION_PARAMETERS.map(pm => {
+          const v = s.scores[pm.id]; const has = hasRecordedScore(v); const c = has ? scoreToColorHex(v) : '#9CA3AF';
+          const lv = pm.levels.find(l => l.score === v);
+          return `<li class="py-3"><div class="flex items-baseline justify-between gap-3"><span class="text-sm font-semibold text-audit-ink">${escapeHtml(pm.name)} <span class="text-[11px] font-semibold text-audit-muted">${pm.weight}%</span></span>
+            <span class="text-sm font-extrabold tabular-nums" style="color:${c}">${has ? v : '—'}</span></div>
+            <div class="mt-1.5 h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${has ? Math.max(2, v) : 0}%;background:${c}"></div></div>
+            <div class="mt-1.5 text-xs text-audit-muted">${escapeHtml(lv ? lv.title : 'Not rated')}</div></li>`;
+        }).join('')}</ul>
+      </div>
+      ${monsoonReviewHtml(s, 'jnGoTo(3)') ? `<div class="lg:col-span-12">${monsoonReviewHtml(s, 'jnGoTo(3)')}</div>` : ''}
+    </div>`;
+}
+
+async function saveJunctionToSupabase(rec, isEdit = false) {
+  if (!isSupabaseReady()) return { ok: false };
+  try {
+    const row = {
+      id: rec.submissionId, junction_id: rec.junctionId, junction_name: rec.junctionName,
+      lat: rec.point.lat, lng: rec.point.lng, audit_date: rec.auditDate || null,
+      score: computeJunctionScore(rec), audit_json: rec, updated_at: new Date().toISOString()
+    };
+    if (rec.userId) row.user_id = rec.userId;
+    const { error } = isEdit
+      ? await supabaseClient.from('junction_audits').upsert(row, { onConflict: 'id' })
+      : await supabaseClient.from('junction_audits').insert(row);
+    if (error) throw error;
+    return { ok: true };
+  } catch (err) {
+    junctionTableMissing = /junction_audits|does not exist|schema cache|relation/i.test(String(err?.message || ''));
+    return { ok: false, detail: String(err?.message || '') };
+  }
+}
+
+let jnSubmitting = false;
+async function submitJunctionRating() {
+  if (jnSubmitting) return;
+  for (let st = 1; st <= 3; st++) if (!jnValidate(st)) { jnGoTo(st); return; }
+  jnSubmitting = true;
+  const btn = byId('jn-submit-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
+  try {
+    const s = junctionSession;
+    if (s.isEditing && !(await verifyAdminSession('edit junction ratings'))) { renderJunctionForm(); return; }
+    const near = s.junctionId ? null : nearestJunction(s.point);
+    const id = s.junctionId || near?.junctionId || (allJunctions.reduce((m, j) => Math.max(m, j.junctionId), 0) + 1);
+    const typed = String(byId('jn-reviewer')?.value || s.reviewerName || '').trim();
+    const rec = normalizeJunctionRating({
+      ...s, junctionId: id, junctionName: String(s.junctionName).trim(),
+      monsoon: monsoonApplies(s.auditDate) ? normalizeMonsoon(s.monsoon) : null,
+      reviewerName: typed || (s.isEditing ? '' : (isSignedIn() ? currentUserDisplayName() : getEffectiveReviewerName(''))),
+      // edits keep the original contributor and date submitted
+      userId: s.isEditing ? (s.userId || null) : (currentUserId() || null),
+      createdAt: s.isEditing && s.createdAt ? s.createdAt : new Date().toISOString()
+    });
+    const wasEditing = Boolean(s.isEditing);
+    const cloud = await saveJunctionToSupabase(rec, wasEditing);
+    if (!cloud.ok) rec.localOnly = true;
+    junctionRatings = [rec, ...junctionRatings.filter(r => r.submissionId !== rec.submissionId)];
+    writeJunctionCache();
+    rebuildJunctions();
+    renderJunctionLayer();
+    junctionSession = blankJunctionSession();
+    jnStep = 1; jnDirty = false; jnExpanded = new Set();
+    renderJunctionForm();
+    if (wasEditing) {
+      showBanner(`Saved changes to junction rating ${rec.submissionId}.${cloud.ok ? '' : ' Saved in this browser only.'}`, 'success', 5000);
+      switchView('saved');
+      return;
+    }
+    showSubmitSuccess([{ sub: rec, cloudResult: cloud, junction: true }], isSignedIn() ? '' : 'Tip: create a free account to track your contributions.');
+  } catch (err) {
+    surfaceRuntimeError('Submit junction rating', err);
+  } finally {
+    jnSubmitting = false;
+  }
+}
+
+// ---- Submissions: junction ratings ----
+function renderJunctionSubmissions() {
+  const box = byId('junction-submissions');
+  if (!box) return;
+  const list = junctionRatings.slice().sort((a, b) => String(b.createdAt || b.auditDate).localeCompare(String(a.createdAt || a.auditDate)));
+  const admin = isAdminUser();
+  box.innerHTML = `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-sm font-extrabold uppercase tracking-wider text-audit-ink inline-flex items-center gap-2"><span class="jn-icon jn-inline" style="--jc:#14181F"><span></span></span>Junction ratings (${list.length})</h3>
+        ${junctionTableMissing ? '<span class="text-[11px] text-amber-800">Saved in this browser only: the junction table is not set up in the database yet.</span>' : ''}
+      </div>
+      ${list.length === 0 ? '<p class="text-xs text-audit-muted">No junctions rated yet. Choose "A junction" on Submit rating.</p>' : `
+      <ul class="divide-y divide-gray-100">${list.slice(0, 60).map(r => {
+        const sc = computeJunctionScore(r);
+        return `<li class="py-2.5 flex items-center gap-3">
+          <div class="flex-1 min-w-0"><div class="text-sm font-bold text-audit-ink truncate">${escapeHtml(r.junctionName || 'Junction')}</div>
+            <div class="text-[11px] text-audit-muted tabular-nums">${escapeHtml(formatReportDate(r.auditDate))} · ${escapeHtml(r.reviewerName || 'Anonymous')} · ${escapeHtml(r.submissionId)}${r.localOnly ? ' · this browser only' : ''}</div></div>
+          <span class="text-base font-extrabold tabular-nums" style="color:${scoreToColorHex(sc)}">${sc !== null ? sc.toFixed(1) : '—'}</span>
+          <button type="button" onclick="focusJunctionOnMap(${r.junctionId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink">Map</button>
+          <button type="button" onclick="downloadJunctionReport(this, '${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink" title="Download report card (PDF)"><span>PDF</span></button>
+          ${admin ? `<button type="button" onclick="editJunctionRating('${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-audit-ink hover:bg-gray-800 text-audit-accent">Edit</button>` : ''}
+          ${admin ? `<button type="button" onclick="deleteJunctionRating('${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">Delete</button>` : ''}
+        </li>`;
+      }).join('')}</ul>`}
+    </div>`;
+}
+
+// Admins: open a junction rating in the form, change it, save it back as the same rating
+async function editJunctionRating(id) {
+  const session = await verifyAdminSession('edit junction ratings');
+  if (!session) return;
+  const rec = junctionRatings.find(r => r.submissionId === id);
+  if (!rec) return;
+  let copy;
+  try { copy = structuredClone(rec); } catch (_) { copy = JSON.parse(JSON.stringify(rec)); }
+  junctionSession = { ...blankJunctionSession(), ...copy, isEditing: true };
+  jnStep = 1; jnDirty = false; jnExpanded = new Set();
+  switchAppMode('audit');
+  setRateKind('junction');
+  if (jnMap) jnMap._sowCentredOn = null;
+  renderJunctionForm();
+  showBanner(`Editing junction rating ${id}. Save it from the last step.`, 'info', 5000);
+}
+
+function cancelJunctionEdit() {
+  junctionSession = blankJunctionSession();
+  jnStep = 1; jnDirty = false;
+  renderJunctionForm();
+  switchView('saved');
+}
+
+async function deleteJunctionRating(id) {
+  const session = await verifyAdminSession('delete junction ratings');
+  if (!session) return;
+  const ok = await requestUserConfirmation('Delete this junction rating?', 'It is removed from the map and the database. This cannot be undone.', { confirmLabel: 'Delete', cancelLabel: 'Cancel' });
+  if (!ok) return;
+  try { if (isSupabaseReady()) await supabaseClient.from('junction_audits').delete().eq('id', id); } catch (_) {}
+  junctionRatings = junctionRatings.filter(r => r.submissionId !== id);
+  writeJunctionCache(); rebuildJunctions(); renderJunctionLayer(); renderJunctionSubmissions();
+  showBanner('Junction rating deleted.', 'success', 3000);
+}
+
+// ---- Analysis: junction card ----
+function junctionAnalysisHtml(cardShell, waitingMsg) {
+  const live = allJunctions.filter(j => !j.stale && hasRecordedScore(j.median));
+  if (!live.length) return cardShell('Junctions', 'How safe junctions are to cross', waitingMsg('Shows once junctions are rated. Choose "A junction" on Submit rating.'),
+    'Junction ratings are kept separate from streets: the city walkability score uses streets only.');
+  const cityMed = computeMedian(live.map(j => j.median));
+  const sorted = live.slice().sort((a, b) => a.median - b.median);
+  const row = j => `<button type="button" onclick="focusJunctionOnMap(${j.junctionId})" class="w-full flex items-center justify-between gap-2 text-xs py-1.5 border-b border-gray-100 last:border-b-0 text-left hover:bg-gray-50">
+      <span class="min-w-0 truncate"><span class="font-bold text-audit-ink">${escapeHtml(j.name)}</span><span class="text-[11px] text-audit-muted ml-1.5">${j.ratingCount} rating${j.ratingCount === 1 ? '' : 's'}</span></span>
+      <span class="font-extrabold tabular-nums shrink-0" style="color:${scoreToColorHex(j.median)}">${j.median.toFixed(1)}</span></button>`;
+  const params = JUNCTION_PARAMETERS.map(pm => {
+    const vals = live.map(j => j.paramMedians[pm.id]).filter(v => hasRecordedScore(v));
+    const m = vals.length ? computeMedian(vals) : null;
+    return `<div class="space-y-1"><div class="flex items-center justify-between text-xs"><span class="font-semibold text-audit-ink truncate">${escapeHtml(pm.name)}</span>
+      <span class="font-extrabold tabular-nums" style="color:${m !== null ? scoreToColorHex(m) : '#94A3B8'}">${m !== null ? m.toFixed(1) : '—'}</span></div>
+      <div class="w-full h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${m !== null ? m : 0}%;background:${m !== null ? scoreToColorHex(m) : '#CBD5E1'}"></div></div></div>`;
+  }).join('');
+  return cardShell('Junctions', 'How safe junctions are to cross', `
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="space-y-1">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted">City junction safety</div>
+        <div class="text-3xl font-extrabold tabular-nums" style="color:${scoreToColorHex(cityMed)}">${cityMed.toFixed(1)} <span class="text-xs font-semibold text-audit-muted">/ 100</span></div>
+        <div class="text-[11px] text-audit-muted">Median of ${live.length} junction${live.length === 1 ? '' : 's'}. Kept separate from the street score.</div>
+      </div>
+      <div><div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mb-1">Least safe</div>${sorted.slice(0, 3).map(row).join('')}
+        ${sorted.length > 3 ? `<div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mt-3 mb-1">Safest</div>${sorted.slice(-3).reverse().map(row).join('')}` : ''}</div>
+      <div class="space-y-2">${params}</div>
+    </div>`, 'Each junction\'s score is the median of its ratings from the last two years. Junction ratings are kept separate from streets: the city walkability score uses streets only.');
+}
+
+// ---- Junction report card (PDF) ----
+async function buildJunctionReportPdf(submissionId) {
+  const JsPdf = await loadJsPdf();
+  const rec = junctionRatings.find(r => r.submissionId === String(submissionId || '').trim());
+  if (!rec) throw new Error('This junction rating could not be found.');
+  const junction = allJunctions.find(j => j.junctionId === Number(rec.junctionId)) || null;
+  const score = computeJunctionScore(rec);
+  const hasScore = hasRecordedScore(score);
+  const scoreRgb = hexToRgbArray(scoreToColorHex(score));
+  const type = (JUNCTION_TYPES.find(t => t.id === rec.junctionType) || {}).label || '-';
+  const arms = (JUNCTION_ARMS.find(a => a.id === rec.arms) || {}).label || '-';
+  const slotLabel = TIMING_SLOTS.find(s => s.id === rec.timingSlot)?.label || '-';
+  const reviewer = getEffectiveReviewerName(rec.reviewerName);
+  const off = 0.0008;
+  const mapImg = await renderReportMapImage([rec.point], scoreToColorHex(score), 1000, 340, {
+    junction: true, fitPts: [{ lat: rec.point.lat - off, lng: rec.point.lng - off }, { lat: rec.point.lat + off, lng: rec.point.lng + off }]
+  });
+  const logoPng = renderReportLogoPng();
+
+  const doc = new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  try { doc.setProperties({ title: `Junction Safety Report Card - ${pdfSafeText(rec.junctionName)}`, subject: `Rating ${rec.submissionId}`, author: 'Walking Project', creator: 'Mumbai State of Walking' }); doc.setLineHeightFactor(1.32); } catch (_) {}
+  const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight();
+  const M = 16, TOP = 16, BOTTOM = PH - 22, CW = PW - 2 * M, PAD = 5, GAP = 4;
+  const C = { ink: [20, 24, 31], text2: [55, 65, 81], muted: [75, 85, 99], line: [214, 219, 226], track: [229, 231, 235], soft: [247, 248, 250], accent: [253, 199, 0], accentSoft: [255, 248, 214], amber: [150, 108, 0], white: [255, 255, 255] };
+  let y = TOP;
+  const font = (size, style, rgb) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); doc.setTextColor(rgb[0], rgb[1], rgb[2]); };
+  const T = (txt, x, yy, size, style, rgb, opts) => { font(size, style, rgb); doc.text(txt, x, yy, opts); };
+  const lh = size => size * 0.3528 * 1.32;
+  const bl = size => size * 0.3528 * 0.9;
+  const wrap = (text, width, size, style) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); return doc.splitTextToSize(pdfSafeText(text), width); };
+  const newPage = () => { doc.addPage(); y = TOP; };
+  const ensure = h => { if (y + h > BOTTOM) newPage(); };
+  const card = (x, yy, w, h, r = 3.5) => { doc.setFillColor(...C.white); doc.setDrawColor(...C.line); doc.setLineWidth(0.3); doc.roundedRect(x, yy, w, h, r, r, 'FD'); doc.setLineWidth(0.2); };
+  const chipWidth = (txt, size = 9) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(size); return doc.getTextWidth(pdfSafeText(txt)) + 7; };
+  const chip = (txt, x, yy, o = {}) => { const size = o.size || 9; const w = chipWidth(txt, size); if (o.fill) doc.setFillColor(...o.fill); doc.roundedRect(x, yy, w, 6.8, 3.4, 3.4, 'F'); T(pdfSafeText(txt), x + 3.5, yy + 4.7, size, 'bold', o.color || C.ink); return w; };
+  const progress = (x, yy, w, pct, rgb, h = 2) => { doc.setFillColor(...C.track); doc.roundedRect(x, yy, w, h, h / 2, h / 2, 'F'); if (pct > 0) { doc.setFillColor(...rgb); doc.roundedRect(x, yy, Math.max(h, (w * Math.min(100, pct)) / 100), h, h / 2, h / 2, 'F'); } };
+  const ring = (cx, cy, r, pct, rgb, lw) => {
+    doc.setLineCap('round'); doc.setLineWidth(lw); doc.setDrawColor(...C.track); doc.circle(cx, cy, r, 'S');
+    if (pct > 0) { doc.setDrawColor(...rgb); const steps = Math.max(3, Math.round(140 * Math.min(100, pct) / 100)); let prev = null;
+      for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + (2 * Math.PI * Math.min(100, pct) / 100) * (i / steps); const p = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }; if (prev) doc.line(prev.x, prev.y, p.x, p.y); prev = p; } }
+    doc.setLineWidth(0.2); doc.setLineCap('butt');
+  };
+
+  // header
+  { const S = 12.5;
+    if (logoPng) doc.addImage(logoPng, 'PNG', M, y, S, S); else { doc.setFillColor(...C.accent); doc.roundedRect(M, y, S, S, 3.2, 3.2, 'F'); }
+    T('MUMBAI', M + S + 4, y + 5.6, 15, 'bold', C.ink, { charSpace: 0.5 });
+    T('STATE OF WALKING', M + S + 4, y + 10.9, 8.5, 'bold', C.amber, { charSpace: 0.7 });
+    T(pdfSafeText(rec.submissionId), PW - M, y + 5.2, 10, 'bold', C.ink, { align: 'right' });
+    T(pdfSafeText(`Generated ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`), PW - M, y + 10.6, 8.5, 'normal', C.muted, { align: 'right' });
+    y += S + 4.5; doc.setDrawColor(...C.line); doc.setLineWidth(0.3); doc.line(M, y, PW - M, y); doc.setDrawColor(...C.accent); doc.setLineWidth(1); doc.line(M, y, M + 24, y); doc.setLineWidth(0.2); y += 9; }
+
+  T('Junction Safety Report Card', M, y + 7, 23, 'bold', C.ink); y += 13;
+  T(pdfSafeText(`Rated ${formatReportDate(rec.auditDate)}  ·  ${slotLabel}  ·  Reviewer: ${reviewer}`), M, y + 3, 10, 'normal', C.text2); y += 9;
+
+  // hero
+  { const textW = CW - 2 * PAD - 44;
+    const titleLines = wrap(rec.junctionName || 'Junction', textW, 17, 'bold').slice(0, 3);
+    const H = PAD + Math.max(3.6 + titleLines.length * lh(17) + 7.5, 38) + PAD;
+    card(M, y, CW, H);
+    let ty = y + PAD;
+    T('JUNCTION', M + PAD, ty + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 }); ty += 3.8;
+    T(titleLines, M + PAD, ty + bl(17), 17, 'bold', C.ink); ty += titleLines.length * lh(17) + 1.2;
+    T(pdfSafeText(`${type}  ·  ${arms}  ·  Junction #${rec.junctionId ?? '-'}`), M + PAD, ty + bl(11), 11, 'normal', C.text2);
+    const rcx = M + CW - PAD - 18, rcy = y + H / 2 - 3.5;
+    ring(rcx, rcy, 14.5, hasScore ? score : 0, scoreRgb, 2.6);
+    T(hasScore ? score.toFixed(1) : '-', rcx, rcy + 1.8, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'center' });
+    T('out of 100', rcx, rcy + 6.8, 8.5, 'normal', C.muted, { align: 'center' });
+    const bandTxt = getScoreBandLabel(score); const bw = chipWidth(bandTxt, 9.5);
+    chip(bandTxt, rcx - bw / 2, rcy + 18, { fill: scoreRgb, color: C.white, size: 9.5 });
+    y += H + GAP; }
+
+  // overview: junction median
+  { const H = 22; ensure(H + GAP); card(M, y, CW, H);
+    const med = junction && hasRecordedScore(junction.median) ? junction.median : null;
+    T('JUNCTION MEDIAN', M + PAD, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+    T(med !== null ? med.toFixed(1) + ' / 100' : '-', M + PAD, y + PAD + 12, 17, 'bold', med !== null ? hexToRgbArray(scoreToColorHex(med)) : C.muted);
+    T(pdfSafeText(`${junction ? junction.ratingCount : 1} rating(s) of this junction in the last two years`), M + CW - PAD, y + PAD + 12, 9.5, 'normal', C.text2, { align: 'right' });
+    y += H + GAP; }
+
+  // map
+  if (mapImg) { const mapW = CW - 6, mapH = (mapImg.height / mapImg.width) * mapW, H = 3 + 10 + mapH + 3 + 8;
+    ensure(H + GAP); card(M, y, CW, H);
+    T('Location', M + PAD, y + 8, 12, 'bold', C.ink);
+    doc.addImage(mapImg.dataUrl, 'JPEG', M + 3, y + 11.5, mapW, mapH);
+    T(pdfSafeText(`${rec.point.lat.toFixed(5)}, ${rec.point.lng.toFixed(5)}`), M + PAD, y + 11.5 + mapH + 5.4, 9, 'normal', C.text2);
+    y += H + GAP; }
+
+  // parameters
+  T('Parameter breakdown', M, y + 6, 15, 'bold', C.ink);
+  T('Each score is multiplied by its weight. Lighting is left out when it could not be judged.', M, y + 12, 9.5, 'normal', C.text2);
+  y += 16.5;
+  JUNCTION_PARAMETERS.forEach(pm => {
+    const v = rec.scores[pm.id]; const has = hasRecordedScore(v);
+    const rgb = has ? hexToRgbArray(scoreToColorHex(v)) : C.muted;
+    const lv = pm.levels.find(l => l.score === v);
+    const textX = M + PAD + 23, textW = M + CW - PAD - 30 - textX;
+    const nameLines = wrap(pm.name, textW, 11.5, 'bold');
+    const levelLines = wrap(lv ? lv.title : 'Not rated', textW, 9.5, 'normal');
+    const critLines = lv && lv.criteria ? wrap(lv.criteria, textW, 9, 'normal') : [];
+    const note = String(rec.notes?.[pm.id] || '').trim();
+    const noteLines = note ? wrap(`Note: ${note}`, CW - 2 * PAD - 9, 9.5, 'normal') : [];
+    const noteH = noteLines.length ? noteLines.length * lh(9.5) + 5 : 0;
+    const upper = Math.max(nameLines.length * lh(11.5) + levelLines.length * lh(9.5) + critLines.length * lh(9) + 1, 11.2);
+    const H = 4.5 + upper + 5.2 + (noteH ? noteH + 3 : 0) + 4.5;
+    if (y + H > BOTTOM) { newPage(); T('Parameter breakdown (continued)', M, y + 6, 12, 'bold', C.ink); y += 10; }
+    card(M, y, CW, H, 3.2);
+    const top = y + 4.5;
+    doc.setFillColor(...rgb); doc.roundedRect(M + PAD, top, 19, 11.2, 5.6, 5.6, 'F');
+    T(has ? String(v) : '-', M + PAD + 9.5, top + 7.4, 11.5, 'bold', C.white, { align: 'center' });
+    let cur = top;
+    T(nameLines, textX, cur + bl(11.5), 11.5, 'bold', C.ink); cur += nameLines.length * lh(11.5);
+    T(levelLines, textX, cur + bl(9.5), 9.5, 'normal', C.text2); cur += levelLines.length * lh(9.5);
+    if (critLines.length) T(critLines, textX, cur + bl(9), 9, 'normal', C.muted);
+    T(has ? `${pm.weight}% weight` : 'left out', M + CW - PAD, top + bl(11.5), 9.5, 'bold', C.ink, { align: 'right' });
+    progress(textX, top + upper + 3.2, M + CW - PAD - textX, has ? v : 0, rgb);
+    if (noteH) { const ny = top + upper + 3.2 + 5; doc.setFillColor(...C.accentSoft); doc.roundedRect(M + PAD, ny, CW - 2 * PAD, noteH, 2.2, 2.2, 'F'); T(noteLines, M + PAD + 5, ny + 2.5 + bl(9.5), 9.5, 'normal', C.ink); }
+    y += H + 2.5;
+  });
+
+  // total
+  { const H = 24; ensure(H + GAP); card(M, y, CW, H);
+    doc.setFillColor(...C.accent); doc.roundedRect(M, y, 2.2, H, 1.1, 1.1, 'F');
+    T('WEIGHTED TOTAL', M + PAD + 1, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
+    T(pdfSafeText(`${getScoreBandLabel(score)} junction safety`), M + PAD + 1, y + PAD + 10.2, 12, 'bold', C.ink);
+    T('/ 100', M + CW - PAD, y + PAD + 10.5, 10.5, 'normal', C.text2, { align: 'right' });
+    T(hasScore ? score.toFixed(1) : '-', M + CW - PAD - 13, y + PAD + 11, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'right' });
+    progress(M + PAD + 1, y + H - PAD - 1, CW - 2 * PAD - 1, hasScore ? score : 0, hasScore ? scoreRgb : C.track, 2.4);
+    y += H + GAP; }
+
+  const method = `Junction scores use ${JUNCTION_PARAMETERS.length} parameters whose weights total 100%. A junction's score on the map is the median of its ratings from the last two years. Junction scores are kept separate from the city's street walkability score. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`;
+  const ml = wrap(method, CW, 9, 'normal'); ensure(ml.length * lh(9) + 4); T(ml, M, y + 2 + bl(9), 9, 'normal', C.text2);
+  for (let i = 1; i <= doc.getNumberOfPages(); i++) { doc.setPage(i); T('Walking Project  |  Mumbai State of Walking', PW / 2, PH - 13, 9, 'normal', C.muted, { align: 'center' }); }
+  const safeName = pdfSafeText(rec.junctionName || 'junction').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'junction';
+  doc.__reportFileName = `Junction-Safety-Report-Card_${safeName}_${String(rec.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`;
+  return doc;
+}
+
+async function downloadJunctionReport(btn, id) {
+  const label = btn?.querySelector('span') || btn;
+  const old = label ? label.textContent : '';
+  if (label) label.textContent = 'Preparing PDF…';
+  if (btn) btn.disabled = true;
+  try { const doc = await buildJunctionReportPdf(id); doc.save(doc.__reportFileName); showBanner('Report card downloaded.', 'success', 3000); }
+  catch (err) { showBanner(`Could not make the report card: ${err?.message || err}`, 'warn'); }
+  finally { if (label) label.textContent = old; if (btn) btn.disabled = false; }
+}
+
+// =======================================================================
+// MONSOON CONDITIONS: waterlogging, slippery surfaces and hazards, asked when the road or
+// junction was visited in the monsoon (1 Jun – 15 Oct). Kept OUT of the walkability score:
+// it has its own monsoon score, so year-round scores stay comparable.
+// =======================================================================
+const MONSOON_RAIN = [
+  { id: 'now', label: 'Raining while I walked' },
+  { id: 'recent', label: 'Rained in the last 24 hours' },
+  { id: 'dry', label: 'No rain for a day or more' },
+  { id: 'unsure', label: 'Not sure' }
+];
+const MONSOON_WATER = [
+  { id: 'none', label: 'No standing water', score: 100 },
+  { id: 'puddles', label: 'Puddles you can step around', score: 70 },
+  { id: 'ankle', label: 'Ankle-deep water', score: 30 },
+  { id: 'knee', label: 'Knee-deep or impassable', score: 0 }
+];
+const MONSOON_LASTS = [
+  { id: 'hour', label: 'Drains within an hour' },
+  { id: 'hours', label: 'Stays a few hours' },
+  { id: 'day', label: 'Stays a day or more' },
+  { id: 'unsure', label: 'Not sure' }
+];
+const MONSOON_WHERE = [
+  { id: 'footpath', label: 'On the footpath' },
+  { id: 'crossings', label: 'At crossings' },
+  { id: 'road_edge', label: 'At the road edge, so people walk in traffic' }
+];
+const MONSOON_SLIPPERY = [
+  { id: 'none', label: 'Not slippery', score: 100 },
+  { id: 'some', label: 'Some moss or algae', score: 65 },
+  { id: 'much', label: 'Slippery tiles or slabs along much of it', score: 30 },
+  { id: 'dangerous', label: 'Dangerously slippery', score: 0 }
+];
+const MONSOON_HAZARDS = [
+  { id: 'open_drain', label: 'Open drains or missing manhole covers' },
+  { id: 'hidden_slabs', label: 'Broken slabs hidden under water' },
+  { id: 'splash', label: 'Splashing from passing vehicles' },
+  { id: 'blocked_drain', label: 'Blocked storm drains' }
+];
+const MONSOON_SHORT = {
+  water: { puddles: 'Puddles', ankle: 'Waterlogs ankle-deep', knee: 'Waterlogs knee-deep' },
+  slippery: { some: 'Some moss', much: 'Slippery', dangerous: 'Dangerously slippery' }
+};
+
+function normalizeMonsoon(raw) {
+  const m = raw && typeof raw === 'object' ? raw : {};
+  const pick = (list, v) => (list.some(o => o.id === v) ? v : null);
+  const multi = (list, v) => (Array.isArray(v) ? v.filter(x => list.some(o => o.id === x)) : []);
+  return {
+    rain: pick(MONSOON_RAIN, m.rain),
+    water: pick(MONSOON_WATER, m.water),
+    lasts: pick(MONSOON_LASTS, m.lasts),
+    where: multi(MONSOON_WHERE, m.where),
+    slippery: pick(MONSOON_SLIPPERY, m.slippery),
+    hazards: multi(MONSOON_HAZARDS, m.hazards)
+  };
+}
+
+function hasMonsoonAnswers(m) { return Boolean(m && (m.water || m.slippery || m.rain)); }
+
+// Monsoon score: water 50%, slipperiness 35%, hazards 15% (each hazard ticked takes 25 off that part)
+function computeMonsoonScore(m) {
+  if (!m || !m.water || !m.slippery) return null;
+  const w = (MONSOON_WATER.find(o => o.id === m.water) || {}).score;
+  const s = (MONSOON_SLIPPERY.find(o => o.id === m.slippery) || {}).score;
+  const h = Math.max(0, 100 - 25 * (m.hazards || []).length);
+  return 0.5 * w + 0.35 * s + 0.15 * h;
+}
+
+function monsoonApplies(dateStr) { return seasonOf(dateStr) === 'monsoon'; }
+
+const RAIN_ICON = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 15a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.7 7.5 4 4 0 0 1 17 15.5"/><path d="M8 18l-1 2.5M12 17.5l-1 3M16 18l-1 2.5"/></svg>';
+
+function monsoonSessionFor(kind) { return kind === 'junction' ? junctionSession : currentSession; }
+
+function setMonsoon(kind, field, value) {
+  const s = monsoonSessionFor(kind);
+  if (!s) return;
+  s.monsoon = normalizeMonsoon(s.monsoon);
+  if (field === 'where' || field === 'hazards') {
+    const set = new Set(s.monsoon[field]);
+    if (set.has(value)) set.delete(value); else set.add(value);
+    s.monsoon[field] = Array.from(set);
+  } else {
+    s.monsoon[field] = s.monsoon[field] === value && field === 'lasts' ? null : value;
+    if (field === 'water' && value === 'none') { s.monsoon.lasts = null; s.monsoon.where = []; }
+  }
+  if (kind === 'junction') { jnMarkDirty(); renderMonsoonCard('junction'); }
+  else { markAuditFormDirty(); renderMonsoonCard('street'); renderWizardStepper(); }
+}
+
+function monsoonMissing(kind) {
+  const s = monsoonSessionFor(kind);
+  if (!s || !monsoonApplies(s.auditDate)) return [];
+  const m = normalizeMonsoon(s.monsoon);
+  const out = [];
+  if (!m.rain) out.push('whether it had rained');
+  if (!m.water) out.push('waterlogging');
+  if (!m.slippery) out.push('slippery surfaces');
+  return out;
+}
+
+function renderMonsoonCard(kind) {
+  const box = byId(kind === 'junction' ? 'jn-monsoon-card' : 'monsoon-card');
+  const s = monsoonSessionFor(kind);
+  if (!box || !s) return;
+  if (!monsoonApplies(s.auditDate)) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const readOnly = kind === 'street' && isSessionReadOnly();
+  const m = normalizeMonsoon(s.monsoon);
+  const missing = monsoonMissing(kind);
+  const chip = (field, o, on, multi) => `<button type="button" role="${multi ? 'checkbox' : 'radio'}" aria-checked="${on}" ${readOnly ? 'disabled' : ''}
+      onclick="setMonsoon('${kind}', '${field}', '${o.id}')"
+      class="monsoon-chip ${on ? 'is-on' : ''}">${multi ? `<span class="monsoon-tick" aria-hidden="true">${on ? '✓' : ''}</span>` : ''}${escapeHtml(o.label)}</button>`;
+  const group = (title, field, list, required, multi = false, note = '') => `
+    <div class="space-y-2">
+      <div class="text-xs font-extrabold uppercase tracking-wider text-sky-950">${title}${required ? ' *' : ' <span class="normal-case font-semibold text-sky-800/80">(optional)</span>'}</div>
+      ${note ? `<div class="text-[11px] text-sky-900/80 -mt-1">${note}</div>` : ''}
+      <div role="${multi ? 'group' : 'radiogroup'}" aria-label="${escapeAttr(title)}" class="flex flex-wrap gap-2">${list.map(o => chip(field, o, multi ? m[field].includes(o.id) : m[field] === o.id, multi)).join('')}</div>
+    </div>`;
+  const sc = computeMonsoonScore(m);
+  const what = kind === 'junction' ? 'junction' : 'road';
+  box.innerHTML = `
+    <section class="monsoon-card rounded-2xl p-4 sm:p-5 space-y-4" aria-labelledby="monsoon-title-${kind}">
+      <div class="monsoon-rain" aria-hidden="true"></div>
+      <div class="relative flex items-start gap-3">
+        <span class="w-10 h-10 rounded-xl bg-sky-900 text-sky-100 flex items-center justify-center shrink-0">${RAIN_ICON}</span>
+        <div class="flex-1 min-w-0">
+          <h3 id="monsoon-title-${kind}" class="text-base font-extrabold text-sky-950">Monsoon conditions</h3>
+          <p class="text-xs text-sky-900/85 mt-0.5">You visited on ${escapeHtml(formatReportDate(s.auditDate))}, in the monsoon. Tell us how this ${what} copes with rain. This has its own monsoon score and doesn't change the walkability score.</p>
+        </div>
+        ${sc !== null ? `<div class="text-right shrink-0"><div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-900">Monsoon</div><div class="text-2xl font-extrabold tabular-nums text-sky-950">${sc.toFixed(0)}</div></div>` : ''}
+      </div>
+      <div class="relative space-y-4">
+        ${group('Did it rain?', 'rain', MONSOON_RAIN, true)}
+        ${group('Waterlogging', 'water', MONSOON_WATER, true)}
+        ${m.water && m.water !== 'none' ? group('How long does the water stay?', 'lasts', MONSOON_LASTS, false, false, 'Your best guess, or ask someone nearby.') : ''}
+        ${m.water && m.water !== 'none' ? group('Where does it collect?', 'where', MONSOON_WHERE, false, true, 'Tick all that apply.') : ''}
+        ${group('Slippery surfaces', 'slippery', MONSOON_SLIPPERY, true)}
+        ${group('Hazards', 'hazards', MONSOON_HAZARDS, false, true, 'Tick all that apply.')}
+      </div>
+      ${missing.length && !readOnly ? `<p class="relative text-[11px] font-bold text-sky-950 bg-white/70 rounded-lg px-2.5 py-1.5 inline-block">Still to answer: ${escapeHtml(missing.join(', '))}</p>` : ''}
+    </section>`;
+}
+
+// Short summary for one or many ratings (review, popups, details, Seasons card)
+function summarizeMonsoon(list) {
+  const ms = (list || []).map(normalizeMonsoon).filter(m => m.water && m.slippery);
+  if (!ms.length) return null;
+  const scores = ms.map(computeMonsoonScore).filter(v => v !== null);
+  const share = f => ms.filter(f).length / ms.length;
+  const hazardCounts = {};
+  ms.forEach(m => m.hazards.forEach(h => { hazardCounts[h] = (hazardCounts[h] || 0) + 1; }));
+  const topHazards = Object.entries(hazardCounts).sort((a, b) => b[1] - a[1]).slice(0, 2)
+    .map(([id]) => (MONSOON_HAZARDS.find(o => o.id === id) || {}).label).filter(Boolean);
+  const order = ['none', 'puddles', 'ankle', 'knee'];
+  const waters = ms.map(m => order.indexOf(m.water)).sort((a, b) => a - b);
+  const typicalWater = order[waters[Math.floor(waters.length / 2)]];
+  const sOrder = ['none', 'some', 'much', 'dangerous'];
+  const slips = ms.map(m => sOrder.indexOf(m.slippery)).sort((a, b) => a - b);
+  const typicalSlip = sOrder[slips[Math.floor(slips.length / 2)]];
+  return {
+    count: ms.length,
+    median: scores.length ? computeMedian(scores) : null,
+    waterlogShare: share(m => m.water === 'ankle' || m.water === 'knee'),
+    slipperyShare: share(m => m.slippery === 'much' || m.slippery === 'dangerous'),
+    typicalWater, typicalSlip, topHazards
+  };
+}
+
+function monsoonFlagsHtml(sum) {
+  if (!sum) return '';
+  const flags = [];
+  if (MONSOON_SHORT.water[sum.typicalWater]) flags.push(MONSOON_SHORT.water[sum.typicalWater]);
+  if (MONSOON_SHORT.slippery[sum.typicalSlip]) flags.push(MONSOON_SHORT.slippery[sum.typicalSlip]);
+  sum.topHazards.forEach(h => flags.push(h));
+  if (!flags.length) flags.push('Copes well with rain');
+  return flags.map(f => `<span class="inline-block px-2 py-0.5 rounded-full bg-sky-100 text-sky-950 border border-sky-300 text-[10px] font-bold">${escapeHtml(f)}</span>`).join(' ');
+}
+
+function monsoonStripHtml(sum, label = 'Monsoon') {
+  if (!sum) return '';
+  return `<div class="monsoon-strip rounded-lg px-2.5 py-1.5 space-y-1">
+      <div class="flex items-center justify-between gap-2 text-[11px]">
+        <span class="inline-flex items-center gap-1 font-extrabold text-sky-950">${RAIN_ICON.replace('w-5 h-5', 'w-4 h-4')}${escapeHtml(label)} · ${sum.count} rating${sum.count === 1 ? '' : 's'}</span>
+        <span class="font-extrabold tabular-nums text-sky-950">${sum.median !== null ? sum.median.toFixed(0) + ' / 100' : '—'}</span>
+      </div>
+      <div class="flex flex-wrap gap-1">${monsoonFlagsHtml(sum)}</div>
+    </div>`;
+}
+
+// Review step: what was answered about rain, with the monsoon score
+function monsoonReviewHtml(sess, editJs) {
+  if (!sess || !monsoonApplies(sess.auditDate)) return '';
+  const m = normalizeMonsoon(sess.monsoon);
+  if (!hasMonsoonAnswers(m)) return '';
+  const sc = computeMonsoonScore(m);
+  const lbl = (list, v) => (list.find(o => o.id === v) || {}).label || '—';
+  const many = (list, vs) => vs.length ? vs.map(v => lbl(list, v)).join(', ') : 'None';
+  const row = (a, b) => `<div class="flex items-baseline justify-between gap-3 py-1.5 border-b border-sky-200/70 last:border-b-0"><span class="text-xs text-sky-900/80">${a}</span><span class="text-sm font-semibold text-sky-950 text-right">${escapeHtml(b)}</span></div>`;
+  return `<div class="monsoon-card rounded-2xl px-4 py-3">
+      <div class="monsoon-rain" aria-hidden="true"></div>
+      <div class="relative flex items-center justify-between gap-2">
+        <span class="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-sky-950">${RAIN_ICON.replace('w-5 h-5', 'w-4 h-4')}Monsoon conditions</span>
+        <span class="flex items-center gap-3">${sc !== null ? `<span class="text-lg font-extrabold tabular-nums text-sky-950">${sc.toFixed(0)}<span class="text-xs font-semibold"> / 100</span></span>` : ''}
+          <button type="button" onclick="${editJs}" class="text-xs font-bold text-sky-950 underline">Edit</button></span>
+      </div>
+      <div class="relative mt-1">
+        ${row('Rain', lbl(MONSOON_RAIN, m.rain))}${row('Waterlogging', lbl(MONSOON_WATER, m.water))}
+        ${m.water && m.water !== 'none' ? row('Water stays', lbl(MONSOON_LASTS, m.lasts)) + row('Collects', many(MONSOON_WHERE, m.where)) : ''}
+        ${row('Slippery', lbl(MONSOON_SLIPPERY, m.slippery))}${row('Hazards', many(MONSOON_HAZARDS, m.hazards))}
+      </div>
+      <p class="relative text-[11px] text-sky-900/80 mt-1">Kept separate: it doesn't change the walkability score.</p>
+    </div>`;
+}
+
+function monsoonForSegment(seg) {
+  const recs = (seg && Array.isArray(seg.submissions) ? seg.submissions : []).filter(r => isRatingCurrent(r) && r.monsoon);
+  return summarizeMonsoon(recs.map(r => r.monsoon));
+}
