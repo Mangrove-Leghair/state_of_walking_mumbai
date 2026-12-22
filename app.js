@@ -5808,11 +5808,30 @@ function answerOtherSide(yes) {
   second.sideMode = 'one';
   second.sidesAnswered = true;
   second.pairedWithFirst = true;
+  clearSideRatings(second);
   pendingFirstSide = first;
   currentSession = second;
   renderFieldAuditView();          // opens on step 3 (its ratings)
   wizardGoTo(3);
-  showBanner(`Now the opposite footpath, ${SIDE_CHIP[second.side] ? SIDE_CHIP[second.side].toLowerCase() : ''}. Your first answers are filled in: change what is different.`, 'info', 6000);
+  showBanner(`Now the opposite footpath, ${SIDE_CHIP[second.side] ? SIDE_CHIP[second.side].toLowerCase() : ''}. Rate it from scratch: the road details carry over, the ratings start empty.`, 'info', 6000);
+}
+
+// The opposite footpath is rated from scratch: road details stay, ratings start empty
+function clearSideRatings(session) {
+  const { scores, notes } = createEmptyScoresAndNotes();
+  session.scores = scores;
+  session.notes = notes;
+  session.safetyDetail = normalizeSafetyDetail(null);
+  session.monsoon = {};
+  if (session.pedestrianStreet) {
+    session.widthBandCode = 'pedestrian';
+    session.noFootpath = false;
+    session.scores.footpath = computeMatrixWidthScore('pedestrian', session.density);
+  } else {
+    session.widthBandCode = null;
+    session.noFootpath = false;
+  }
+  return session;
 }
 
 function backToFirstSide() {
@@ -7060,7 +7079,7 @@ function renderRoadSidesField() {
           <div class="text-[11px] text-center font-bold ${currentSession.side ? 'text-audit-ink' : 'text-audit-muted'}">${currentSession.side ? `Selected: ${SIDE_CHIP[currentSession.side]}, on ${currentSession.side === leftSideCode(getCurrentPathPoints(), pair) ? 'your left' : 'your right'} walking from ${escapeHtml(sNames.start || 'A')} to ${escapeHtml(sNames.stop || 'B')}` : 'No footpath selected yet'}</div>
         </div>
         <p class="text-[11px] text-audit-muted">${isOther
-          ? 'This rating is for the opposite footpath. Your first answers are filled in: change anything that is different.'
+          ? 'This rating is for the opposite footpath. Rate it on its own: the ratings start empty.'
           : 'You will rate this footpath first. After its ratings you can rate the opposite footpath too, before submitting.'}</p>`;
     }
   }
@@ -7083,7 +7102,7 @@ function renderOtherSideQuestion() {
     <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-5 py-7 sm:py-8 flex flex-col items-center text-center gap-4">
       <div class="space-y-1.5">
         <div class="text-base sm:text-lg font-extrabold text-audit-ink">Do you also want to rate the opposite footpath?</div>
-        <div class="text-xs sm:text-sm text-audit-muted max-w-md mx-auto">Optional. If yes, a second form opens with your answers filled in, so you only change what is different.</div>
+        <div class="text-xs sm:text-sm text-audit-muted max-w-md mx-auto">Optional. If yes, a second form opens with the same road details and empty ratings for that side.</div>
       </div>
       <div role="radiogroup" aria-label="Also rate the opposite footpath" class="flex gap-3">
         ${chip(yes, 'Yes', 'true')}${chip(!yes, 'No', 'false')}
@@ -7122,7 +7141,7 @@ function setRoadSide(code) {
   renderRoadSidesField();
 }
 
-// After rating the worse side: a second rating for the other side, starting from the first one's answers
+// After rating the worse side: a second rating for the other side, with empty ratings
 function startOtherSideRating(submissionId) {
   try {
     const found = loadSavedSubmissions().find(item => item.submission?.submissionId === String(submissionId || ''));
@@ -7134,11 +7153,6 @@ function startOtherSideRating(submissionId) {
     roadSourceMode = 'existing';
     showExistingPicker = false;
     const session = buildRatingSessionForSegment(seg, true);
-    session.scores = { ...first.scores };
-    session.notes = { ...first.notes };
-    session.safetyDetail = first.safetyDetail ? { ...first.safetyDetail } : session.safetyDetail;
-    session.widthBandCode = first.widthBandCode;
-    session.noFootpath = Boolean(first.noFootpath);
     session.timingSlot = first.timingSlot;
     session.auditDate = first.auditDate || session.auditDate;
     session.reviewerName = first.reviewerName && !isSignedIn() ? first.reviewerName : '';
@@ -7147,6 +7161,7 @@ function startOtherSideRating(submissionId) {
     session.sidesAnswered = true;
     session.side = SIDE_OPPOSITE[first.side] || null;
     session.sideRole = 'other';
+    clearSideRatings(session);
     currentSession = session;
     hideSubmitFeedbackCard();
     appMode = 'audit';
@@ -7154,7 +7169,7 @@ function startOtherSideRating(submissionId) {
     syncModeAndViewVisibility();
     renderFieldAuditView();
     markAuditFormDirty();
-    showBanner(`Rating the opposite footpath of "${seg.roadName}". Your first answers are filled in: change what is different.`, 'info', 5500);
+    showBanner(`Rating the opposite footpath of "${seg.roadName}". Rate it from scratch: the ratings start empty.`, 'info', 5500);
     // Road details and route are already set, so go straight to the parameters
     setTimeout(() => byId('active-context-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   } catch (err) {
