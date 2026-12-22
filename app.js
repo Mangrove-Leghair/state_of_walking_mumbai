@@ -1172,7 +1172,7 @@ const PARAMETERS = [
     levels: [
       { score: 100, title: '100 · Signalled, refuge island, drivers stop', criteria: 'Clear crossings with signals or traffic calming, a refuge island on wide roads, and drivers who stop for walkers.' },
       { score: 75, title: '75 · Marked crossing, refuge, traffic slows', criteria: 'Visible crossings, with a refuge island where needed; vehicles generally slow down for walkers.' },
-      { score: 50, title: '50 · Un-enforced crossings', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded or there is no refuge island.' },
+      { score: 50, title: '50 · Marked but un-enforced', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded or there is no refuge island.' },
       { score: 25, title: '25 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast turning traffic, or tight sightlines.' },
       { score: 0, title: '0 · Unsafe crossings', criteria: 'High-risk junctions with no safe way to cross, no refuge, and heavy conflict with traffic.' }
     ]
@@ -5684,7 +5684,7 @@ function applyWizardStep() {
   renderWizardNav();
   byId('wizard-nav')?.classList.toggle('step-hidden', wizardStep === WIZARD_STEPS.length);
   if (wizardStep === 4) { renderReviewSummary(); updateSubmitLabelForOtherSide(); }
-  if (wizardStep === 3) renderMonsoonCard('street');
+  if (wizardStep === 3) { renderMonsoonCard('street'); renderActiveContextHeading(); }
   if (wizardStep === 1) setTimeout(() => { try { leafletMapInstance?.invalidateSize(); } catch (_) {} }, 60);
 }
 
@@ -6843,12 +6843,18 @@ function sideDiagramSvg(pts, pair, selected, readOnly, names = {}) {
   const leftCode = leftSideCode(pts, pair);
   if (!v || !leftCode) return '';
   const rightCode = pair.find(c => c !== leftCode);
-  const W = 340, H = 210, cx = W / 2, cy = H / 2;
+  const W = 400, H = 210, cx = W / 2, cy = H / 2;
   const ux = v.dx, uy = -v.dy;          // along the road, in screen coordinates (y down)
   const nx = uy, ny = -ux;              // towards the left footpath, in screen coordinates
   const roadHalf = 16, fpGap = 3, fpW = 12;
-  // Road length that fits the box whichever way it points (room left for Start/Stop and labels)
-  const L = Math.min(110, (W / 2 - 44) / Math.max(Math.abs(ux), 0.01), (H / 2 - 34) / Math.max(Math.abs(uy), 0.01));
+  const CHAR_W = 5.6;                   // rough width of one 9.5px bold character
+  const startName = String(names.start || '').trim() || 'Start';
+  const stopName = String(names.stop || '').trim() || 'Stop';
+  // Flat-ish roads put the place names beside the ends, so leave room for them
+  const flat = Math.abs(ux) >= 0.5;
+  const nameRoom = flat ? Math.min(104, Math.max(startName.length, stopName.length) * CHAR_W) + 24 : 44;
+  // Road length that fits the box whichever way it points (room left for the names and labels)
+  const L = Math.max(56, Math.min(115, (W / 2 - nameRoom) / Math.max(Math.abs(ux), 0.01), (H / 2 - 36) / Math.max(Math.abs(uy), 0.01)));
   const pt = (a, b) => `${(cx + ux * a + nx * b).toFixed(1)},${(cy + uy * a + ny * b).toFixed(1)}`;
   const quad = (b0, b1) => `${pt(-L, b0)} ${pt(L, b0)} ${pt(L, b1)} ${pt(-L, b1)}`;
   const fp = (code, sign) => {
@@ -6872,7 +6878,8 @@ function sideDiagramSvg(pts, pair, selected, readOnly, names = {}) {
     let anchor = 'middle';
     if (dirX > 0.45) anchor = 'start';
     else if (dirX < -0.45) anchor = 'end';
-    if (anchor === 'middle') y += dirY > 0 ? 8 : -16;
+    // tilted roads: the label is wide, so move it further out to clear the slanted footpath
+    if (anchor === 'middle') { const extra = 42 * Math.abs(dirX); y += dirY > 0 ? 8 + extra : -16 - extra; }
     else y -= 4;
     x = Math.max(anchor === 'end' ? 120 : 6, Math.min(anchor === 'start' ? W - 120 : W - 6, x));
     y = Math.max(12, Math.min(H - 16, y));
@@ -6880,12 +6887,29 @@ function sideDiagramSvg(pts, pair, selected, readOnly, names = {}) {
     const hand = sign > 0 ? 'your left' : 'your right';
     return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="${on ? 800 : 700}" fill="#14181F" ${readOnly ? '' : `onclick="setRoadSide('${code}')" style="cursor:pointer"`}>${escapeHtml(SIDE_CHIP[code])}<tspan x="${x.toFixed(1)}" dy="12" font-size="9.5" font-weight="600" fill="#6B7280">${hand}, walking A → B</tspan></text>`;
   };
-  // A and B (the real places) sit just past the ends of the road, along its line
-  const endLabel = (word, sign) => {
-    let [x, y] = pt(sign * (L + 24), 0).split(',').map(Number);
-    const anchor = x < 60 ? 'start' : (x > W - 60 ? 'end' : 'middle');
-    x = Math.max(4, Math.min(W - 4, x)); y = Math.max(10, Math.min(H - 4, y + 3.5));
-    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="800" fill="#14181F">${escapeHtml(word)}</text>`;
+  // A and B (the real places): written just past the marker, on the far side from the road,
+  // and shortened to the room left so they never run over the drawing
+  const endLabel = (name, sign) => {
+    const [mx, my] = pt(sign * (L + 2), 0).split(',').map(Number);   // the marker
+    const ox = ux * sign, oy = uy * sign;                              // pointing away from the road
+    let x, y, anchor, room;
+    if (Math.abs(ox) >= 0.35) {
+      // beside the marker, reading away from the road
+      anchor = ox > 0 ? 'start' : 'end';
+      x = mx + (ox > 0 ? 12 : -12) + ox * 2;
+      y = my + 3.5 + oy * 10;
+      room = ox > 0 ? W - 4 - x : x - 4;
+    } else {
+      // above or below the marker
+      anchor = 'middle';
+      x = Math.max(60, Math.min(W - 60, mx));
+      y = oy > 0 ? my + 22 : my - 13;
+      room = 2 * Math.min(x - 4, W - 4 - x);
+    }
+    y = Math.max(10, Math.min(H - 4, y));
+    const text = shortPlace(name, Math.max(6, Math.floor(room / CHAR_W)));
+    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="800" fill="#14181F"
+        stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round" paint-order="stroke"><title>${escapeHtml(name)}</title>${escapeHtml(text)}</text>`;
   };
   const [sx, sy] = pt(-L - 2, 0).split(',').map(Number);
   const [ex, ey] = pt(L + 2, 0).split(',').map(Number);
@@ -6898,7 +6922,7 @@ function sideDiagramSvg(pts, pair, selected, readOnly, names = {}) {
       <text x="${sx}" y="${(sy + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#FFFFFF">A</text>
       <circle cx="${ex}" cy="${ey}" r="8" fill="#DC2626" stroke="#FFFFFF" stroke-width="2"/>
       <text x="${ex}" y="${(ey + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#FFFFFF">B</text>
-      ${endLabel(shortPlace(names.start) || 'Start', -1)}${endLabel(shortPlace(names.stop) || 'Stop', 1)}
+      ${endLabel(startName, -1)}${endLabel(stopName, 1)}
       ${label(leftCode, 1)}${label(rightCode, -1)}
       <g transform="translate(${W - 18},20)"><path d="M0,-11 L5,4 L0,1 L-5,4 Z" fill="#14181F"/><text x="0" y="16" text-anchor="middle" font-size="9" font-weight="800" fill="#14181F">N</text></g>
     </svg>`;
@@ -7529,12 +7553,52 @@ function renderReviewerAccountNudge() {
 
 function renderActiveContextHeading() {
   const headingEl = byId('active-context-heading');
-  if (headingEl) headingEl.textContent = currentSession?.sideRole === 'other' ? 'Rate the opposite footpath' : 'Rate the road';
+  const oneSide = currentSession?.sideMode === 'one' && SIDE_CHIP[currentSession.side];
+  if (headingEl) headingEl.textContent = oneSide
+    ? `Rate ${SIDE_CHIP[currentSession.side].toLowerCase()}${currentSession.sideRole === 'other' ? ' (opposite side)' : ''}`
+    : 'Rate the road';
+  renderRatingSideBanner();
   const progressEl = byId('rating-progress-label');
   if (progressEl) {
     const done = PARAMETERS.filter(p => hasRecordedScore(currentSession?.scores?.[p.id])).length;
     progressEl.textContent = `${done} of ${PARAMETERS.length} scored`;
   }
+}
+
+// Rate step: say plainly which footpath is being rated, with the traffic direction beside it
+function renderRatingSideBanner() {
+  const box = byId('rating-side-banner');
+  const s = currentSession;
+  if (!box) return;
+  if (!s || !s.sidesAnswered || !s.sideMode) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const change = isSessionReadOnly() || s.sideRole === 'other' ? '' : `<button type="button" onclick="wizardJump(2)" class="text-xs font-bold text-audit-ink underline shrink-0">Change</button>`;
+  if (s.sideMode !== 'one' || !SIDE_CHIP[s.side]) {
+    box.innerHTML = `<div class="flex items-center justify-between gap-3 rounded-xl border border-audit-line bg-white px-3.5 py-2.5">
+        <span class="text-sm text-audit-slate"><strong class="text-audit-ink">Rating both footpaths together</strong> — you said both sides are similar.</span>${change}</div>`;
+    return;
+  }
+  const pts = getCurrentPathPoints();
+  const pair = pts.length >= 2 ? routeSidePair(pts) : null;
+  const left = pair ? leftSideCode(pts, pair) : null;
+  const hand = left ? (left === s.side ? 'your left' : 'your right') : '';
+  const a = shortPlace(s.startName, 40), b = shortPlace(s.stopName, 40);
+  const walk = a && b ? `walking from <strong>A</strong> ${escapeHtml(a)} to <strong>B</strong> ${escapeHtml(b)}` : 'walking from A to B';
+  const diagram = pair ? sideDiagramSvg(pts, pair, s.side, true, { start: s.startName, stop: s.stopName }) : '';
+  box.innerHTML = `<div class="rounded-2xl border-2 border-audit-ink bg-audit-accent/15 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+      <div class="flex-1 min-w-0 space-y-1.5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-ink">${s.sideRole === 'other' ? 'Now rating the opposite side' : 'You are rating one side only'}</div>
+          ${change}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-lg sm:text-xl font-extrabold text-audit-ink leading-tight">${escapeHtml(SIDE_CHIP[s.side])}</span>
+          ${hand ? `<span class="px-2 py-0.5 rounded-full bg-audit-ink text-audit-accent text-[11px] font-extrabold">On ${hand}</span>` : ''}
+        </div>
+        <p class="text-xs text-audit-slate">${hand ? `It's on ${hand} when ${walk}.` : `${walk}.`} Rate only this side, not the other side of the road.</p>
+      </div>
+      ${diagram ? `<div class="w-full max-w-[17rem] mx-auto sm:mx-0 sm:w-80 sm:max-w-none shrink-0 rounded-xl bg-white border border-audit-line p-1 [&_svg]:max-w-none">${diagram}</div>` : ''}
+    </div>`;
 }
 
 function renderLiveScoreSummary() {
