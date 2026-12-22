@@ -11252,7 +11252,7 @@ const JUNCTION_PARAMETERS = [
       { score: 100, title: 'Short, or with refuges', criteria: 'Short crossings (about two lanes), or wide roads have a refuge island big enough to wait on.' },
       { score: 70, title: 'Medium', criteria: 'Some wide crossings, but refuges where they matter most.' },
       { score: 40, title: 'Wide, poor refuges', criteria: 'Wide roads with refuges that are missing, too small or blocked.' },
-      { score: 25, title: 'Median planted or fenced', criteria: 'There is a median, but it is landscaped, fenced or railed off, so you cannot stand on it to wait halfway.', flag: 'Median planted or fenced: no place to wait' },
+      { score: 25, title: 'Median planted or fenced or obstructed', criteria: 'There is a median, but it is landscaped, fenced, railed off or blocked (barricades, poles, hoardings, parked vehicles), so you cannot stand on it to wait halfway.', flag: 'Median planted or fenced or obstructed: no place to wait' },
       { score: 10, title: 'Very wide, no refuge', criteria: 'Many lanes to cross in one go, with nowhere to stop. With no refuge or kerb build-out, vehicles have no natural place to stop either.' }
     ] },
   { id: 'j_turning', name: 'Vehicle turning speed', weight: 15,
