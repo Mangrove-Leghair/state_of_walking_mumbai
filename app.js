@@ -3286,8 +3286,61 @@ function applyFiltersAndRender() {
   }
 }
 
+// The map's list shows roads or junctions
+let segmentListKind = 'roads';
+// The small arrows beside the list title switch between roads and junctions
+function cycleSegmentListKind(step) {
+  setSegmentListKind(segmentListKind === 'roads' ? 'junctions' : 'roads');
+}
+
+function setSegmentListKind(kind) {
+  segmentListKind = kind === 'junctions' ? 'junctions' : 'roads';
+  if (segmentListCollapsed) { segmentListCollapsed = false; applySegmentListCollapsed(); }
+  renderSegmentSidebarList(byId('timing-filter-select')?.value || 'all');
+}
+
+function visibleJunctionsForList() {
+  const q = (byId('search-road-input')?.value || '').trim().toLowerCase();
+  return (typeof allJunctions !== 'undefined' ? allJunctions : []).filter(j => !q || j.name.toLowerCase().includes(q));
+}
+
+function renderJunctionSidebarList() {
+  const listEl = byId('dashboard-segment-list');
+  const list = visibleJunctionsForList().slice().sort((a, b) => a.name.localeCompare(b.name));
+  setElText('segment-list-count-label', String(list.length));
+  if (!listEl) return;
+  if (!list.length) {
+    listEl.innerHTML = `<div class="text-[11px] text-audit-muted px-1.5 py-1">${(typeof allJunctions !== 'undefined' && allJunctions.length) ? 'No junctions match the current search.' : 'No junctions rated yet.'}</div>`;
+    return;
+  }
+  listEl.innerHTML = list.map(jn => {
+    const sel = selectedJunctionId === jn.junctionId;
+    const color = jn.stale ? '#9CA3AF' : scoreToColorHex(jn.median);
+    return `
+      <button type="button" onclick="openJunctionFromList(${jn.junctionId})"
+        class="w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 transition ${sel ? 'bg-audit-accentSoft border border-audit-accent font-bold text-audit-ink' : 'hover:bg-gray-100 text-audit-slate border border-transparent'}">
+        <span class="flex items-center gap-1.5 min-w-0">${junctionIconHtml(color, jn.stale).replace('jn-icon', 'jn-icon jn-legend')}<span class="truncate text-xs">${escapeHtml(jn.name)}</span></span>
+        <span class="font-extrabold text-[11px] tabular-nums shrink-0" style="color:${scoreToColorHex(jn.median)}">${jn.median !== null ? jn.median.toFixed(1) : '—'}</span>
+      </button>`;
+  }).join('');
+}
+
+// From the list: zoom to the junction and show it in the sidebar, like a road from the list
+function openJunctionFromList(junctionId) {
+  const jn = allJunctions.find(x => x.junctionId === Number(junctionId));
+  if (!jn) return;
+  if (leafletMap) leafletMap.setView([jn.point.lat, jn.point.lng], Math.max(leafletMap.getZoom(), 16));
+  openInspectorForJunction(jn.junctionId);
+}
+
 function renderSegmentSidebarList(slotFilter) {
   const listEl = byId('dashboard-segment-list');
+  // the Roads / Junctions switch
+  const nJn = visibleJunctionsForList().length;
+  setElText('segment-list-title', segmentListKind === 'junctions' ? 'Junctions' : 'Road Segments');
+  const other = segmentListKind === 'junctions' ? `Show road segments (${filteredSegments.length})` : `Show junctions (${nJn})`;
+  ['list-kind-prev', 'list-kind-next'].forEach(id => { const b = byId(id); if (b) { b.title = other; b.setAttribute('aria-label', other); } });
+  if (segmentListKind === 'junctions') { renderJunctionSidebarList(); return; }
   setElText('segment-list-count-label', isInitialDataLoading ? '…' : String(filteredSegments.length));
   if (!listEl) return;
 
@@ -3304,7 +3357,7 @@ function renderSegmentSidebarList(slotFilter) {
   listEl.innerHTML = filteredSegments.map(seg => {
     const score = getActiveScoreForSegment(seg, slotFilter);
     const color = scoreToColorHex(score);
-    const isSelected = seg.id === selectedSegmentId;
+    const isSelected = seg.id === selectedSegmentId && selectedJunctionId === null;
     return `
       <button type="button" onclick="openInspectorForSegment('${escapeAttr(seg.id)}')"
         class="w-full text-left px-2 py-1.5 rounded-lg flex items-center justify-between gap-2 transition ${
@@ -3335,7 +3388,8 @@ function renderPolylinesOnMap(slotFilter) {
       if (!seg || !Array.isArray(seg.pathCoords) || seg.pathCoords.length < 2) return;
       const score = getActiveScoreForSegment(seg, slotFilter);
       const color = scoreToColorHex(score);
-      const isSelected = seg.id === selectedSegmentId;
+      // only one thing is highlighted at a time: a selected junction takes it from the road
+      const isSelected = seg.id === selectedSegmentId && selectedJunctionId === null;
 
       const displayCoords = seg.pathCoords.length >= 3 ? buildSmoothCurve(seg.pathCoords, 14) : seg.pathCoords;
       const mainLatLngs = displayCoords.map(pt => [pt.lat, pt.lng]);
@@ -3528,10 +3582,9 @@ function applySegmentListCollapsed() {
   const btn = byId('segment-list-toggle');
   const chevron = byId('segment-list-chevron');
   if (list) list.classList.toggle('hidden', segmentListCollapsed);
-  if (btn) {
-    btn.setAttribute('aria-expanded', segmentListCollapsed ? 'false' : 'true');
-    ['pb-1.5', 'mb-1', 'border-b'].forEach(c => btn.classList.toggle(c, !segmentListCollapsed));
-  }
+  const head = byId('segment-list-head');
+  if (head) ['pb-1.5', 'mb-1', 'border-b'].forEach(c => head.classList.toggle(c, !segmentListCollapsed));
+  if (btn) btn.setAttribute('aria-expanded', segmentListCollapsed ? 'false' : 'true');
   if (chevron) chevron.style.transform = segmentListCollapsed ? 'rotate(-90deg)' : '';
 }
 
@@ -3560,6 +3613,7 @@ function selectSegment(segId, panToSegment = false) {
 
   renderSegmentSidebarList(slotFilter);
   renderPolylinesOnMap(slotFilter);
+  if (typeof renderJunctionLayer === 'function') renderJunctionLayer();
   renderInspectorForSegment(segId, slotFilter);
 
   if (panToSegment && leafletMap && window.L && Array.isArray(seg.pathCoords) && seg.pathCoords.length >= 2) {
@@ -11542,6 +11596,7 @@ async function loadJunctionRatings() {
   writeJunctionCache();
   rebuildJunctions();
   renderJunctionLayer();
+  renderSegmentSidebarList(byId('timing-filter-select')?.value || 'all');
   if (currentView === 'analytics') renderAnalyticsView();
   if (currentView === 'saved') renderJunctionSubmissions();
   if (currentView === 'account' && typeof renderAccountView === 'function') { try { renderAccountView(); } catch (_) {} }
@@ -11594,19 +11649,29 @@ function renderJunctionLayer() {
 function junctionPopupHtml(j) {
   const type = (JUNCTION_TYPES.find(t => t.id === j.junctionType) || {}).label;
   const arms = (JUNCTION_ARMS.find(a => a.id === j.arms) || {}).label;
-  // Popups stay short: the parameter breakdown, problems and monsoon details live in the sidebar
+  // Same layout as a road's popup: label, name, grey details line, score bar, counts, freshness, one button
+  const latest = j.ratings[0];
+  const faded = !j.stale && latest && ratingAgeDays(latest) > 365;
   return `
-    <div class="p-3.5 space-y-2 text-audit-ink" style="min-width:240px">
+    <div class="p-3.5 space-y-2 text-audit-ink" style="min-width:256px">
       <div>
-        <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Junction #${j.junctionId}${type ? ' · ' + escapeHtml(type) : ''}${arms ? ' · ' + escapeHtml(arms) : ''}</div>
+        <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Junction #${j.junctionId}</div>
         <div class="text-sm font-extrabold leading-snug">${escapeHtml(j.name)}</div>
+        <div class="text-[11px] text-audit-muted mt-0.5">${escapeHtml([type, arms].filter(Boolean).join(' · '))}</div>
       </div>
-      ${scoreRowHtml('Junction safety score', j.median)}
-      <div class="text-[11px] text-audit-muted">${j.ratingCount} rating${j.ratingCount === 1 ? '' : 's'}${j.lastRatedDate ? ` · last rated ${escapeHtml(formatReportDate(j.lastRatedDate))}` : ''}${j.stale ? ' · no ratings in 2 years' : ''}</div>
-      <div class="flex gap-2">
-        <button type="button" onclick="openInspectorForJunction(${j.junctionId})" class="flex-1 py-1.5 px-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-audit-ink text-xs font-bold">Details</button>
-        <button type="button" onclick="rateExistingJunction(${j.junctionId})" class="flex-1 py-1.5 px-3 rounded-lg bg-audit-ink hover:bg-gray-800 text-audit-accent text-xs font-extrabold">Rate this junction →</button>
+
+      ${scoreRowHtml('Median junction safety score', j.median)}
+
+      <div class="flex items-center justify-between text-[11px] text-audit-muted tabular-nums">
+        <span>${j.ratings.length} rating${j.ratings.length === 1 ? '' : 's'}${j.lastRatedDate ? ` · last rated ${escapeHtml(formatReportDate(j.lastRatedDate))}` : ''}</span>
+        <span>Junction</span>
       </div>
+      ${freshnessNoteHtml({ stale: j.stale, ratingCount: j.ratingCount, faded })}
+
+      <button type="button" onclick="openInspectorForJunction(${j.junctionId})"
+        class="w-full mt-1 py-1.5 px-3 rounded-lg bg-audit-ink hover:bg-gray-800 text-audit-accent text-xs font-extrabold transition">
+        Inspect Full Breakdown →
+      </button>
     </div>`;
 }
 
@@ -11615,6 +11680,8 @@ function selectJunction(junctionId, opts = {}) {
   if (!j) return;
   selectedJunctionId = j.junctionId;
   renderInspectorForJunction(j.junctionId);
+  renderPolylinesOnMap(byId('timing-filter-select')?.value || 'all');
+  renderSegmentSidebarList(byId('timing-filter-select')?.value || 'all');
   // redraw the markers so the selected one stands out (keep an open popup on the new marker)
   renderJunctionLayer();
   if (opts.keepPopup) junctionLayerGroup?.eachLayer(l => { if (l._sowJunctionId === j.junctionId && l.getPopup()) l.openPopup(); });

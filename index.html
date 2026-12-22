@@ -341,6 +341,9 @@
     .monsoon-strip { background: linear-gradient(160deg, #E0F2FE, #BAE6FD); border: 1px solid #7DD3FC; }
 
     /* Junctions: concentric circles, drawn above the roads */
+    .list-arrow { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: #94A3B8; transition: color .15s, background .15s; flex-shrink: 0; }
+    .list-arrow svg { width: 12px; height: 12px; }
+    .list-arrow:hover { color: #14181F; background: #F3F4F6; }
     .jn-icon-wrap { background: none; border: 0; }
     /* Junction marker: a solid disc in the score colour, a white ring, and a colour centre (target),
        with a dark outline so the colour reads on any map background */
@@ -348,7 +351,7 @@
       box-shadow: 0 0 0 1.5px rgba(20,24,31,.75), 0 2px 6px rgba(0,0,0,.45); display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; transition: transform .12s; }
     .jn-icon > svg { width: 62%; height: 62%; display: block; filter: drop-shadow(0 0 0.6px rgba(20,24,31,.6)); }
     .jn-icon-wrap:hover .jn-icon { transform: scale(1.12); }
-    .jn-icon.jn-selected { transform: scale(1.18); box-shadow: 0 0 0 3px #14181F, 0 0 0 6px #FDC700, 0 2px 8px rgba(0,0,0,.5); }
+    .jn-icon.jn-selected { transform: scale(1.18); box-shadow: 0 0 0 4px #FFFFFF, 0 0 0 5.5px rgba(20,24,31,.35), 0 2px 8px rgba(0,0,0,.45); }
     .jn-icon.jn-faded { opacity: .7; }
     .jn-icon.jn-pick { width: 32px; height: 32px; cursor: grab; }
     .jn-icon.jn-inline { width: 18px; height: 18px; border-width: 1.5px; box-shadow: 0 0 0 1px rgba(20,24,31,.6); }
@@ -949,7 +952,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261222z" />
+  <link rel="stylesheet" href="tailwind.css?v=20261223d" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1139,15 +1142,22 @@
         </div>
 
         <div id="dashboard-segment-list-card" class="hidden sm:block pointer-events-auto bg-white/95 backdrop-blur-md border border-audit-line rounded-2xl p-2.5 shadow-lg max-h-36 sm:max-h-44 overflow-y-auto">
-          <button id="segment-list-toggle" type="button" onclick="toggleSegmentList()" aria-expanded="true" aria-controls="dashboard-segment-list"
-            title="Show or hide the road list"
-            class="w-full flex items-center justify-between gap-2 px-1 pb-1.5 mb-1 border-b border-gray-100 rounded-md hover:bg-gray-50 transition text-left">
-            <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Road Segments</span>
-            <span class="flex items-center gap-1.5">
+          <div id="segment-list-head" class="flex items-center justify-between gap-1 px-0.5 pb-1.5 mb-1 border-b border-gray-100">
+            <div class="flex items-center gap-0.5 min-w-0">
+              <button type="button" onclick="cycleSegmentListKind(-1)" class="list-arrow" id="list-kind-prev" aria-label="Show junctions" title="Show junctions">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+              </button>
+              <span id="segment-list-title" class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted truncate" aria-live="polite">Road Segments</span>
+              <button type="button" onclick="cycleSegmentListKind(1)" class="list-arrow" id="list-kind-next" aria-label="Show junctions" title="Show junctions">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+              </button>
+            </div>
+            <button id="segment-list-toggle" type="button" onclick="toggleSegmentList()" aria-expanded="true" aria-controls="dashboard-segment-list"
+              title="Show or hide the list" class="flex items-center gap-1.5 px-1 py-0.5 rounded-md hover:bg-gray-50 transition">
               <span id="segment-list-count-label" class="text-[10px] font-bold text-audit-ink tabular-nums">0</span>
               <svg id="segment-list-chevron" class="w-3.5 h-3.5 text-audit-muted transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
-            </span>
-          </button>
+            </button>
+          </div>
           <div id="dashboard-segment-list" class="space-y-1 text-xs">
             <div class="text-[11px] text-audit-muted px-1.5 py-1 flex items-center gap-2"><span class="sw-spinner" style="width:12px;height:12px;border-width:2px"></span>Loading road segments…</div>
           </div>
@@ -2355,6 +2365,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261222z"></script>
+  <script src="app.js?v=20261223d"></script>
 </body>
 </html>
