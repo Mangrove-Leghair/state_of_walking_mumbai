@@ -3344,12 +3344,12 @@ function renderPolylinesOnMap(slotFilter) {
       const latLngs = extraLatLngs.length ? [mainLatLngs, ...extraLatLngs] : mainLatLngs;
 
       if (isSelected) {
-        // Selected road: a dark border around a yellow band, under the coloured line
-        const border = window.L.polyline(latLngs, { color: '#14181F', weight: 17, opacity: 0.95, lineCap: 'round', lineJoin: 'round', interactive: false });
-        const halo = window.L.polyline(latLngs, { color: '#FDC700', weight: 12, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false });
-        segmentLayersGroup.addLayer(border);
+        // Selected road: a white band under the coloured line, with a faint dark edge so it shows on light maps
+        const edge = window.L.polyline(latLngs, { color: '#14181F', weight: 16, opacity: 0.35, lineCap: 'round', lineJoin: 'round', interactive: false });
+        const halo = window.L.polyline(latLngs, { color: '#FFFFFF', weight: 14, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false });
+        segmentLayersGroup.addLayer(edge);
         segmentLayersGroup.addLayer(halo);
-        selectedHaloLayers = [border, halo];
+        selectedHaloLayers = [edge, halo];
       }
 
       // One road, drawn as parts coloured by the ratings that cover each part
@@ -3436,16 +3436,16 @@ function renderPolylinesOnMap(slotFilter) {
       segmentLayersGroup.addLayer(polyline);
       layerBySegmentId.set(seg.id, polyline);
       if (isSelected) selectedRoadLayer = polyline;
-      // The stretch shown in the popup gets its own white-and-dark outline while the popup is open
+      // The stretch shown in the popup gets its own black outline while the popup is open
       if (parts && parts.length > 1) {
         polyline.on('popupopen', () => {
           clearStretchHighlight();
           const p = parts[popupPartIndexBySeg.get(seg.id) ?? 0];
           if (!p || !Array.isArray(p.latlngs) || p.latlngs.length < 2) return;
           const ll = p.latlngs.map(q => [q.lat, q.lng]);
+          // the stretch in the popup: a black band, against the white band of the rest of the road
           stretchHighlightLayers = [
-            window.L.polyline(ll, { color: '#14181F', weight: 21, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }),
-            window.L.polyline(ll, { color: '#FFFFFF', weight: 16, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false })
+            window.L.polyline(ll, { color: '#14181F', weight: 18, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false })
           ];
           stretchHighlightLayers.forEach(l => segmentLayersGroup.addLayer(l));
           polyline.bringToFront();
