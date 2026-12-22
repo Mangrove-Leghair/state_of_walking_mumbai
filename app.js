@@ -1544,14 +1544,25 @@ function computeMedian(values) {
   return Math.round(med * 10) / 10;
 }
 
-// White or near-black text, whichever reads better on this background
+// Text colour for a score background: a light tint of the same colour on dark backgrounds,
+// a deep shade of it on light ones, pushed further until it is clearly readable
 function contrastTextFor(hex) {
   const m = String(hex || '').replace('#', '');
   if (m.length !== 6) return '#FFFFFF';
-  const lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-  const L = 0.2126 * lin(parseInt(m.slice(0, 2), 16)) + 0.7152 * lin(parseInt(m.slice(2, 4), 16)) + 0.0722 * lin(parseInt(m.slice(4, 6), 16));
-  const vsWhite = 1.05 / (L + 0.05), vsDark = (L + 0.05) / 0.0526;  // #14181F
-  return vsWhite >= vsDark ? '#FFFFFF' : '#14181F';
+  const rgb = [0, 2, 4].map(i => parseInt(m.slice(i, i + 2), 16));
+  const lum = c => {
+    const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const mix = (target, t) => rgb.map((v, i) => Math.round(v + (target[i] - v) * t));
+  const L = lum(rgb);
+  const goLight = (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.05);   // which direction has more room
+  const target = goLight ? [255, 255, 255] : [0, 0, 0];
+  // bold text on a coloured bar: aim for 3.6:1, so mid colours keep a tint instead of going black or white
+  let t = goLight ? 0.78 : 0.62, c = mix(target, t);
+  while (ratio(c, rgb) < 3.6 && t < 1) { t = Math.min(1, t + 0.03); c = mix(target, t); }
+  return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
 }
 
 // A full-width score row filled with the rating colour (label and score in the contrasting colour)
@@ -3482,7 +3493,7 @@ function buildPopupHtml(seg, slotFilter, part = null) {
         <div>
           <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</div>
           <div class="text-sm font-extrabold leading-snug">${escapeHtml(seg.roadName)}</div>
-          <div class="text-[11px] text-audit-slate mt-1 flex flex-wrap items-center gap-1.5">${zoningBadgeHtml(normalizeZoningValue(seg.zoning))}<span>${escapeHtml(seg.density)}</span></div>
+          <div class="text-[11px] text-audit-muted mt-0.5">${escapeHtml([normalizeZoningValue(seg.zoning), seg.density].filter(Boolean).join(' · '))}</div>
         </div>
       </div>
 
