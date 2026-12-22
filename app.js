@@ -1565,11 +1565,25 @@ function contrastTextFor(hex) {
   return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
 }
 
-// A full-width score row filled with the rating colour (label and score in the contrasting colour)
+// Score bars always use white text: if a score colour is too light for that (amber, bright green),
+// the bar is darkened slightly until white reads clearly on it
+function barColorForWhiteText(hex) {
+  const m = String(hex || '').replace('#', '');
+  if (m.length !== 6) return hex;
+  let rgb = [0, 2, 4].map(i => parseInt(m.slice(i, i + 2), 16));
+  const lum = c => {
+    const lin = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  };
+  for (let i = 0; i < 20 && 1.05 / (lum(rgb) + 0.05) < 3.6; i++) rgb = rgb.map(v => Math.round(v * 0.94));
+  return '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+// A full-width score row filled with the rating colour, with white text
 function scoreRowHtml(label, score, size = 'md', hint = '') {
   const has = hasRecordedScore(score);
-  const bg = has ? scoreToColorHex(score) : '#E5E7EB';
-  const fg = has ? contrastTextFor(bg) : '#475569';
+  const bg = has ? barColorForWhiteText(scoreToColorHex(score)) : '#E5E7EB';
+  const fg = has ? '#FFFFFF' : '#475569';
   const big = size === 'lg';
   return `<div class="flex items-center justify-between gap-3 rounded-${big ? '2xl px-4 py-2.5' : 'xl px-3 py-1.5'}" style="background:${bg};color:${fg}">
       <span class="${big ? 'text-xs' : 'text-[11px]'} font-bold inline-flex items-center">${escapeHtml(label)}${hint}</span>
@@ -1580,8 +1594,8 @@ function scoreRowHtml(label, score, size = 'md', hint = '') {
 // A score shown on a pill filled with its rating colour
 function scorePillHtml(score, size = 'md') {
   const has = hasRecordedScore(score);
-  const bg = has ? scoreToColorHex(score) : '#E5E7EB';
-  const fg = has ? contrastTextFor(bg) : '#64748B';
+  const bg = has ? barColorForWhiteText(scoreToColorHex(score)) : '#E5E7EB';
+  const fg = has ? '#FFFFFF' : '#64748B';
   const cls = size === 'lg' ? 'px-3 py-1 text-xl' : size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-0.5 text-sm';
   const unit = size === 'lg' ? 'text-xs' : 'text-[10px]';
   return `<span class="inline-flex items-baseline gap-1 rounded-full font-extrabold tabular-nums whitespace-nowrap ${cls}" style="background:${bg};color:${fg}">${has ? `${Number(score).toFixed(1)}<span class="${unit} font-bold opacity-80">/ 100</span>` : 'Unscored'}</span>`;
@@ -4087,7 +4101,7 @@ function renderInspectorForSegment(segId, slotFilter) {
       <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
         ${zoningBadgeHtml(normalizeZoningValue(seg.zoning))}
         <span class="px-2 py-0.5 rounded-md bg-white/90 border border-audit-line font-bold text-audit-ink">
-          Density: ${escapeHtml(seg.density)}
+          ${escapeHtml(seg.density)}
         </span>
         ${seg.roadSize ? `<span class="px-2 py-0.5 rounded-md bg-white/90 border border-audit-line font-bold text-audit-ink">${escapeHtml(roadSizeShort(seg.roadSize))}</span>` : ''}
         <span class="text-audit-slate">${hintIcon('Zoning is the main land use along the road. Density is how many people walk there: busier streets need wider footpaths to score well. Road size is the number of vehicle lanes, or pedestrian-only.')}</span>
