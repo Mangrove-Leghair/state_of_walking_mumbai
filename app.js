@@ -3481,10 +3481,12 @@ function buildPopupHtml(seg, slotFilter, part = null) {
   const formattedScore = score !== null ? `${score.toFixed(1)} / 100` : 'Unscored';
   const showPart = part && Array.isArray(seg.parts) && seg.parts.length > 1;
   const partScore = showPart ? getActiveScoreForPart(part, seg, slotFilter) : null;
+  // A stretch is shown: its score gets the coloured bar, the whole road a plain line under it
   const partHtml = showPart ? `
-      <div class="flex items-center justify-between gap-3 rounded-lg bg-audit-accentSoft/60 border border-audit-accent/60 px-2.5 py-1.5">
-        <span class="text-[11px] font-semibold text-audit-slate">This stretch · ${part.lengthMeters} m · ${part.ratingCount} rating${part.ratingCount === 1 ? '' : 's'}</span>
-        ${scorePillHtml(partScore, 'sm')}
+      ${scoreRowHtml(`This stretch · ${part.lengthMeters} m · ${part.ratingCount} rating${part.ratingCount === 1 ? '' : 's'}`, partScore)}
+      <div class="flex items-center justify-between gap-3 px-1 text-[11px] text-audit-slate">
+        <span class="font-semibold">Whole road</span>
+        <span class="font-bold tabular-nums text-audit-ink">${score !== null ? `${score.toFixed(1)} <span class="text-[10px] font-semibold text-audit-muted">/ 100</span>` : 'Unscored'}</span>
       </div>` : '';
 
   return `
@@ -3497,8 +3499,7 @@ function buildPopupHtml(seg, slotFilter, part = null) {
         </div>
       </div>
 
-      ${scoreRowHtml(showPart ? 'Whole road' : 'Median walkability score', score)}
-      ${partHtml}
+      ${showPart ? partHtml : scoreRowHtml('Median walkability score', score)}
       ${sidePopupHtml(part || (Array.isArray(seg.parts) && seg.parts.length === 1 ? seg.parts[0] : null))}
 
       <div class="flex items-center justify-between text-[11px] text-audit-muted tabular-nums">
