@@ -1544,6 +1544,38 @@ function computeMedian(values) {
   return Math.round(med * 10) / 10;
 }
 
+// White or near-black text, whichever reads better on this background
+function contrastTextFor(hex) {
+  const m = String(hex || '').replace('#', '');
+  if (m.length !== 6) return '#FFFFFF';
+  const lin = c => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const L = 0.2126 * lin(parseInt(m.slice(0, 2), 16)) + 0.7152 * lin(parseInt(m.slice(2, 4), 16)) + 0.0722 * lin(parseInt(m.slice(4, 6), 16));
+  const vsWhite = 1.05 / (L + 0.05), vsDark = (L + 0.05) / 0.0526;  // #14181F
+  return vsWhite >= vsDark ? '#FFFFFF' : '#14181F';
+}
+
+// A full-width score row filled with the rating colour (label and score in the contrasting colour)
+function scoreRowHtml(label, score, size = 'md', hint = '') {
+  const has = hasRecordedScore(score);
+  const bg = has ? scoreToColorHex(score) : '#E5E7EB';
+  const fg = has ? contrastTextFor(bg) : '#475569';
+  const big = size === 'lg';
+  return `<div class="flex items-center justify-between gap-3 rounded-${big ? '2xl px-4 py-2.5' : 'xl px-3 py-1.5'}" style="background:${bg};color:${fg}">
+      <span class="${big ? 'text-xs' : 'text-[11px]'} font-bold inline-flex items-center">${escapeHtml(label)}${hint}</span>
+      <span class="${big ? 'text-2xl' : 'text-sm'} font-extrabold tabular-nums whitespace-nowrap">${has ? `${Number(score).toFixed(1)} <span class="${big ? 'text-xs' : 'text-[10px]'} font-bold opacity-80">/ 100</span>` : 'Unscored'}</span>
+    </div>`;
+}
+
+// A score shown on a pill filled with its rating colour
+function scorePillHtml(score, size = 'md') {
+  const has = hasRecordedScore(score);
+  const bg = has ? scoreToColorHex(score) : '#E5E7EB';
+  const fg = has ? contrastTextFor(bg) : '#64748B';
+  const cls = size === 'lg' ? 'px-3 py-1 text-xl' : size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-0.5 text-sm';
+  const unit = size === 'lg' ? 'text-xs' : 'text-[10px]';
+  return `<span class="inline-flex items-baseline gap-1 rounded-full font-extrabold tabular-nums whitespace-nowrap ${cls}" style="background:${bg};color:${fg}">${has ? `${Number(score).toFixed(1)}<span class="${unit} font-bold opacity-80">/ 100</span>` : 'Unscored'}</span>`;
+}
+
 function scoreToColorHex(score) {
   if (!hasRecordedScore(score)) return '#64748B';
   const clamped = Math.max(0, Math.min(100, Number(score)));
@@ -3133,6 +3165,13 @@ function toggleBasemap() {
   setBasemapLayer(!isSatelliteBasemap);
 }
 
+// Layers that mark the selected road and the stretch shown in its popup
+let selectedHaloLayers = [], selectedRoadLayer = null, stretchHighlightLayers = [];
+function clearStretchHighlight() {
+  stretchHighlightLayers.forEach(l => { try { segmentLayersGroup.removeLayer(l); } catch (_) {} });
+  stretchHighlightLayers = [];
+}
+
 function confidenceStyle(item, isSelected) {
   const base = { weight: isSelected ? 7 : 5.5, opacity: 0.94, dashArray: null };
   if (!item) return base;
@@ -3280,6 +3319,7 @@ function renderPolylinesOnMap(slotFilter) {
     segmentLayersGroup.clearLayers();
     layerBySegmentId.clear();
 
+    selectedHaloLayers = []; selectedRoadLayer = null; stretchHighlightLayers = [];
     filteredSegments.forEach(seg => {
       if (!seg || !Array.isArray(seg.pathCoords) || seg.pathCoords.length < 2) return;
       const score = getActiveScoreForSegment(seg, slotFilter);
@@ -3293,15 +3333,12 @@ function renderPolylinesOnMap(slotFilter) {
       const latLngs = extraLatLngs.length ? [mainLatLngs, ...extraLatLngs] : mainLatLngs;
 
       if (isSelected) {
-        const halo = window.L.polyline(latLngs, {
-          color: '#FDC700',
-          weight: 12,
-          opacity: 0.75,
-          lineCap: 'round',
-          lineJoin: 'round',
-          interactive: false
-        });
+        // Selected road: a dark border around a yellow band, under the coloured line
+        const border = window.L.polyline(latLngs, { color: '#14181F', weight: 17, opacity: 0.95, lineCap: 'round', lineJoin: 'round', interactive: false });
+        const halo = window.L.polyline(latLngs, { color: '#FDC700', weight: 12, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false });
+        segmentLayersGroup.addLayer(border);
         segmentLayersGroup.addLayer(halo);
+        selectedHaloLayers = [border, halo];
       }
 
       // One road, drawn as parts coloured by the ratings that cover each part
@@ -3352,6 +3389,7 @@ function renderPolylinesOnMap(slotFilter) {
         // Desktop double-click (two clicks on the same road within 450 ms): open the inspector.
         // Detected by hand because the first click redraws the lines, which can swallow the browser's dblclick.
         const now = Date.now();
+        selectedJunctionId = null;
         const isDoubleClick = lastRoadClick.id === seg.id && now - lastRoadClick.at < 450;
         lastRoadClick = { id: seg.id, at: isDoubleClick ? 0 : now };
         if (!isInspectorDrawerMode() && isDoubleClick) {
@@ -3386,7 +3424,27 @@ function renderPolylinesOnMap(slotFilter) {
 
       segmentLayersGroup.addLayer(polyline);
       layerBySegmentId.set(seg.id, polyline);
+      if (isSelected) selectedRoadLayer = polyline;
+      // The stretch shown in the popup gets its own white-and-dark outline while the popup is open
+      if (parts && parts.length > 1) {
+        polyline.on('popupopen', () => {
+          clearStretchHighlight();
+          const p = parts[popupPartIndexBySeg.get(seg.id) ?? 0];
+          if (!p || !Array.isArray(p.latlngs) || p.latlngs.length < 2) return;
+          const ll = p.latlngs.map(q => [q.lat, q.lng]);
+          stretchHighlightLayers = [
+            window.L.polyline(ll, { color: '#14181F', weight: 21, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }),
+            window.L.polyline(ll, { color: '#FFFFFF', weight: 16, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false })
+          ];
+          stretchHighlightLayers.forEach(l => segmentLayersGroup.addLayer(l));
+          polyline.bringToFront();
+        });
+        polyline.on('popupclose', clearStretchHighlight);
+      }
     });
+    // The selected road sits above the others so its border is not hidden
+    selectedHaloLayers.forEach(l => l.bringToFront());
+    if (selectedRoadLayer) selectedRoadLayer.bringToFront();
   } catch (_) {
     renderDashboardFallbackCanvas();
   }
@@ -3415,7 +3473,7 @@ function buildPopupHtml(seg, slotFilter, part = null) {
   const partHtml = showPart ? `
       <div class="flex items-center justify-between gap-3 rounded-lg bg-audit-accentSoft/60 border border-audit-accent/60 px-2.5 py-1.5">
         <span class="text-[11px] font-semibold text-audit-slate">This stretch · ${part.lengthMeters} m · ${part.ratingCount} rating${part.ratingCount === 1 ? '' : 's'}</span>
-        <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(partScore)}">${partScore !== null ? partScore.toFixed(1) : '—'}</span>
+        ${scorePillHtml(partScore, 'sm')}
       </div>` : '';
 
   return `
@@ -3428,13 +3486,9 @@ function buildPopupHtml(seg, slotFilter, part = null) {
         </div>
       </div>
 
+      ${scoreRowHtml(showPart ? 'Whole road' : 'Median walkability score', score)}
       ${partHtml}
       ${sidePopupHtml(part || (Array.isArray(seg.parts) && seg.parts.length === 1 ? seg.parts[0] : null))}
-      ${monsoonStripHtml(monsoonForSegment(seg))}
-      <div class="flex items-center justify-between gap-3 rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
-        <span class="text-[11px] font-semibold text-audit-slate">${showPart ? 'Whole road' : 'Median Walkability Score'}</span>
-        <span class="text-sm font-extrabold tabular-nums whitespace-nowrap" style="color:${color}">${formattedScore}</span>
-      </div>
 
       <div class="flex items-center justify-between text-[11px] text-audit-muted tabular-nums">
         <span>${seg.submissionCount} rating${seg.submissionCount === 1 ? '' : 's'}${seg.lastRatedDate ? ` · last rated ${escapeHtml(formatReportDate(seg.lastRatedDate))}` : ''}</span>
@@ -3475,8 +3529,11 @@ function toggleSegmentList() {
   applySegmentListCollapsed();
 }
 
+let selectedJunctionId = null;
+
 function openInspectorForSegment(segId) {
   dismissRoadTapHint();
+  selectedJunctionId = null;
   inspectorOpen = true;
   updateInspectorVisibility();
   selectSegment(segId, true);
@@ -3869,7 +3926,13 @@ function renderEmptyInspector() {
 }
 
 function renderInspectorForSegment(segId, slotFilter) {
+  // A selected junction takes the sidebar until a road is picked again
+  if (selectedJunctionId !== null && typeof allJunctions !== 'undefined' && allJunctions.some(x => x.junctionId === selectedJunctionId)) {
+    renderInspectorForJunction(selectedJunctionId);
+    return;
+  }
   const seg = (allSegments || []).find(s => s.id === segId);
+  const kickEl = byId('inspector-kicker'); if (kickEl) kickEl.textContent = 'Road Segment Inspector';
   const titleEl = byId('inspector-title');
   const contentEl = byId('inspector-content');
   if (!seg || !contentEl) return;
@@ -3964,18 +4027,7 @@ function renderInspectorForSegment(segId, slotFilter) {
         <span class="text-audit-slate">${hintIcon('Zoning is the main land use along the road. Density is how many people walk there: busier streets need wider footpaths to score well. Road size is the number of vehicle lanes, or pedestrian-only.')}</span>
       </div>
 
-      <div class="flex items-baseline justify-between gap-3">
-        <span class="text-xs font-semibold text-audit-slate inline-flex items-center">
-          ${slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} Median Score` : 'Median Walkability Score'}${hintIcon("The middle score of all ratings for this road, so one unusually high or low rating can't pull it much.")}
-        </span>
-        <span class="text-2xl font-extrabold tabular-nums" style="color:${barColor}">
-          ${activeScore !== null ? `${activeScore.toFixed(1)} <span class="text-xs text-audit-muted">/ 100</span>` : 'Unscored'}
-        </span>
-      </div>
-
-      <div class="w-full h-2.5 rounded-full bg-black/10 overflow-hidden">
-        <div class="h-full rounded-full transition-all" style="width:${activeScore !== null ? Math.max(0, Math.min(100, activeScore)) : 0}%; background-color:${barColor}"></div>
-      </div>
+      ${scoreRowHtml(slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} median score` : 'Median walkability score', activeScore, 'lg', hintIcon("The middle score of all ratings for this road, so one unusually high or low rating can't pull it much."))}
       ${freshnessNoteHtml(seg)}
       ${bySideHtml(seg)}
       ${byPartHtml(seg, slotFilter)}
@@ -4004,6 +4056,11 @@ function renderInspectorForSegment(segId, slotFilter) {
     </div>
 
     <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Scores by parameter${hintIcon("The median rating for each parameter across this road's ratings. The % is how much that parameter counts towards the overall score.")}</h4>
+      <div class="rounded-xl border border-audit-line/80 bg-white/80 px-3.5 py-1 divide-y divide-audit-line/70">${paramRowsHtml}</div>
+    </div>
+
+    <div class="space-y-2">
       <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Walkability by time of day${hintIcon('The median score of ratings made in each part of the day. A dash means nobody has rated this road at that time yet.')}</h4>
       <div class="grid grid-cols-4 gap-2">${slotGridHtml}</div>
     </div>
@@ -4012,11 +4069,6 @@ function renderInspectorForSegment(segId, slotFilter) {
       <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Walkability by season${hintIcon('The median score of ratings walked in each season. Monsoon is 1 June to 15 October, winter 16 October to 15 March, summer 16 March to 31 May. A dash means nobody has rated this road in that season yet.')}</h4>
       <div class="grid grid-cols-3 gap-2">${seasonGridHtml}</div>
       ${(() => { const ms = monsoonForSegment(seg); return ms ? monsoonStripHtml(ms, 'Monsoon conditions') : ''; })()}
-    </div>
-
-    <div class="space-y-2">
-      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Scores by parameter${hintIcon("The median rating for each parameter across this road's ratings. The % is how much that parameter counts towards the overall score.")}</h4>
-      <div class="rounded-xl border border-audit-line/80 bg-white/80 px-3.5 py-1 divide-y divide-audit-line/70">${paramRowsHtml}</div>
     </div>
 
     <div class="space-y-2">
@@ -8338,7 +8390,9 @@ function renderAnalyticsView() {
                <div class="relative grid grid-cols-2 sm:grid-cols-4 gap-2 text-sky-950">
                  <div><div class="text-xl font-extrabold tabular-nums">${pct(ms.waterlogShare)}</div><div class="text-[11px]">waterlog ankle-deep or more</div></div>
                  <div><div class="text-xl font-extrabold tabular-nums">${pct(ms.slipperyShare)}</div><div class="text-[11px]">slippery along much of it</div></div>
-                 <div class="col-span-2"><div class="text-[11px] font-bold">Most reported hazards</div><div class="text-xs">${ms.topHazards.length ? escapeHtml(ms.topHazards.join(' · ')) : 'None reported'}</div></div>
+                 <div><div class="text-xl font-extrabold tabular-nums">${pct(ms.rowFloodShare)}</div><div class="text-[11px]">whole road floods, edge to edge</div></div>
+                 <div><div class="text-xl font-extrabold tabular-nums">${ms.noShelterShare !== null ? pct(ms.noShelterShare) : '—'}</div><div class="text-[11px]">little or no shelter from rain</div></div>
+                 <div class="col-span-2 sm:col-span-4"><div class="text-[11px] font-bold">Most reported hazards</div><div class="text-xs">${ms.topHazards.length ? escapeHtml(ms.topHazards.join(' · ')) : 'None reported'}</div></div>
                </div>
                <p class="relative text-[11px] text-sky-900/80">From ${ms.count} monsoon rating${ms.count === 1 ? '' : 's'} of roads and junctions. A separate monsoon score: it doesn't change walkability scores.</p>
              </div>`;
@@ -10294,6 +10348,7 @@ function seeSubmissionOnMap(submissionId) {
     if (matchingSeg) {
       selectedSegmentId = matchingSeg.id;
       applyFiltersAndRender();
+      selectedJunctionId = null;
       selectSegment(matchingSeg.id, true);
     } else {
       applyFiltersAndRender();
@@ -11220,7 +11275,7 @@ window.addEventListener('DOMContentLoaded', initApp);
 // (road parts, trends, leaderboard) never mixes the two.
 // =======================================================================
 const JUNCTION_PARAMETERS = [
-  { id: 'j_crossings', name: 'Marked crossings on every arm', weight: 15,
+  { id: 'j_crossings', name: 'Marked crossings on every arm', weight: 10,
     hint: 'Is there a clear zebra or marked crossing on each road that meets here?',
     levels: [
       { score: 100, title: 'Every arm has a clear crossing', criteria: 'Fresh zebra or marked crossings on every road that meets here, where people actually want to cross.' },
@@ -11295,6 +11350,15 @@ const JUNCTION_PARAMETERS = [
       { score: 40, title: 'Patchy', criteria: 'Some lights, but several dark crossings or corners.' },
       { score: 10, title: 'Dark', criteria: 'Little or no lighting at the crossings.' },
       { score: null, title: "Can't tell (visited in daylight)", criteria: 'Left out of the score.' }
+    ] },
+  { id: 'j_shade', name: 'Shade while waiting to cross', weight: 5,
+    hint: 'Where people stand to wait (corners, refuges, signal poles), is there shade from trees, awnings or shelters? Choose "Can\'t tell" if you visited after dark.',
+    levels: [
+      { score: 100, title: 'Shaded where you wait', criteria: 'Trees, awnings or shelters shade the waiting spots on most corners and refuges.' },
+      { score: 70, title: 'Some shade', criteria: 'Shade at some corners, or only for part of the day.' },
+      { score: 40, title: 'Little shade', criteria: 'Mostly exposed, with a tree or awning here and there.' },
+      { score: 10, title: 'No shade', criteria: 'Waiting spots and refuges are fully exposed to the sun.' },
+      { score: null, title: "Can't tell (visited after dark)", criteria: 'Left out of the score.' }
     ] }
 ];
 // Things worth recording that are not scored (shown on the map, in reviews and analysis)
@@ -11472,8 +11536,9 @@ async function loadJunctionRatings() {
 }
 
 // ---- Map: junctions drawn above the roads as concentric circles ----
-function junctionIconHtml(color, faded) {
-  return `<div class="jn-icon${faded ? ' jn-faded' : ''}" style="--jc:${color}"><span></span></div>`;
+function junctionIconHtml(color, faded, selected) {
+  // a disc in the score colour with a white X: two roads crossing
+  return `<div class="jn-icon${faded ? ' jn-faded' : ''}${selected ? ' jn-selected' : ''}" style="--jc:${color}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></div>`;
 }
 
 function renderJunctionLayer() {
@@ -11489,12 +11554,25 @@ function renderJunctionLayer() {
     allJunctions.forEach(j => {
       if (q && !j.name.toLowerCase().includes(q)) return;
       const color = j.stale ? '#9CA3AF' : scoreToColorHex(j.median);
+      const sel = selectedJunctionId === j.junctionId;
       const m = window.L.marker([j.point.lat, j.point.lng], {
-        pane: 'junctionPane', keyboard: true, title: `${j.name} (junction)`,
-        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale), iconSize: [24, 24], iconAnchor: [12, 12] })
+        pane: 'junctionPane', keyboard: true, title: `${j.name} (junction)`, zIndexOffset: sel ? 1000 : 0,
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale, sel), iconSize: [30, 30], iconAnchor: [15, 15] })
       });
-      m.bindPopup(() => junctionPopupHtml(j), { maxWidth: 300, minWidth: 256 });
-      m.on('click', () => dismissRoadTapHint && dismissRoadTapHint());
+      if (!isInspectorDrawerMode()) m.bindPopup(() => junctionPopupHtml(j), { maxWidth: 300, minWidth: 256 });
+      m.on('click', () => {
+        if (typeof dismissRoadTapHint === 'function') dismissRoadTapHint();
+        if (isInspectorDrawerMode()) {
+          // Phones: slide the sidebar in with this junction, like a road
+          selectJunction(j.junctionId);
+          inspectorOpen = true;
+          updateInspectorVisibility();
+          const content = byId('inspector-content');
+          if (content) content.scrollTop = 0;
+        } else {
+          selectJunction(j.junctionId, { keepPopup: true });
+        }
+      });
       junctionLayerGroup.addLayer(m);
       m._sowJunctionId = j.junctionId;
     });
@@ -11504,26 +11582,128 @@ function renderJunctionLayer() {
 function junctionPopupHtml(j) {
   const type = (JUNCTION_TYPES.find(t => t.id === j.junctionType) || {}).label;
   const arms = (JUNCTION_ARMS.find(a => a.id === j.arms) || {}).label;
-  const rows = JUNCTION_PARAMETERS.map(pm => {
-    const v = j.paramMedians[pm.id];
-    return `<div class="flex items-center justify-between gap-2 text-[11px]"><span class="text-audit-slate truncate">${escapeHtml(pm.name)}</span>
-      <span class="font-extrabold tabular-nums shrink-0" style="color:${v !== null ? scoreToColorHex(v) : '#9CA3AF'}">${v !== null ? Number(v).toFixed(0) : '—'}</span></div>`;
-  }).join('');
+  // Popups stay short: the parameter breakdown, problems and monsoon details live in the sidebar
   return `
-    <div class="p-3.5 space-y-2 text-audit-ink" style="min-width:256px">
+    <div class="p-3.5 space-y-2 text-audit-ink" style="min-width:240px">
       <div>
         <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Junction #${j.junctionId}${type ? ' · ' + escapeHtml(type) : ''}${arms ? ' · ' + escapeHtml(arms) : ''}</div>
         <div class="text-sm font-extrabold leading-snug">${escapeHtml(j.name)}</div>
       </div>
-      <div class="flex items-center justify-between gap-3 rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5">
-        <span class="text-[11px] font-semibold text-audit-slate">Junction safety score</span>
-        <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(j.median)}">${j.median !== null ? j.median.toFixed(1) + ' / 100' : 'Unscored'}</span>
-      </div>
-      <div class="space-y-0.5">${rows}</div>
-      ${junctionIssuesHtml(j.ratings.filter(r => ratingAgeDays(r) <= RATING_MAX_AGE_DAYS))}
-      ${monsoonStripHtml(summarizeMonsoon(j.ratings.filter(r => r.monsoon && ratingAgeDays(r) <= RATING_MAX_AGE_DAYS).map(r => r.monsoon)))}
+      ${scoreRowHtml('Junction safety score', j.median)}
       <div class="text-[11px] text-audit-muted">${j.ratingCount} rating${j.ratingCount === 1 ? '' : 's'}${j.lastRatedDate ? ` · last rated ${escapeHtml(formatReportDate(j.lastRatedDate))}` : ''}${j.stale ? ' · no ratings in 2 years' : ''}</div>
-      <button type="button" onclick="rateExistingJunction(${j.junctionId})" class="w-full py-1.5 px-3 rounded-lg bg-audit-ink hover:bg-gray-800 text-audit-accent text-xs font-extrabold">Rate this junction →</button>
+      <div class="flex gap-2">
+        <button type="button" onclick="openInspectorForJunction(${j.junctionId})" class="flex-1 py-1.5 px-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-audit-ink text-xs font-bold">Details</button>
+        <button type="button" onclick="rateExistingJunction(${j.junctionId})" class="flex-1 py-1.5 px-3 rounded-lg bg-audit-ink hover:bg-gray-800 text-audit-accent text-xs font-extrabold">Rate this junction →</button>
+      </div>
+    </div>`;
+}
+
+function selectJunction(junctionId, opts = {}) {
+  const j = allJunctions.find(x => x.junctionId === Number(junctionId));
+  if (!j) return;
+  selectedJunctionId = j.junctionId;
+  renderInspectorForJunction(j.junctionId);
+  // redraw the markers so the selected one stands out (keep an open popup on the new marker)
+  renderJunctionLayer();
+  if (opts.keepPopup) junctionLayerGroup?.eachLayer(l => { if (l._sowJunctionId === j.junctionId && l.getPopup()) l.openPopup(); });
+}
+
+function openInspectorForJunction(junctionId) {
+  leafletMap?.closePopup();
+  inspectorOpen = true;
+  updateInspectorVisibility();
+  selectJunction(junctionId);
+  const content = byId('inspector-content');
+  if (content) content.scrollTop = 0;
+}
+
+function renderInspectorForJunction(junctionId) {
+  const j = allJunctions.find(x => x.junctionId === Number(junctionId));
+  const titleEl = byId('inspector-title');
+  const contentEl = byId('inspector-content');
+  if (!j || !contentEl) return;
+  if (titleEl) titleEl.textContent = j.name;
+  const kick = byId('inspector-kicker'); if (kick) kick.textContent = 'Junction Inspector';
+  const type = (JUNCTION_TYPES.find(t => t.id === j.junctionType) || {}).label;
+  const arms = (JUNCTION_ARMS.find(a => a.id === j.arms) || {}).label;
+  const color = scoreToColorHex(j.median);
+  const current = j.ratings.filter(r => ratingAgeDays(r) <= RATING_MAX_AGE_DAYS);
+  const scored = current.map(r => ({ r, s: computeJunctionScore(r) })).filter(x => hasRecordedScore(x.s));
+  const tile = (label, vals) => {
+    const med = vals.length ? computeMedian(vals) : null;
+    return `<div class="rounded-xl border border-audit-line/80 bg-white/80 p-2.5">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${escapeHtml(label)}</div>
+        <div class="text-sm font-extrabold tabular-nums mt-0.5" style="color:${med !== null ? scoreToColorHex(med) : '#94A3B8'}">${med !== null ? med.toFixed(1) : '—'}</div>
+        <div class="text-[10px] text-audit-muted tabular-nums">${vals.length} rating${vals.length === 1 ? '' : 's'}</div>
+      </div>`;
+  };
+  const slotGrid = TIMING_SLOTS.map(slot => tile(slot.label, scored.filter(x => x.r.timingSlot === slot.id).map(x => x.s))).join('');
+  const seasonGrid = SEASONS.map(se => tile(se.label, scored.filter(x => seasonOf(x.r.auditDate) === se.id).map(x => x.s))).join('');
+  const paramRows = JUNCTION_PARAMETERS.map(pm => {
+    const v = j.paramMedians[pm.id];
+    return `<div class="py-2 flex items-center justify-between gap-3">
+        <div class="min-w-0 flex items-baseline gap-1.5">
+          <span class="text-xs font-semibold text-audit-ink truncate">${escapeHtml(pm.name)}</span>
+          <span class="text-[11px] text-audit-muted tabular-nums shrink-0" title="Weight: ${pm.weight}%">${pm.weight}%</span>
+        </div>
+        <span class="text-xs font-extrabold tabular-nums shrink-0" style="color:${v !== null ? scoreToColorHex(v) : '#94A3B8'}">${v !== null ? `${Number(v).toFixed(1)} / 100` : '—'}</span>
+      </div>`;
+  }).join('');
+  const issues = junctionIssuesHtml(current);
+  const monsoon = summarizeMonsoon(current.filter(r => r.monsoon).map(r => r.monsoon));
+  const cards = j.ratings.map(r => {
+    const s = computeJunctionScore(r);
+    const old = ratingAgeDays(r) > RATING_MAX_AGE_DAYS;
+    const slot = (TIMING_SLOTS.find(t => t.id === r.timingSlot) || {}).label || '';
+    return `<div class="flex items-center justify-between gap-2 rounded-xl border border-audit-line/80 bg-white/80 px-3 py-2 text-xs${old ? ' opacity-60' : ''}">
+        <div class="min-w-0">
+          <div class="font-bold text-audit-ink truncate">${escapeHtml(r.reviewerName || 'Anonymous')}</div>
+          <div class="text-[10px] uppercase font-semibold text-audit-muted">${escapeHtml(formatReportDate(r.auditDate))}${slot ? ' · ' + escapeHtml(slot) : ''}${old ? ' · older than 2 years' : ''}</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="font-extrabold text-sm tabular-nums" style="color:${scoreToColorHex(s)}">${hasRecordedScore(s) ? s.toFixed(1) : '—'}</span>
+          <button type="button" onclick="downloadJunctionReport(this, '${escapeAttr(r.submissionId)}')" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-gray-100 text-audit-ink hover:bg-gray-200" title="Download the report card">PDF</button>
+        </div>
+      </div>`;
+  }).join('');
+  contentEl.innerHTML = `
+    <div class="pb-3 border-b border-audit-line/70 space-y-2.5">
+      <div class="flex items-center gap-2">
+        ${junctionIconHtml(color, j.stale).replace('jn-icon', 'jn-icon jn-inline')}
+        <span class="text-[11px] font-bold uppercase tracking-wider text-audit-muted tabular-nums">Junction #${j.junctionId}</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+        ${type ? `<span class="px-2 py-0.5 rounded-md bg-white/90 border border-audit-line font-bold text-audit-ink">${escapeHtml(type)}</span>` : ''}
+        ${arms ? `<span class="px-2 py-0.5 rounded-md bg-white/90 border border-audit-line font-bold text-audit-ink">${escapeHtml(arms)}</span>` : ''}
+      </div>
+      ${scoreRowHtml('Median junction safety score', j.median, 'lg', hintIcon("The middle score of this junction's ratings from the last two years. Junction scores are kept separate from the city's street walkability score."))}
+      ${issues ? `<div class="space-y-1"><div class="text-[11px] font-bold text-audit-ink">Problems people saw</div>${issues}</div>` : ''}
+      <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-audit-slate tabular-nums">
+        <div class="col-span-2"><span class="text-audit-muted">Last rated:</span> <strong>${j.lastRatedDate ? escapeHtml(formatReportDate(j.lastRatedDate)) : '—'}</strong>${j.ratings.length !== j.ratingCount ? ` <span class="text-audit-muted">· ${j.ratings.length - j.ratingCount} older than 2 years, not counted</span>` : ''}</div>
+        <div><span class="text-audit-muted">Ratings:</span> <strong>${j.ratings.length}</strong></div>
+        <div><span class="text-audit-muted">Location:</span> <strong>${j.point.lat.toFixed(5)}, ${j.point.lng.toFixed(5)}</strong></div>
+      </div>
+      <div class="flex items-center gap-2 pt-1">
+        <button type="button" onclick="rateExistingJunction(${j.junctionId})" class="flex-1 py-2 px-3 rounded-xl bg-audit-accent hover:bg-audit-accentHover text-audit-ink text-xs font-extrabold transition">Rate this junction</button>
+        <button type="button" onclick="leafletMap && leafletMap.setView([${j.point.lat}, ${j.point.lng}], 17)" class="py-2 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-audit-ink text-xs font-bold transition">Zoom to</button>
+      </div>
+    </div>
+    <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Scores by parameter${hintIcon("The median rating for each parameter across this junction's ratings. The % is how much that parameter counts towards the score.")}</h4>
+      <div class="rounded-xl border border-audit-line/80 bg-white/80 px-3.5 py-1 divide-y divide-audit-line/70">${paramRows}</div>
+    </div>
+    <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Safety by time of day${hintIcon('The median score of ratings made in each part of the day. A dash means nobody has rated this junction at that time yet.')}</h4>
+      <div class="grid grid-cols-4 gap-2">${slotGrid}</div>
+    </div>
+    <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Safety by season${hintIcon('Monsoon is 1 June to 15 October, winter 16 October to 15 March, summer 16 March to 31 May.')}</h4>
+      <div class="grid grid-cols-3 gap-2">${seasonGrid}</div>
+      ${monsoon ? monsoonStripHtml(monsoon, 'Monsoon conditions') : ''}
+    </div>
+    <div class="space-y-2">
+      <h4 class="inspector-section-heading text-xs font-extrabold uppercase tracking-wider">Ratings (${j.ratings.length})</h4>
+      <div class="space-y-1.5">${cards}</div>
     </div>`;
 }
 
@@ -11533,7 +11713,9 @@ function focusJunctionOnMap(junctionId) {
   setTimeout(() => {
     if (!leafletMap || !j) return;
     leafletMap.setView([j.point.lat, j.point.lng], 17);
-    junctionLayerGroup?.eachLayer(l => { if (l._sowJunctionId === j.junctionId) l.openPopup(); });
+    if (isInspectorDrawerMode()) openInspectorForJunction(j.junctionId);
+    else selectJunction(j.junctionId, { keepPopup: true });
+    junctionLayerGroup?.eachLayer(l => { if (l._sowJunctionId === j.junctionId && l.getPopup()) l.openPopup(); });
   }, 250);
 }
 
@@ -11775,7 +11957,7 @@ function initJunctionMap() {
   if (p) {
     if (!jnMarker) {
       jnMarker = window.L.marker([p.lat, p.lng], { draggable: true, zIndexOffset: 1000,
-        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: '<div class="jn-icon jn-pick" style="--jc:#14181F"><span></span></div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(jnMap);
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: '<div class="jn-icon jn-pick" style="--jc:#14181F"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(jnMap);
       jnMarker.on('dragend', ev => placeJunctionPin(ev.target.getLatLng(), true));
     } else jnMarker.setLatLng([p.lat, p.lng]);
     if (!jnMap._sowCentredOn || jnMap._sowCentredOn !== `${p.lat},${p.lng}`) { jnMap.setView([p.lat, p.lng], Math.max(jnMap.getZoom(), 17)); jnMap._sowCentredOn = `${p.lat},${p.lng}`; }
@@ -12043,7 +12225,7 @@ function renderJunctionSubmissions() {
   box.innerHTML = `
     <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h3 class="text-sm font-extrabold uppercase tracking-wider text-audit-ink inline-flex items-center gap-2"><span class="jn-icon jn-inline" style="--jc:#14181F"><span></span></span>Junction ratings (${list.length})</h3>
+        <h3 class="text-sm font-extrabold uppercase tracking-wider text-audit-ink inline-flex items-center gap-2"><span class="jn-icon jn-inline" style="--jc:#14181F"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></span>Junction ratings (${list.length})</h3>
         ${junctionTableMissing ? '<span class="text-[11px] text-amber-800">Saved in this browser only: the junction table is not set up in the database yet.</span>' : ''}
       </div>
       ${list.length === 0 ? '<p class="text-xs text-audit-muted">No junctions rated yet. Choose "A junction" on Submit rating.</p>' : `
@@ -12300,8 +12482,17 @@ const MONSOON_LASTS = [
 ];
 const MONSOON_WHERE = [
   { id: 'footpath', label: 'On the footpath' },
-  { id: 'crossings', label: 'At crossings' },
-  { id: 'road_edge', label: 'At the road edge, so people walk in traffic' }
+  { id: 'shoulder', label: 'On the road shoulder' },
+  { id: 'carriageway', label: 'On the carriageway' },
+  { id: 'row', label: 'Whole road, edge to edge' }
+];
+// Older answers, mapped to the zones above
+const MONSOON_WHERE_OLD = { road_edge: 'shoulder', entrances: 'footpath' };
+// Somewhere to wait out a heavy shower: awnings, arcades, bus shelters, building overhangs
+const MONSOON_SHELTER = [
+  { id: 'most', label: 'Shelter along most of it', score: 100 },
+  { id: 'some', label: 'Some shelter (a few awnings or bus stops)', score: 50 },
+  { id: 'none', label: 'Little or no shelter', score: 0 }
 ];
 const MONSOON_SLIPPERY = [
   { id: 'none', label: 'Not slippery', score: 100 },
@@ -12328,7 +12519,8 @@ function normalizeMonsoon(raw) {
     rain: pick(MONSOON_RAIN, m.rain),
     water: pick(MONSOON_WATER, m.water),
     lasts: pick(MONSOON_LASTS, m.lasts),
-    where: multi(MONSOON_WHERE, m.where),
+    where: multi(MONSOON_WHERE, Array.isArray(m.where) ? Array.from(new Set(m.where.map(x => MONSOON_WHERE_OLD[x] || x))) : []),
+    shelter: pick(MONSOON_SHELTER, m.shelter),
     slippery: pick(MONSOON_SLIPPERY, m.slippery),
     hazards: multi(MONSOON_HAZARDS, m.hazards)
   };
@@ -12336,13 +12528,17 @@ function normalizeMonsoon(raw) {
 
 function hasMonsoonAnswers(m) { return Boolean(m && (m.water || m.slippery || m.rain)); }
 
-// Monsoon score: water 50%, slipperiness 35%, hazards 15% (each hazard ticked takes 25 off that part)
+// Monsoon score: water 45%, slipperiness 30%, shelter from rain 10%, hazards 15%
+// (each hazard ticked takes 25 off that part). Ratings saved before the shelter question
+// are scored on the other three, re-weighted to 100%.
 function computeMonsoonScore(m) {
   if (!m || !m.water || !m.slippery) return null;
   const w = (MONSOON_WATER.find(o => o.id === m.water) || {}).score;
   const s = (MONSOON_SLIPPERY.find(o => o.id === m.slippery) || {}).score;
   const h = Math.max(0, 100 - 25 * (m.hazards || []).length);
-  return 0.5 * w + 0.35 * s + 0.15 * h;
+  const sh = m.shelter ? (MONSOON_SHELTER.find(o => o.id === m.shelter) || {}).score : null;
+  if (sh === null || sh === undefined) return (0.45 * w + 0.30 * s + 0.15 * h) / 0.90;
+  return 0.45 * w + 0.30 * s + 0.10 * sh + 0.15 * h;
 }
 
 function monsoonApplies(dateStr) { return seasonOf(dateStr) === 'monsoon'; }
@@ -12375,6 +12571,7 @@ function monsoonMissing(kind) {
   if (!m.rain) out.push('whether it had rained');
   if (!m.water) out.push('waterlogging');
   if (!m.slippery) out.push('slippery surfaces');
+  if (!m.shelter) out.push('shelter from rain');
   return out;
 }
 
@@ -12405,7 +12602,7 @@ function renderMonsoonCard(kind) {
         <span class="w-10 h-10 rounded-xl bg-sky-900 text-sky-100 flex items-center justify-center shrink-0">${RAIN_ICON}</span>
         <div class="flex-1 min-w-0">
           <h3 id="monsoon-title-${kind}" class="text-base font-extrabold text-sky-950">Monsoon conditions</h3>
-          <p class="text-xs text-sky-900/85 mt-0.5">You visited on ${escapeHtml(formatReportDate(s.auditDate))}, in the monsoon. Tell us how this ${what} copes with rain. This has its own monsoon score and doesn't change the walkability score.</p>
+          <p class="text-xs text-sky-900/85 mt-0.5">Since you visited on ${escapeHtml(formatReportDate(s.auditDate))}, in the monsoon, tell us how this ${what} copes with rain. This has its own monsoon score and doesn't change the walkability score.</p>
         </div>
         ${sc !== null ? `<div class="text-right shrink-0"><div class="text-[10px] font-extrabold uppercase tracking-wider text-sky-900">Monsoon</div><div class="text-2xl font-extrabold tabular-nums text-sky-950">${sc.toFixed(0)}</div></div>` : ''}
       </div>
@@ -12413,12 +12610,32 @@ function renderMonsoonCard(kind) {
         ${group('Did it rain?', 'rain', MONSOON_RAIN, true)}
         ${group('Waterlogging', 'water', MONSOON_WATER, true)}
         ${m.water && m.water !== 'none' ? group('How long does the water stay?', 'lasts', MONSOON_LASTS, false, false, 'Your best guess, or ask someone nearby.') : ''}
-        ${m.water && m.water !== 'none' ? group('Where does it collect?', 'where', MONSOON_WHERE, false, true, 'Tick all that apply.') : ''}
+        ${m.water && m.water !== 'none' ? group('Where does it collect?', 'where', MONSOON_WHERE, false, true, 'Tick all that apply. See the key below.') + roadZonesKeyHtml() : ''}
         ${group('Slippery surfaces', 'slippery', MONSOON_SLIPPERY, true)}
+        ${group('Shelter from rain', 'shelter', MONSOON_SHELTER, true, false, 'Awnings, arcades, bus shelters or overhangs where you could wait out a heavy shower.')}
         ${group('Hazards', 'hazards', MONSOON_HAZARDS, false, true, 'Tick all that apply.')}
       </div>
       ${missing.length && !readOnly ? `<p class="relative text-[11px] font-bold text-sky-950 bg-white/70 rounded-lg px-2.5 py-1.5 inline-block">Still to answer: ${escapeHtml(missing.join(', '))}</p>` : ''}
     </section>`;
+}
+
+// Key for "where does it collect": a road cut across, with each zone named
+function roadZonesKeyHtml() {
+  return `<div class="flex flex-col sm:flex-row sm:items-center gap-2 -mt-1">
+      <svg viewBox="0 0 320 64" class="w-full max-w-sm rounded-lg bg-white/80 border border-sky-200" role="img" aria-label="Key: a road cut across. Footpath on each side, then the road shoulder beside the kerb, then the carriageway in the middle where vehicles drive. Whole road means all of it, edge to edge.">
+        <rect x="6" y="18" width="44" height="14" fill="#CBD5E1"/><rect x="270" y="18" width="44" height="14" fill="#CBD5E1"/>
+        <rect x="50" y="24" width="34" height="14" fill="#94A3B8"/><rect x="236" y="24" width="34" height="14" fill="#94A3B8"/>
+        <rect x="84" y="24" width="152" height="14" fill="#4B5563"/>
+        <line x1="160" y1="27" x2="160" y2="35" stroke="#FDE68A" stroke-width="1.5"/>
+        <g font-size="9" font-weight="700" fill="#0C4A6E" text-anchor="middle">
+          <text x="28" y="13">Footpath</text><text x="292" y="13">Footpath</text>
+          <text x="67" y="52">Shoulder</text><text x="253" y="52">Shoulder</text>
+          <text x="160" y="52">Carriageway</text>
+        </g>
+        <line x1="6" y1="60" x2="314" y2="60" stroke="#0C4A6E" stroke-width="1" stroke-dasharray="3 2"/>
+      </svg>
+      <p class="text-[11px] text-sky-900/85 leading-snug sm:max-w-[14rem]"><strong>Shoulder</strong>: the strip along the kerb, often where parked cars sit and people walk when the footpath is blocked. <strong>Whole road</strong>: footpath to footpath.</p>
+    </div>`;
 }
 
 // Short summary for one or many ratings (review, popups, details, Seasons card)
@@ -12437,8 +12654,11 @@ function summarizeMonsoon(list) {
   const sOrder = ['none', 'some', 'much', 'dangerous'];
   const slips = ms.map(m => sOrder.indexOf(m.slippery)).sort((a, b) => a - b);
   const typicalSlip = sOrder[slips[Math.floor(slips.length / 2)]];
+  const sheltered = ms.filter(m => m.shelter);
   return {
     count: ms.length,
+    rowFloodShare: share(m => (m.where || []).includes('row')),
+    noShelterShare: sheltered.length ? sheltered.filter(m => m.shelter === 'none').length / sheltered.length : null,
     median: scores.length ? computeMedian(scores) : null,
     waterlogShare: share(m => m.water === 'ankle' || m.water === 'knee'),
     slipperyShare: share(m => m.slippery === 'much' || m.slippery === 'dangerous'),
@@ -12451,6 +12671,8 @@ function monsoonFlagsHtml(sum) {
   const flags = [];
   if (MONSOON_SHORT.water[sum.typicalWater]) flags.push(MONSOON_SHORT.water[sum.typicalWater]);
   if (MONSOON_SHORT.slippery[sum.typicalSlip]) flags.push(MONSOON_SHORT.slippery[sum.typicalSlip]);
+  if (sum.rowFloodShare >= 0.5) flags.push('Whole road floods');
+  if (sum.noShelterShare !== null && sum.noShelterShare >= 0.5) flags.push('No shelter from rain');
   sum.topHazards.forEach(h => flags.push(h));
   if (!flags.length) flags.push('Copes well with rain');
   return flags.map(f => `<span class="inline-block px-2 py-0.5 rounded-full bg-sky-100 text-sky-950 border border-sky-300 text-[10px] font-bold">${escapeHtml(f)}</span>`).join(' ');
@@ -12486,7 +12708,7 @@ function monsoonReviewHtml(sess, editJs) {
       <div class="relative mt-1">
         ${row('Rain', lbl(MONSOON_RAIN, m.rain))}${row('Waterlogging', lbl(MONSOON_WATER, m.water))}
         ${m.water && m.water !== 'none' ? row('Water stays', lbl(MONSOON_LASTS, m.lasts)) + row('Collects', many(MONSOON_WHERE, m.where)) : ''}
-        ${row('Slippery', lbl(MONSOON_SLIPPERY, m.slippery))}${row('Hazards', many(MONSOON_HAZARDS, m.hazards))}
+        ${row('Slippery', lbl(MONSOON_SLIPPERY, m.slippery))}${row('Shelter from rain', lbl(MONSOON_SHELTER, m.shelter))}${row('Hazards', many(MONSOON_HAZARDS, m.hazards))}
       </div>
       <p class="relative text-[11px] text-sky-900/80 mt-1">Kept separate: it doesn't change the walkability score.</p>
     </div>`;

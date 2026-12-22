@@ -342,15 +342,17 @@
 
     /* Junctions: concentric circles, drawn above the roads */
     .jn-icon-wrap { background: none; border: 0; }
-    .jn-icon { width: 22px; height: 22px; border-radius: 9999px; background: #fff; border: 3px solid var(--jc); box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0,0,0,.45); display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
-    .jn-icon > span { width: 8px; height: 8px; border-radius: 9999px; background: var(--jc); }
-    .jn-icon.jn-faded { opacity: .6; }
-    .jn-icon.jn-pick { width: 30px; height: 30px; border-width: 4px; cursor: grab; }
-    .jn-icon.jn-pick > span { width: 10px; height: 10px; }
-    .jn-icon.jn-inline { width: 16px; height: 16px; border-width: 2px; box-shadow: none; }
-    .jn-icon.jn-inline > span { width: 6px; height: 6px; }
-    .jn-icon.jn-legend { width: 11px; height: 11px; border-width: 2px; box-shadow: none; }
-    .jn-icon.jn-legend > span { width: 3px; height: 3px; }
+    /* Junction marker: a solid disc in the score colour, a white ring, and a colour centre (target),
+       with a dark outline so the colour reads on any map background */
+    .jn-icon { width: 26px; height: 26px; border-radius: 9999px; background: var(--jc); border: 2px solid #fff;
+      box-shadow: 0 0 0 1.5px rgba(20,24,31,.75), 0 2px 6px rgba(0,0,0,.45); display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; transition: transform .12s; }
+    .jn-icon > svg { width: 62%; height: 62%; display: block; filter: drop-shadow(0 0 0.6px rgba(20,24,31,.6)); }
+    .jn-icon-wrap:hover .jn-icon { transform: scale(1.12); }
+    .jn-icon.jn-selected { transform: scale(1.18); box-shadow: 0 0 0 3px #14181F, 0 0 0 6px #FDC700, 0 2px 8px rgba(0,0,0,.5); }
+    .jn-icon.jn-faded { opacity: .7; }
+    .jn-icon.jn-pick { width: 32px; height: 32px; cursor: grab; }
+    .jn-icon.jn-inline { width: 18px; height: 18px; border-width: 1.5px; box-shadow: 0 0 0 1px rgba(20,24,31,.6); }
+    .jn-icon.jn-legend { width: 13px; height: 13px; border-width: 1px; box-shadow: 0 0 0 1px rgba(20,24,31,.6); }
     /* Submit rating shows either the street form or the junction form */
     body:not(.rate-junction) .junction-only { display: none !important; }
     body.rate-junction .street-only { display: none !important; }
@@ -947,7 +949,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261222o" />
+  <link rel="stylesheet" href="tailwind.css?v=20261222u" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1179,7 +1181,7 @@
           </div>
           <div class="flex items-center gap-3 mt-1 text-[9px] font-bold text-audit-slate">
             <span class="inline-flex items-center gap-1"><span class="inline-block w-4 h-[3px] rounded bg-audit-slate"></span>Street</span>
-            <span class="inline-flex items-center gap-1"><span class="jn-icon jn-legend" style="--jc:#374151"><span></span></span>Junction</span>
+            <span class="inline-flex items-center gap-1"><span class="jn-icon jn-legend" style="--jc:#374151"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></span>Junction</span>
             <span class="inline-flex items-center gap-1"><span class="inline-flex flex-col gap-[2px]"><span class="block w-4 h-[2px] rounded bg-emerald-600"></span><span class="block w-4 h-[2px] rounded bg-red-700"></span></span>By side</span>
           </div>
         </div>
@@ -1302,7 +1304,7 @@
               </form>
               <div id="jn-search-results" class="space-y-1"></div>
               <div id="jn-map" class="h-[360px] sm:h-[320px] lg:h-[440px] rounded-xl border border-gray-300 overflow-hidden bg-gray-100"></div>
-              <div class="flex items-center gap-2 text-[11px] text-audit-slate"><span class="jn-icon jn-inline" style="--jc:#6B7280"><span></span></span>Junctions already rated. Tap one to add your rating to it.</div>
+              <div class="flex items-center gap-2 text-[11px] text-audit-slate"><span class="jn-icon jn-inline" style="--jc:#6B7280"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></span>Junctions already rated. Tap one to add your rating to it.</div>
             </div>
           </div>
 
@@ -2265,7 +2267,7 @@
           <span><span class="block text-base font-extrabold text-audit-ink">A street</span><span class="block text-xs text-audit-muted mt-0.5">The footpaths along a stretch of road you walked</span></span>
         </button>
         <button type="button" onclick="chooseRateKind('junction')" class="flex items-center gap-4 text-left rounded-2xl border-2 border-gray-200 hover:border-audit-ink hover:bg-audit-accentSoft/50 p-4 transition">
-          <span class="w-12 h-12 rounded-xl bg-audit-ink flex items-center justify-center shrink-0"><span class="jn-icon" style="--jc:#FDC700;width:30px;height:30px"><span></span></span></span>
+          <span class="w-12 h-12 rounded-xl bg-audit-ink flex items-center justify-center shrink-0"><span class="jn-icon" style="--jc:#FDC700;width:30px;height:30px"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></span></span>
           <span><span class="block text-base font-extrabold text-audit-ink">A junction</span><span class="block text-xs text-audit-muted mt-0.5">How safe it is to cross where roads meet</span></span>
         </button>
       </div>
@@ -2353,6 +2355,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261222o"></script>
+  <script src="app.js?v=20261222u"></script>
 </body>
 </html>
