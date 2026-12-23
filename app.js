@@ -369,6 +369,41 @@ async function isUsernameAvailable(name) {
   }
 }
 
+// Rating forms: the "Your name" box can't be someone else's username. Returns the clashing
+// username, or null when the name is fine (free, not username-shaped, or the rater's own).
+async function reviewerNameClash(raw) {
+  const name = normalizeUsername(raw);
+  if (!name || !USERNAME_PATTERN.test(name)) return null;
+  if (isSignedIn()) {
+    const mine = [currentUserProfile?.username, currentUserProfile?.display_name, currentUserDisplayName()].map(normalizeUsername);
+    if (mine.includes(name)) return null;
+  }
+  return (await isUsernameAvailable(name)) === false ? name : null;
+}
+
+function reviewerClashMessage(name) {
+  return isSignedIn()
+    ? `@${name} belongs to another account. Use your own name, or leave the box empty to use @${normalizeUsername(currentUserProfile?.username) || 'your username'}.`
+    : `@${name} belongs to a registered account. Sign in if it's yours, or use a different name.`;
+}
+
+let reviewerHintTimer = null, reviewerHintSeq = 0;
+// Live hint under a rating form's name box
+function checkReviewerNameHint(inputEl, hintId) {
+  const hint = byId(hintId);
+  if (!hint || !inputEl) return;
+  clearTimeout(reviewerHintTimer);
+  const seq = ++reviewerHintSeq;
+  const raw = inputEl.value;
+  if (!USERNAME_PATTERN.test(normalizeUsername(raw))) { hint.textContent = ''; hint.classList.add('hidden'); return; }
+  reviewerHintTimer = setTimeout(async () => {
+    const clash = await reviewerNameClash(raw);
+    if (seq !== reviewerHintSeq) return;
+    hint.textContent = clash ? reviewerClashMessage(clash) : '';
+    hint.classList.toggle('hidden', !clash);
+  }, 400);
+}
+
 let usernameCheckTimer = null;
 let usernameCheckSeq = 0;
 // Live "available / taken" hint under a username box.
@@ -416,8 +451,13 @@ async function signUpWithEmail(username, email, password) {
     showBanner('Please use a password of at least 8 characters.', 'warn', 4000);
     return false;
   }
-  if (await isUsernameAvailable(name) === false) {
+  const free = await isUsernameAvailable(name);
+  if (free === false) {
     showBanner(`The username @${name} is taken. Please choose another.`, 'warn', 5000);
+    return false;
+  }
+  if (free === null) {
+    showBanner("We couldn't check whether that username is free. Please try again in a moment.", 'warn', 5000);
     return false;
   }
   try {
@@ -438,7 +478,13 @@ async function signUpWithEmail(username, email, password) {
       currentAuthSession = data.session;
       await loadCurrentUserProfile();
       renderAuthUiState();
-      showBanner('Account created. Your audits will now count toward your dashboard.', 'success', 5000);
+      const got = normalizeUsername(currentUserProfile?.username);
+      if (got && got !== name) {
+        // Someone took the name in the meantime: the database picked the nearest free one
+        showBanner(`@${name} was just taken, so your username is @${got}. You can change it on your account page.`, 'warn', 9000);
+      } else {
+        showBanner('Account created. Your audits will now count toward your dashboard.', 'success', 5000);
+      }
     } else {
       showBanner(`Account created. Check ${email} for a confirmation link, then sign in.`, 'success', 9000);
     }
@@ -3133,6 +3179,12 @@ function initDashboardMap() {
 
       setBasemapLayer(false);
       segmentLayersGroup = window.L.layerGroup().addTo(leafletMap);
+      // Short road parts are left out when zoomed out (they showed as blobs), so redraw after each
+      // zoom, except while a popup is open (redrawing would close it)
+      leafletMap.on('zoomend', () => {
+        if (leafletMap._popup && leafletMap.hasLayer(leafletMap._popup)) return;
+        renderPolylinesOnMap(byId('timing-filter-select')?.value || 'all');
+      });
     } else {
       leafletMap = null;
       renderDashboardFallbackCanvas();
@@ -3203,6 +3255,22 @@ function confidenceStyle(item, isSelected) {
   if (item.stale) return { ...base, color: '#9CA3AF', opacity: 0.75, dashArray: '2 9', weight: isSelected ? 6 : 4.5 };
   const one = (item.ratingCount ?? item.currentCount) === 1;
   return { ...base, opacity: item.faded ? 0.45 : 0.94, dashArray: one ? '10 7' : null };
+}
+
+// Below this zoom, road parts too short to see are merged into their neighbours' drawing
+const PART_DETAIL_ZOOM = 16;
+const MIN_PART_PIXELS = 14;
+
+// On-screen length of a road part, in pixels at the current zoom
+function partPixelLength(latlngs) {
+  if (!leafletMap || !Array.isArray(latlngs) || latlngs.length < 2) return 0;
+  let len = 0;
+  for (let i = 1; i < latlngs.length; i++) {
+    const a = leafletMap.latLngToLayerPoint([latlngs[i - 1].lat, latlngs[i - 1].lng]);
+    const b = leafletMap.latLngToLayerPoint([latlngs[i].lat, latlngs[i].lng]);
+    len += a.distanceTo(b);
+  }
+  return len;
 }
 
 function sideLineStyle(part, key, isSelected) {
@@ -3423,27 +3491,34 @@ function renderPolylinesOnMap(slotFilter) {
       // One road, drawn as parts coloured by the ratings that cover each part
       const parts = Array.isArray(seg.parts) && seg.parts.length ? seg.parts : null;
       const canOffset = Boolean(window.L.Polyline && window.L.Polyline.prototype.setOffset);
+      // Zoomed out: skip parts only a few pixels long, and use flat line ends between parts,
+      // so joins don't pile up into round blobs (the road's two outer ends stay round)
+      const zoomedOut = leafletMap.getZoom() < PART_DETAIL_ZOOM;
+      const capFor = idx => (parts && parts.length > 1 && idx !== 0 && idx !== parts.length - 1) ? 'butt' : 'round';
       const pieceLayers = parts
         ? parts.flatMap((part, idx) => {
+            if (zoomedOut && parts.length > 1 && partPixelLength(part.latlngs) < MIN_PART_PIXELS) return [];
             const coords = part.latlngs.map(p => [p.lat, p.lng]);
             // Rated by side: one thin line for each footpath, coloured by its own score
             if (part.hasSides && canOffset && !part.stale && (!slotFilter || slotFilter === 'all')) {
               return [['sideLeft', -1], ['sideRight', 1]].map(([key, sign]) => {
                 const st = sideLineStyle(part, key, isSelected);
-                const pl = window.L.polyline(coords, { lineCap: 'round', lineJoin: 'round', ...st, offset: sign * st._offset });
+                const pl = window.L.polyline(coords, { lineCap: capFor(idx), lineJoin: 'round', ...st, offset: sign * st._offset });
                 pl._sowPartIndex = idx; pl._sowSideKey = key;
                 return pl;
               });
             }
             const pl = window.L.polyline(coords, {
               color: scoreToColorHex(getActiveScoreForPart(part, seg, slotFilter)),
-              lineCap: 'round', lineJoin: 'round',
+              lineCap: capFor(idx), lineJoin: 'round',
               ...confidenceStyle(part, isSelected)
             });
             pl._sowPartIndex = idx;
             return [pl];
           })
         : [window.L.polyline(latLngs, { color, lineCap: 'round', lineJoin: 'round', ...confidenceStyle(seg, isSelected) })];
+      // every part too short to show at this zoom: draw the road as one line
+      if (!pieceLayers.length) pieceLayers.push(window.L.polyline(latLngs, { color, lineCap: 'round', lineJoin: 'round', ...confidenceStyle(seg, isSelected) }));
       const polyline = window.L.featureGroup(pieceLayers);
 
       polyline.bindPopup(() => buildPopupHtml(seg, slotFilter, parts ? parts[popupPartIndexBySeg.get(seg.id) ?? 0] : null), { maxWidth: 300, minWidth: 256, autoPan: true });
@@ -10210,6 +10285,17 @@ async function submitCurrentRoadAudit(opts = {}) {
       return;
     }
 
+    if (!wasEditingSavedEntry) {
+      const clash = await reviewerNameClash(currentSession.reviewerName);
+      if (clash) {
+        const box = byId('reviewer-name-input');
+        const step = Number(box?.closest('[data-step]')?.dataset.step) || 2;
+        wizardGoTo(step, { scroll: false });
+        wizardFail(reviewerClashMessage(clash), box);
+        return;
+      }
+    }
+
     isSubmittingAudit = true;
     setSubmitButtonVisualState('submitting');
 
@@ -12277,6 +12363,15 @@ async function submitJunctionRating() {
     const near = s.junctionId ? null : nearestJunction(s.point);
     const id = s.junctionId || near?.junctionId || (allJunctions.reduce((m, j) => Math.max(m, j.junctionId), 0) + 1);
     const typed = String(byId('jn-reviewer')?.value || s.reviewerName || '').trim();
+    if (!s.isEditing) {
+      const clash = await reviewerNameClash(typed);
+      if (clash) {
+        renderJunctionForm();
+        jnGoTo(Number(byId('jn-reviewer')?.closest('[data-jstep]')?.dataset.jstep) || 4);
+        jnFail(reviewerClashMessage(clash), byId('jn-reviewer'));
+        return;
+      }
+    }
     const rec = normalizeJunctionRating({
       ...s, junctionId: id, junctionName: String(s.junctionName).trim(),
       monsoon: monsoonApplies(s.auditDate) ? normalizeMonsoon(s.monsoon) : null,

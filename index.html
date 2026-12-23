@@ -952,7 +952,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261223f" />
+  <link rel="stylesheet" href="tailwind.css?v=20261223h" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1324,8 +1324,9 @@
             <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">Time of day you were there *</div><div id="jn-slot" role="radiogroup" class="flex flex-wrap gap-2"></div></div>
             <div class="space-y-1.5 pt-3 border-t border-audit-line">
               <label for="jn-reviewer" class="block text-xs font-bold uppercase tracking-wider text-audit-slate">Your name</label>
-              <input id="jn-reviewer" type="text" maxlength="60" oninput="jnInput('reviewerName', this.value)" placeholder="Leave blank to stay anonymous"
+              <input id="jn-reviewer" type="text" maxlength="60" oninput="jnInput('reviewerName', this.value); checkReviewerNameHint(this, 'jn-reviewer-clash')" placeholder="Leave blank to stay anonymous"
                 class="w-full sm:max-w-sm rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              <p id="jn-reviewer-clash" class="hidden text-[11px] font-semibold text-rose-700" role="alert"></p>
               <p id="jn-reviewer-note" class="text-[11px] text-audit-slate"></p>
             </div>
           </div>
@@ -1500,10 +1501,11 @@
                     </label>
                     <input id="reviewer-name-input" type="text" maxlength="40" value=""
                       placeholder=""
-                      oninput="updateSessionReviewerName(this.value)"
+                      oninput="updateSessionReviewerName(this.value); checkReviewerNameHint(this, 'reviewer-name-clash')"
                       class="w-full rounded-xl border border-gray-300 bg-gray-50/80 px-3.5 py-2.5 text-sm font-medium text-audit-ink placeholder:text-gray-400 placeholder:font-normal focus:bg-white focus:outline-none focus:ring-2 focus:ring-audit-accent focus:border-audit-accent disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed" />
                   </div>
 
+                  <p id="reviewer-name-clash" class="hidden text-[11px] font-semibold text-rose-700" role="alert"></p>
                   <div id="reviewer-roster-list" class="space-y-2"></div>
                   <div id="reviewer-account-nudge"></div>
                 </div>
@@ -2365,6 +2367,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261223f"></script>
+  <script src="app.js?v=20261223h"></script>
 </body>
 </html>
