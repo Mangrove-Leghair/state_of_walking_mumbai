@@ -3350,6 +3350,26 @@ function partPixelLength(latlngs) {
   return len;
 }
 
+// Side lines are drawn a few pixels to each side of the route. On a bend, points closer together
+// than that offset make the inner line fold back into a small loop, so thin the points to what
+// the current zoom can show before offsetting.
+function thinForOffset(coords, offsetPx) {
+  if (!leafletMap || !window.L || !Array.isArray(coords) || coords.length < 3) return coords;
+  try {
+    const pts = coords.map(c => leafletMap.latLngToLayerPoint(c));
+    const simple = window.L.LineUtil.simplify(pts, 1);
+    const minGap = Math.max(6, Math.abs(offsetPx) * 2.5);
+    const kept = [simple[0]];
+    for (let i = 1; i < simple.length - 1; i++) {
+      if (simple[i].distanceTo(kept[kept.length - 1]) >= minGap) kept.push(simple[i]);
+    }
+    const last = simple[simple.length - 1];
+    if (kept.length > 1 && last.distanceTo(kept[kept.length - 1]) < minGap) kept.pop();
+    kept.push(last);
+    return kept.map(p => { const ll = leafletMap.layerPointToLatLng(p); return [ll.lat, ll.lng]; });
+  } catch (_) { return coords; }
+}
+
 function sideLineStyle(part, key, isSelected) {
   const side = part && part[key];
   const base = confidenceStyle(part, isSelected);
@@ -3581,7 +3601,7 @@ function renderPolylinesOnMap(slotFilter) {
             if (part.hasSides && canOffset && !zoomedOut && !part.stale && (!slotFilter || slotFilter === 'all')) {
               return [['sideLeft', -1], ['sideRight', 1]].map(([key, sign]) => {
                 const st = sideLineStyle(part, key, isSelected);
-                const pl = window.L.polyline(coords, { lineCap: capFor(idx), lineJoin: 'round', ...st, offset: sign * st._offset });
+                const pl = window.L.polyline(thinForOffset(coords, st._offset), { lineCap: capFor(idx), lineJoin: 'round', ...st, offset: sign * st._offset });
                 pl._sowPartIndex = idx; pl._sowSideKey = key;
                 return pl;
               });
