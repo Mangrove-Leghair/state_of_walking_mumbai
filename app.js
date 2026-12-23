@@ -9905,7 +9905,167 @@ function openLeaderboard() {
 // The leaderboard has its own page (trophy button, top right)
 function renderLeaderboardView() {
   const box = byId('leaderboard-container');
-  if (box) box.innerHTML = buildLeaderboardCardHtml();
+  if (!box) return;
+  // the profile only for people shown on the leaderboard
+  if (contributorUid && !leaderboardVisibleRows().some(r => r.uid === contributorUid)) contributorUid = null;
+  box.innerHTML = `
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="lg:col-span-5">${buildLeaderboardCardHtml()}</div>
+      <div id="contributor-panel" class="lg:col-span-7 lg:sticky lg:top-20 scroll-mt-20">${contributorPanelHtml()}</div>
+    </div>`;
+  drawContributorMap();
+}
+
+// ---------- Contributor profile: what one person has rated, on a map (like Mapillary) ----------
+let contributorUid = null;
+let contributorMap = null;
+
+function openContributor(uid) {
+  contributorUid = contributorUid === String(uid) ? null : String(uid);
+  if (currentView !== 'leaderboard') { switchView('leaderboard'); return; }
+  renderLeaderboardView();
+  if (contributorUid && window.innerWidth < 1024) byId('contributor-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function closeContributor() {
+  contributorUid = null;
+  renderLeaderboardView();
+}
+
+// Everything one person has rated: roads (grouped) and junctions (grouped)
+function contributorData(uid) {
+  const subs = loadSavedSubmissions().map(i => i.submission).filter(s => s && String(s.userId) === String(uid));
+  const roads = new Map();
+  subs.forEach(s => {
+    const key = String(s.roadId);
+    if (!roads.has(key)) roads.set(key, { roadId: s.roadId, name: s.roadName || 'Unnamed road', locality: s.locality || '', ratings: [] });
+    roads.get(key).ratings.push(s);
+  });
+  const jrs = (typeof junctionRatings !== 'undefined' ? junctionRatings : []).filter(r => String(r.userId) === String(uid));
+  const junctions = new Map();
+  jrs.forEach(r => {
+    const key = String(r.junctionId);
+    if (!junctions.has(key)) junctions.set(key, { junctionId: r.junctionId, name: r.junctionName || 'Junction', point: r.point, ratings: [] });
+    junctions.get(key).ratings.push(r);
+  });
+  const dates = subs.map(s => s.auditDate).concat(jrs.map(r => r.auditDate)).filter(Boolean).sort();
+  const lastOf = list => list.map(x => x.auditDate || '').sort().pop() || '';
+  const roadList = Array.from(roads.values()).map(r => ({
+    ...r, score: computeMedian(r.ratings.map(computeSubmissionWeightedScore).filter(hasRecordedScore)), last: lastOf(r.ratings)
+  })).sort((a, b) => b.last.localeCompare(a.last));
+  const junctionList = Array.from(junctions.values()).map(x => ({
+    ...x, score: computeMedian(x.ratings.map(computeJunctionScore).filter(hasRecordedScore)), last: lastOf(x.ratings)
+  })).sort((a, b) => b.last.localeCompare(a.last));
+  return {
+    subs, jrs, roadList, junctionList,
+    first: dates[0] || '', last: dates[dates.length - 1] || '',
+    neighbourhoods: new Set(subs.map(s => s.locality).filter(Boolean)).size
+  };
+}
+
+function contributorPanelHtml() {
+  if (!contributorUid) {
+    return `<div class="hidden lg:flex bg-white rounded-2xl border border-dashed border-gray-300 p-8 flex-col items-center justify-center text-center gap-2 min-h-[320px]">
+        <svg class="w-8 h-8 text-audit-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"></path><path d="M9 4v14M15 6v14"></path></svg>
+        <div class="text-sm font-bold text-audit-ink">Pick someone on the leaderboard</div>
+        <p class="text-xs text-audit-muted max-w-xs">You'll see every road and junction they've rated, on a map.</p>
+      </div>`;
+  }
+  const row = leaderboardVisibleRows().find(r => r.uid === contributorUid) || {};
+  const d = contributorData(contributorUid);
+  const stat = (v, l) => `<div class="rounded-xl bg-gray-50 border border-gray-100 px-3 py-2"><div class="text-lg font-extrabold tabular-nums text-audit-ink leading-tight">${v}</div><div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${l}</div></div>`;
+  const placeRow = (icon, name, sub, score, onclick) => `
+      <button type="button" onclick="${onclick}" class="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-gray-50 text-left transition">
+        ${icon}
+        <span class="min-w-0 flex-1"><span class="block text-xs font-bold text-audit-ink truncate">${escapeHtml(name)}</span><span class="block text-[10px] text-audit-muted truncate">${escapeHtml(sub)}</span></span>
+        <span class="text-xs font-extrabold tabular-nums shrink-0" style="color:${scoreToColorHex(score)}">${hasRecordedScore(score) ? score.toFixed(1) : '—'}</span>
+      </button>`;
+  const roadRows = d.roadList.map(r => placeRow(
+    `<span class="w-4 h-1.5 rounded-full shrink-0" style="background:${scoreToColorHex(r.score)}"></span>`,
+    r.name, [r.locality, `${r.ratings.length} rating${r.ratings.length === 1 ? '' : 's'}`, r.last ? formatReportDate(r.last) : ''].filter(Boolean).join(' · '),
+    r.score, `showContributorRoad(${Number(r.roadId)})`)).join('');
+  const jnRows = d.junctionList.map(x => placeRow(
+    junctionIconHtml(scoreToColorHex(x.score), false).replace('jn-icon', 'jn-icon jn-legend'),
+    x.name, [`${x.ratings.length} rating${x.ratings.length === 1 ? '' : 's'}`, x.last ? formatReportDate(x.last) : ''].filter(Boolean).join(' · '),
+    x.score, `focusJunctionOnMap(${Number(x.junctionId)})`)).join('');
+  return `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">${row.rank ? `#${row.rank} on the leaderboard` : 'Contributor'}</div>
+          <h3 class="text-lg font-extrabold text-audit-ink truncate">${escapeHtml(row.name || 'Contributor')}</h3>
+          <p class="text-[11px] text-audit-muted">${d.first ? `Rating since ${escapeHtml(formatReportDate(d.first))}` : ''}${d.last && d.last !== d.first ? ` · last on ${escapeHtml(formatReportDate(d.last))}` : ''}</p>
+        </div>
+        <button type="button" onclick="closeContributor()" class="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-audit-muted shrink-0" aria-label="Close">✕</button>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        ${stat(row.roads ?? d.roadList.length, 'Roads')}
+        ${stat(formatKm(row.meters || 0), 'Distance')}
+        ${stat(d.junctionList.length, 'Junctions')}
+        ${stat(d.neighbourhoods, 'Areas')}
+      </div>
+      <div id="contributor-map" class="w-full h-64 sm:h-80 rounded-xl border border-audit-line overflow-hidden bg-gray-100" role="img" aria-label="Map of the roads and junctions ${escapeAttr(row.name || 'this person')} has rated"></div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted mb-1">Roads (${d.roadList.length})</div>
+          <div class="max-h-72 overflow-y-auto -mx-1">${roadRows || '<p class="text-xs text-audit-muted px-1">No roads yet.</p>'}</div>
+        </div>
+        <div>
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted mb-1">Junctions (${d.junctionList.length})</div>
+          <div class="max-h-72 overflow-y-auto -mx-1">${jnRows || '<p class="text-xs text-audit-muted px-1">No junctions yet.</p>'}</div>
+        </div>
+      </div>
+      <p class="text-[11px] text-audit-muted">Colours show this person's own scores. Tap a place to see it on the main map with everyone's ratings.</p>
+    </div>`;
+}
+
+function drawContributorMap() {
+  if (contributorMap) { try { contributorMap.remove(); } catch (_) {} contributorMap = null; }
+  const el = byId('contributor-map');
+  if (!el || !window.L || !contributorUid) return;
+  const d = contributorData(contributorUid);
+  try {
+    contributorMap = window.L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+    window.L.tileLayer(TILE_CONFIGS.street.url, baseTileOptions(TILE_CONFIGS.street)).addTo(contributorMap);
+    const bounds = [];
+    d.roadList.forEach(r => r.ratings.forEach(s => {
+      const pts = normalizePathCoords(s.pathCoords, s.startCoord, s.stopCoord);
+      if (pts.length < 2) return;
+      const ll = pts.map(p => [p.lat, p.lng]);
+      const sc = computeSubmissionWeightedScore(s);
+      window.L.polyline(ll, { color: '#FFFFFF', weight: 9, opacity: 0.9, lineCap: 'round', interactive: false }).addTo(contributorMap);
+      window.L.polyline(ll, { color: scoreToColorHex(sc), weight: 5, lineCap: 'round' })
+        .bindTooltip(`${escapeHtml(r.name)} · ${hasRecordedScore(sc) ? sc.toFixed(1) : '—'}`, { sticky: true })
+        .on('click', () => showContributorRoad(Number(r.roadId)))
+        .addTo(contributorMap);
+      bounds.push(...ll);
+    }));
+    d.junctionList.forEach(x => {
+      if (!x.point) return;
+      window.L.marker([x.point.lat, x.point.lng], {
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(scoreToColorHex(x.score), false), iconSize: [30, 30], iconAnchor: [15, 15] })
+      }).bindTooltip(`${escapeHtml(x.name)} · ${hasRecordedScore(x.score) ? x.score.toFixed(1) : '—'}`)
+        .on('click', () => focusJunctionOnMap(Number(x.junctionId)))
+        .addTo(contributorMap);
+      bounds.push([x.point.lat, x.point.lng]);
+    });
+    if (bounds.length) contributorMap.fitBounds(window.L.latLngBounds(bounds), { padding: [24, 24], maxZoom: 16 });
+    else contributorMap.setView([19.076, 72.8777], 11);
+  } catch (_) {}
+}
+
+// Open one of their roads on the main map (with everyone's ratings)
+function showContributorRoad(roadId) {
+  const seg = (allSegments || []).find(s => Number(s.roadId) === Number(roadId));
+  if (!seg) return;
+  switchAppMode('dashboard');
+  setTimeout(() => {
+    openInspectorForSegment(seg.id);
+    try {
+      const pts = segmentLines(seg).flat().map(p => [p.lat, p.lng]);
+      if (leafletMap && pts.length) leafletMap.fitBounds(window.L.latLngBounds(pts), { padding: [40, 40], maxZoom: 17 });
+    } catch (_) {}
+  }, 150);
 }
 
 function refreshLeaderboardCard() {
@@ -9945,8 +10105,11 @@ function buildLeaderboardCardHtml() {
     : `<span class="w-8 h-8 shrink-0 rounded-full bg-gray-100 text-audit-slate text-xs font-extrabold flex items-center justify-center tabular-nums">${rank}</span>`;
   const rowHtml = r => {
     const mine = r.uid === me;
+    const open = r.uid === contributorUid;
     return `
-      <li class="flex items-center gap-3 py-2.5 ${mine ? 'bg-audit-accent/15 -mx-2 px-2 rounded-xl' : ''}">
+      <li role="button" tabindex="0" onclick="openContributor('${escapeAttr(r.uid)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openContributor('${escapeAttr(r.uid)}')}"
+        aria-label="See what ${escapeAttr(r.name)} has rated" title="See what ${escapeAttr(r.name)} has rated on a map"
+        class="flex items-center gap-3 py-2.5 cursor-pointer transition -mx-2 px-2 rounded-xl ${open ? 'bg-audit-ink/5 ring-2 ring-audit-ink' : mine ? 'bg-audit-accent/15 hover:bg-audit-accent/25' : 'hover:bg-gray-50'}">
         ${rankBadge(r.rank)}
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2 min-w-0">
