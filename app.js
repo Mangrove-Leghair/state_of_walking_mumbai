@@ -12683,32 +12683,213 @@ async function submitJunctionRating() {
 }
 
 // ---- Submissions: junction ratings ----
+let expandedJunctionIds = new Set();
+let junctionSubsLimit = 20;
+const jnInspectMaps = new Map();
+
+function toggleJunctionInspection(id) {
+  const k = String(id || '');
+  if (!k) return;
+  if (expandedJunctionIds.has(k)) expandedJunctionIds.delete(k); else expandedJunctionIds.add(k);
+  renderJunctionSubmissions();
+}
+function showMoreJunctionSubs() { junctionSubsLimit += 20; renderJunctionSubmissions(); }
+
+function junctionSearchText(r) {
+  const type = (JUNCTION_TYPES.find(t => t.id === r.junctionType) || {}).label || '';
+  const arms = (JUNCTION_ARMS.find(a => a.id === r.arms) || {}).label || '';
+  const slot = (TIMING_SLOTS.find(t => t.id === r.timingSlot) || {}).label || r.timingSlot || '';
+  return [r.junctionName, r.reviewerName, r.submissionId, r.junctionId ? `junction #${r.junctionId}` : '', type, arms, slot, r.auditDate].join(' ').toLowerCase();
+}
+
+function buildReadOnlyJunctionHtml(r) {
+  const id = String(r.submissionId || '');
+  const total = computeJunctionScore(r);
+  const hasTotal = hasRecordedScore(total);
+  const type = (JUNCTION_TYPES.find(t => t.id === r.junctionType) || {}).label || '—';
+  const arms = (JUNCTION_ARMS.find(a => a.id === r.arms) || {}).label || '—';
+  const slot = (TIMING_SLOTS.find(t => t.id === r.timingSlot) || {}).label || r.timingSlot || '—';
+  const pt = r.point && Number.isFinite(Number(r.point.lat)) ? r.point : null;
+  const ratedCount = JUNCTION_PARAMETERS.filter(pm => hasRecordedScore(r.scores?.[pm.id])).length;
+  const rows = JUNCTION_PARAMETERS.map(pm => {
+    const raw = r.scores?.[pm.id];
+    const has = hasRecordedScore(raw);
+    const v = has ? Number(raw) : 0;
+    const col = has ? scoreToColorHex(v) : '#94A3B8';
+    const lvl = has ? pm.levels.find(l => Number(l.score) === v) : null;
+    const note = String(r.notes?.[pm.id] || '').trim();
+    return `<li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-3">
+        <div class="min-w-0">
+          <div class="text-xs sm:text-sm font-bold text-audit-ink">${escapeHtml(pm.name)} <span class="font-semibold text-audit-muted tabular-nums" title="Parameter weight: ${pm.weight}%">· ${pm.weight}%</span></div>
+          <div class="text-[11px] sm:text-xs text-audit-muted mt-0.5">${has ? escapeHtml(lvl ? lvl.title : '') : 'Not rated'}</div>
+          ${note ? `<p class="mt-1.5 pl-2.5 border-l-2 border-audit-accent text-xs text-audit-slate">${escapeHtml(note)}</p>` : ''}
+        </div>
+        <div class="w-16 sm:w-20 text-right tabular-nums">
+          <div class="text-base sm:text-lg font-extrabold leading-none" style="color:${col}">${has ? v : '—'}</div>
+          <div class="mt-1.5 h-1 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${has ? Math.max(0, Math.min(100, v)) : 0}%; background-color:${col}"></div></div>
+          ${has ? `<div class="mt-1 text-[10px] text-audit-muted">${(v * pm.weight / 100).toFixed(1)} pts</div>` : ''}
+        </div>
+      </li>`;
+  }).join('');
+  const issues = junctionIssuesHtml([r]);
+  let monsoon = '';
+  try { if (r.monsoon && Object.keys(r.monsoon).length) { const m = summarizeMonsoon([r.monsoon]); if (m) monsoon = monsoonStripHtml(m, 'Monsoon conditions'); } } catch (_) {}
+  const field = (label, value) => `<div><span class="block text-[10px] font-bold uppercase tracking-wider text-audit-muted">${label}</span><span class="font-semibold text-audit-ink tabular-nums">${value}</span></div>`;
+  return `
+    <div class="mt-4 pt-4 border-t border-audit-line space-y-4 bg-gray-50/70 rounded-xl p-3.5 sm:p-4" role="region" aria-label="Read-only junction rating">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-audit-ink text-audit-accent">Read-Only Submitted Form</span>
+          <span class="text-xs font-bold text-audit-ink tabular-nums">${escapeHtml(id)}</span>
+          ${r.junctionId ? `<span class="text-xs text-audit-muted tabular-nums">· Junction #${escapeHtml(r.junctionId)}</span>` : ''}
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${r.localOnly ? '' : flagButtonHtml(id)}
+          <button type="button" onclick="downloadJunctionReport(this, '${escapeAttr(id)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-ink border border-audit-ink/20 hover:bg-gray-50 transition"><span>Report card (PDF)</span></button>
+          ${r.junctionId ? `<button type="button" onclick="focusJunctionOnMap(${Number(r.junctionId)})" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">See on map</button>` : ''}
+          <button type="button" onclick="toggleJunctionInspection('${escapeAttr(id)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-200 text-audit-ink hover:bg-gray-300 transition">Close</button>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-audit-line bg-white p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        ${field('Junction name', `<span class="font-bold">${escapeHtml(r.junctionName || 'Junction')}</span>`)}
+        ${field('Type &amp; arms', `${escapeHtml(type)} · ${escapeHtml(arms)}`)}
+        ${field('Audit date &amp; slot', `${escapeHtml(r.auditDate || '—')} · ${escapeHtml(slot)}`)}
+        ${field('Safety score', `<span class="font-extrabold text-sm">${hasTotal ? total.toFixed(1) + ' / 100' : '—'}</span>`)}
+        ${field('Reviewer', escapeHtml(r.reviewerName || 'Anonymous'))}
+        ${field('Location', pt ? `${Number(pt.lat).toFixed(5)}, ${Number(pt.lng).toFixed(5)}` : '—')}
+        ${field('Season', escapeHtml((SEASONS.find(se => se.id === seasonOf(r.auditDate)) || {}).label || '—'))}
+        ${field('Parameters rated', `${ratedCount} of ${JUNCTION_PARAMETERS.length}`)}
+      </div>
+
+      <div class="rounded-xl border border-audit-line bg-white p-3 space-y-2">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">Rated junction</span>
+        <div class="inspect-route-map h-56 sm:h-72 w-full rounded-lg overflow-hidden bg-gray-100 border border-gray-200" data-inspect-jmap="${escapeAttr(id)}" aria-label="Map of the rated junction"></div>
+      </div>
+
+      ${issues ? `<div class="rounded-2xl border border-audit-line bg-white px-4 py-3 space-y-2"><h4 class="text-xs sm:text-sm font-extrabold text-audit-ink">Problems seen</h4>${issues}</div>` : ''}
+
+      <div class="rounded-2xl border border-audit-line bg-white px-4 py-3">
+        <div class="flex items-baseline justify-between gap-2 pb-1 border-b border-audit-line">
+          <h4 class="text-xs sm:text-sm font-extrabold text-audit-ink inline-flex items-center">Parameter scores${hintIcon('Each rating is out of 100. Points = rating × weight; together they make this rating\'s junction safety score.')}</h4>
+          <span class="text-[11px] text-audit-muted tabular-nums">${ratedCount} of ${JUNCTION_PARAMETERS.length} rated · out of 100</span>
+        </div>
+        <ul class="divide-y divide-gray-100">${rows}</ul>
+      </div>
+
+      ${monsoon ? `<div class="rounded-2xl border border-audit-line bg-white px-4 py-3">${monsoon}</div>` : ''}
+
+      <div class="rounded-2xl border border-audit-line bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted block">Junction Safety Score</span>
+          <span class="text-xs text-audit-slate tabular-nums">Weighted across ${ratedCount} of ${JUNCTION_PARAMETERS.length} scored parameters</span>
+        </div>
+        <div class="text-lg sm:text-xl font-extrabold tabular-nums" style="color:${hasTotal ? scoreToColorHex(total) : '#6B7280'}">${hasTotal ? `${total.toFixed(1)} <span class="text-xs font-semibold text-audit-muted">/ 100</span>` : '—'}</div>
+      </div>
+    </div>`;
+}
+
+function mountJunctionInspectMaps() {
+  jnInspectMaps.forEach(m => { try { m.remove(); } catch (_) {} });
+  jnInspectMaps.clear();
+  document.querySelectorAll('[data-inspect-jmap]').forEach(el => {
+    const r = junctionRatings.find(x => String(x.submissionId) === el.getAttribute('data-inspect-jmap'));
+    const pt = r && r.point;
+    if (!pt || !Number.isFinite(Number(pt.lat)) || !window.L) {
+      el.innerHTML = '<div class="h-full flex items-center justify-center text-xs text-audit-muted">No location recorded for this rating.</div>';
+      return;
+    }
+    try {
+      const map = window.L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+      window.L.tileLayer(TILE_CONFIGS.street.url, baseTileOptions(TILE_CONFIGS.street)).addTo(map);
+      const ll = [Number(pt.lat), Number(pt.lng)];
+      const color = scoreToColorHex(computeJunctionScore(r));
+      window.L.marker(ll, { icon: window.L.divIcon({ className: '', html: junctionIconHtml(color, false), iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false }).addTo(map);
+      map.setView(ll, 17);
+      setTimeout(() => { try { map.invalidateSize(); map.setView(ll, 17); } catch (_) {} }, 60);
+      jnInspectMaps.set(el.getAttribute('data-inspect-jmap'), map);
+    } catch (_) {}
+  });
+}
+
 function renderJunctionSubmissions() {
   const box = byId('junction-submissions');
   if (!box) return;
-  const list = junctionRatings.slice().sort((a, b) => String(b.createdAt || b.auditDate).localeCompare(String(a.createdAt || a.auditDate)));
+  const all = junctionRatings.slice().sort((a, b) => String(b.createdAt || b.auditDate).localeCompare(String(a.createdAt || a.auditDate)));
+  const words = String(byId('saved-search-input')?.value || '').toLowerCase().split(/\s+/).filter(w => w && !w.includes(':'));
+  const list = words.length ? all.filter(r => { const t = junctionSearchText(r); return words.every(w => t.includes(w)); }) : all;
   const admin = isAdminUser();
   const editor = canModerate();
+  const flagCounts = editor && typeof openFlagCountsByAudit === 'function' ? openFlagCountsByAudit() : new Map();
+  const shown = list.filter((r, i) => i < junctionSubsLimit || expandedJunctionIds.has(String(r.submissionId)));
+  const remaining = list.length - shown.length;
+  const xIcon = '<span class="jn-icon jn-inline" style="--jc:#14181F"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></span>';
+  const cards = shown.map(r => {
+    const id = String(r.submissionId || '');
+    const sc = computeJunctionScore(r);
+    const has = hasRecordedScore(sc);
+    const open = expandedJunctionIds.has(id);
+    const type = (JUNCTION_TYPES.find(t => t.id === r.junctionType) || {}).label || '';
+    const arms = (JUNCTION_ARMS.find(a => a.id === r.arms) || {}).label || '';
+    const accountChip = r.userId
+      ? (r.userId === currentUserId()
+        ? '<span class="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">You</span>'
+        : '<span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-slate text-[10px] font-bold">Account</span>')
+      : '';
+    const nFlags = flagCounts.get(id) || 0;
+    const flagChip = nFlags
+      ? `<button type="button" onclick="switchView('account'); setTimeout(() => byId('admin-flags-slot')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)" class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">${nFlags} flag${nFlags === 1 ? '' : 's'}</button>`
+      : '';
+    const oldChip = !isRatingCurrent(r)
+      ? '<span class="px-2 py-0.5 rounded-md bg-gray-200 text-audit-slate text-[10px] font-bold" title="Ratings older than two years no longer count towards the map">Over 2 years old · not counted</span>'
+      : '';
+    const localChip = r.localOnly ? '<span class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">This browser only</span>' : '';
+    const meta = [type, arms].filter(Boolean).join(' · ');
+    return `
+      <article id="jn-card-${escapeAttr(id)}" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 transition">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md bg-audit-ink text-audit-accent text-[11px] font-bold tabular-nums">${escapeHtml(id)}</span>
+              ${r.junctionId ? `<span class="px-2 py-0.5 rounded-md bg-gray-100 text-audit-slate text-[11px] font-bold tabular-nums">Junction #${escapeHtml(r.junctionId)}</span>` : ''}
+              ${accountChip}${flagChip}${oldChip}${localChip}
+              <span class="text-sm sm:text-base font-extrabold text-audit-ink truncate">${escapeHtml(r.junctionName || 'Junction')}</span>
+              ${meta ? `<span class="text-xs text-audit-muted">${escapeHtml(meta)}</span>` : ''}
+            </div>
+            <div class="text-xs text-audit-muted tabular-nums">
+              ${escapeHtml(r.auditDate || '')} · ${escapeHtml(String(r.timingSlot || '').toUpperCase())} · Reviewer: ${escapeHtml(r.reviewerName || 'Anonymous')}
+            </div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap shrink-0">
+            <div class="text-right mr-1">
+              <div class="text-lg font-extrabold tabular-nums" style="color:${has ? scoreToColorHex(sc) : '#14181F'}">${has ? sc.toFixed(1) : '—'}</div>
+              <div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">${has ? 'Score / 100' : 'Unscored'}</div>
+            </div>
+            <button type="button" onclick="toggleJunctionInspection('${escapeAttr(id)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">${open ? 'Close' : 'Inspect'}</button>
+            ${editor ? `<button type="button" onclick="editJunctionRating('${escapeAttr(id)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Edit</button>` : ''}
+            ${admin ? `<button type="button" onclick="deleteJunctionRating('${escapeAttr(id)}')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition">Delete</button>` : ''}
+          </div>
+        </div>
+        ${open ? buildReadOnlyJunctionHtml(r) : ''}
+      </article>`;
+  }).join('');
   box.innerHTML = `
-    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="text-sm font-extrabold uppercase tracking-wider text-audit-ink inline-flex items-center gap-2"><span class="jn-icon jn-inline" style="--jc:#14181F"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.4 2.4 L7.6 7.6 M7.6 2.4 L2.4 7.6" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></span>Junction ratings (${list.length})</h3>
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-1 pt-2">
+        <h3 class="text-sm font-extrabold uppercase tracking-wider text-audit-ink inline-flex items-center gap-2">${xIcon}Junction ratings (${words.length ? `${list.length} of ${all.length}` : all.length})</h3>
         ${junctionTableMissing ? '<span class="text-[11px] text-amber-800">Saved in this browser only: the junction table is not set up in the database yet.</span>' : ''}
       </div>
-      ${list.length === 0 ? '<p class="text-xs text-audit-muted">No junctions rated yet. Choose "A junction" on Submit rating.</p>' : `
-      <ul class="divide-y divide-gray-100">${list.slice(0, 60).map(r => {
-        const sc = computeJunctionScore(r);
-        return `<li class="py-2.5 flex items-center gap-3">
-          <div class="flex-1 min-w-0"><div class="text-sm font-bold text-audit-ink truncate">${escapeHtml(r.junctionName || 'Junction')}</div>
-            <div class="text-[11px] text-audit-muted tabular-nums">${escapeHtml(formatReportDate(r.auditDate))} · ${escapeHtml(r.reviewerName || 'Anonymous')} · ${escapeHtml(r.submissionId)}${r.localOnly ? ' · this browser only' : ''}</div></div>
-          <span class="text-base font-extrabold tabular-nums" style="color:${scoreToColorHex(sc)}">${sc !== null ? sc.toFixed(1) : '—'}</span>
-          <button type="button" onclick="focusJunctionOnMap(${r.junctionId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink">Map</button>
-          <button type="button" onclick="downloadJunctionReport(this, '${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 hover:bg-gray-200 text-audit-ink" title="Download report card (PDF)"><span>PDF</span></button>
-          ${editor ? `<button type="button" onclick="editJunctionRating('${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-audit-ink hover:bg-gray-800 text-audit-accent">Edit</button>` : ''}
-          ${admin ? `<button type="button" onclick="deleteJunctionRating('${escapeAttr(r.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white">Delete</button>` : ''}
-        </li>`;
-      }).join('')}</ul>`}
+      ${all.length === 0
+        ? '<div class="bg-white rounded-2xl border border-dashed border-gray-300 p-6 text-center text-xs text-audit-muted">No junctions rated yet. Choose "A junction" on Submit rating.</div>'
+        : (list.length === 0
+          ? '<div class="bg-white rounded-2xl border border-dashed border-gray-300 p-6 text-center text-xs text-audit-muted">No junction ratings match your search.</div>'
+          : cards)}
+      ${remaining > 0 ? `<div class="flex flex-col items-center gap-1.5">
+          <button type="button" onclick="showMoreJunctionSubs()" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-audit-ink border border-audit-line hover:bg-gray-50 shadow-xs transition">Show ${Math.min(20, remaining)} more</button>
+          <span class="text-[11px] text-audit-muted tabular-nums">Showing ${shown.length} of ${list.length}</span>
+        </div>` : ''}
     </div>`;
+  setTimeout(mountJunctionInspectMaps, 0);
 }
 
 // Admins: open a junction rating in the form, change it, save it back as the same rating
