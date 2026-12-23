@@ -341,6 +341,52 @@
     .monsoon-strip { background: linear-gradient(160deg, #E0F2FE, #BAE6FD); border: 1px solid #7DD3FC; }
 
     /* Junctions: concentric circles, drawn above the roads */
+    /* Submissions: Manage tab (admins and moderators) */
+    #view-saved:not(.managing) #manage-panel { display: none; }
+    #view-saved.managing > :not(.manage-keep) { display: none !important; }
+    .saved-tab-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 9px; font-size: 12px; font-weight: 700; color: #475569; }
+    .saved-tab-btn[aria-selected="true"] { background: #FDC700; color: #14181F; font-weight: 800; }
+    .manage-select { border: 1px solid #D1D5DB; background: #fff; border-radius: 10px; padding: 6px 8px; font-size: 12px; font-weight: 600; color: #14181F; }
+    .manage-select:focus { outline: none; box-shadow: 0 0 0 2px #FDC700; }
+    .manage-chip { display: inline-flex; gap: 5px; align-items: center; padding: 3px 9px; border-radius: 9999px; font-size: 11px; font-weight: 700; background: #F3F4F6; color: #334155; border: 1px solid #E5E7EB; }
+    .manage-chip.is-flag { background: #FFF1F2; color: #9F1239; border-color: #FECDD3; }
+    .manage-chip.is-on { background: #14181F; color: #fff; border-color: #14181F; }
+    .manage-head, .manage-row { grid-template-columns: 28px minmax(0, 2.2fr) minmax(0, 1.4fr) 104px 96px minmax(0, 1.4fr) 312px; gap: 12px; align-items: center; padding: 10px 16px; }
+    .manage-head { background: #F9FAFB; border-bottom: 1px solid #F3F4F6; }
+    .manage-th { display: inline-flex; gap: 4px; align-items: center; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #64748B; text-align: left; }
+    .manage-th:hover { color: #14181F; }
+    /* phones: place and score on top, then reviewer, date, problems and actions */
+    .manage-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; row-gap: 6px; column-gap: 10px; }
+    .manage-row > :nth-child(2) { grid-column: 2; grid-row: 1; }
+    .manage-row > :nth-child(5) { grid-column: 3; grid-row: 1; align-self: start; }
+    .manage-row > :nth-child(3), .manage-row > :nth-child(4), .manage-row > :nth-child(n+6) { grid-column: 2 / -1; }
+    .manage-row > :nth-child(3), .manage-row > :nth-child(4) { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+    .manage-row > :nth-child(3) > span, .manage-row > :nth-child(4) > span { display: inline !important; }
+    @media (min-width: 1024px) {
+      .manage-row { grid-template-columns: 28px minmax(0, 2.2fr) minmax(0, 1.4fr) 104px 96px minmax(0, 1.4fr) 312px; row-gap: 0; }
+      .manage-row > :nth-child(n) { grid-column: auto; grid-row: auto; }
+      .manage-row > :nth-child(3), .manage-row > :nth-child(4) { display: block; }
+      .manage-row > :nth-child(3) > span, .manage-row > :nth-child(4) > span { display: block !important; }
+      .manage-row > .manage-flags { grid-column: 2 / -1; }
+    }
+    .manage-row.is-selected { background: #FFFBEB; }
+    .manage-row:hover { background: #FAFAFA; }
+    .manage-row.is-selected:hover { background: #FEF3C7; }
+    .manage-cell-check { display: flex; align-items: center; justify-content: center; align-self: start; padding-top: 2px; }
+    .manage-check { width: 16px; height: 16px; accent-color: #14181F; cursor: pointer; }
+    .manage-act { padding: 4px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; background: #F3F4F6; color: #14181F; border: 1px solid #E5E7EB; }
+    .manage-act:hover { background: #E5E7EB; }
+    .manage-act.is-primary { background: #FDC700; border-color: #FDC700; }
+    .manage-act.is-primary:hover { background: #F5B800; }
+    .manage-act.is-danger { background: #FFF1F2; color: #BE123C; border-color: #FECDD3; }
+    .manage-act:disabled { opacity: .5; }
+    .manage-problem-chip { display: inline-block; padding: 1px 7px; border-radius: 9999px; font-size: 10px; font-weight: 700; background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; }
+    .manage-flag-chip { display: inline-block; padding: 1px 7px; border-radius: 9999px; font-size: 10px; font-weight: 800; background: #E11D48; color: #fff; }
+    .manage-flags { background: #FFF1F2; border: 1px solid #FECDD3; border-radius: 12px; padding: 10px 12px; }
+    .manage-bulk-btn { padding: 5px 12px; border-radius: 9px; font-size: 12px; font-weight: 800; background: #FDC700; color: #14181F; }
+    .manage-bulk-btn.is-danger { background: #E11D48; color: #fff; }
+    .manage-page-btn { padding: 5px 12px; border-radius: 9px; font-weight: 700; background: #F3F4F6; color: #14181F; }
+    .manage-page-btn:disabled { opacity: .4; }
     .list-arrow { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: #94A3B8; transition: color .15s, background .15s; flex-shrink: 0; }
     .list-arrow svg { width: 12px; height: 12px; }
     .list-arrow:hover { color: #14181F; background: #F3F4F6; }
@@ -953,7 +999,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261224a" />
+  <link rel="stylesheet" href="tailwind.css?v=20261224b" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1677,7 +1723,7 @@
 
       <!-- SUB-VIEW 3: SUBMISSIONS & EXPORT -->
       <div id="view-saved" class="hidden space-y-5 sm:space-y-6">
-        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 min-h-[104px] sm:min-h-[80px] flex items-center justify-between gap-3">
+        <div class="manage-keep bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 min-h-[104px] sm:min-h-[80px] flex items-center justify-between gap-3">
           <div class="space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-audit-accent text-audit-ink">
@@ -1687,6 +1733,15 @@
             </div>
           </div>
         </div>
+
+        <div id="saved-tabs" role="tablist" aria-label="Submissions or manage" class="hidden manage-keep inline-flex rounded-xl bg-white p-1 border border-audit-line shadow-xs">
+          <button type="button" role="tab" data-tab="list" onclick="setSavedTab('list')" class="saved-tab-btn">All submissions</button>
+          <button type="button" role="tab" data-tab="manage" onclick="setSavedTab('manage')" class="saved-tab-btn">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>
+            Manage
+          </button>
+        </div>
+        <div id="manage-panel" class="manage-keep space-y-3"></div>
 
         <!-- Search, Filters, Sort & Admin "Jump to Review" Bar -->
         <div id="saved-search-filter-bar" class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 space-y-3">
@@ -2389,6 +2444,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261224a"></script>
+  <script src="app.js?v=20261224b"></script>
 </body>
 </html>

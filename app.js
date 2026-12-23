@@ -9611,6 +9611,7 @@ async function loadAdminUsers() {
     adminUsersError = String(err?.message || err || 'Unknown error');
   }
   refreshAdminPanel();
+  if (currentView === 'saved' && typeof savedTab !== 'undefined' && savedTab === 'manage') renderManagePanel();
 }
 
 function refreshAdminPanel() {
@@ -11174,6 +11175,11 @@ function showMoreSavedResults() {
 }
 
 function renderSavedRoadsView() {
+  // Admins and moderators: the Manage tab replaces the list
+  if (typeof renderSavedTabs === 'function') {
+    renderSavedTabs();
+    if (savedTab === 'manage') { renderManagePanel(); return; }
+  }
   if (typeof renderJunctionSubmissions === 'function') setTimeout(renderJunctionSubmissions, 0);
   const container = byId('saved-roads-list');
   if (!container) return;
@@ -11951,7 +11957,7 @@ async function loadJunctionRatings() {
   renderJunctionLayer();
   renderSegmentSidebarList(byId('timing-filter-select')?.value || 'all');
   if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
-  if (currentView === 'saved') renderJunctionSubmissions();
+  if (currentView === 'saved') { if (savedTab === 'manage') renderManagePanel(); else renderJunctionSubmissions(); }
   if (currentView === 'account' && typeof renderAccountView === 'function') { try { renderAccountView(); } catch (_) {} }
 }
 
@@ -13158,4 +13164,489 @@ function monsoonReviewHtml(sess, editJs) {
 function monsoonForSegment(seg) {
   const recs = (seg && Array.isArray(seg.submissions) ? seg.submissions : []).filter(r => isRatingCurrent(r) && r.monsoon);
   return summarizeMonsoon(recs.map(r => r.monsoon));
+}
+
+// =======================================================================
+// MANAGE SUBMISSIONS (admins and moderators): one table of street and junction ratings with
+// filters, sorting, problem finder, per-row actions and bulk actions. Moderators can do
+// everything except delete.
+// =======================================================================
+let savedTab = 'list';          // list | manage
+const MANAGE_PAGE_SIZE = 50;
+const manageState = {
+  q: '', kind: 'all', from: '', to: '', area: 'all', account: 'all', band: 'all', side: 'all',
+  monsoon: 'all', problem: 'all', sort: 'date', dir: 'desc', page: 0
+};
+const manageSelected = new Set();
+let manageRenameKey = null;
+let manageFlagsKey = null;
+let manageBusy = false;
+
+function setSavedTab(tab) {
+  savedTab = tab === 'manage' && canModerate() ? 'manage' : 'list';
+  manageSelected.clear();
+  if (savedTab === 'manage') {
+    if (isAdminUser() && adminUsersState === 'idle') loadAdminUsers();
+    if (adminFlagsState === 'idle') loadAdminFlags();
+  }
+  renderSavedRoadsView();
+}
+
+function renderSavedTabs() {
+  const bar = byId('saved-tabs');
+  const view = byId('view-saved');
+  if (!canModerate() && savedTab === 'manage') savedTab = 'list';
+  if (view) view.classList.toggle('managing', savedTab === 'manage');
+  if (!bar) return;
+  bar.classList.toggle('hidden', !canModerate());
+  bar.querySelectorAll('button[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === savedTab ? 'true' : 'false'));
+}
+
+// Account name for a user id: admins see usernames from the user list, others the public names
+function manageAccountName(uid) {
+  if (!uid) return '';
+  const u = (adminUsersCache || []).find(x => String(x.id) === String(uid));
+  if (u && u.username) return '@' + u.username;
+  if (leaderboardNames && leaderboardNames.get && leaderboardNames.get(String(uid))) return '@' + leaderboardNames.get(String(uid));
+  if (String(uid) === String(currentUserId())) return '@' + (currentUserProfile?.username || 'you');
+  return 'Account';
+}
+
+// Every rating as one flat row
+function manageRows() {
+  const flagsBy = openFlagCountsByAudit();
+  const flagList = id => (adminFlags || []).filter(f => String(f.audit_id) === String(id));
+  const today = getTodayIsoDate();
+  const streets = loadSavedSubmissions().map(i => i.submission).filter(Boolean).map(s => {
+    const pts = normalizePathCoords(s.pathCoords, s.startCoord, s.stopCoord);
+    const score = computeSubmissionWeightedScore(s);
+    return {
+      key: 'S:' + s.submissionId, kind: 'street', id: s.submissionId, groupId: String(s.roadId),
+      name: String(s.roadName || '').trim(), area: String(s.locality || '').trim(),
+      reviewer: getEffectiveReviewerName(s.reviewerName), userId: s.userId || null,
+      date: s.auditDate || '', created: s.createdAt || '', slot: s.timingSlot || '',
+      side: s.sideMode === 'one' && SIDE_CHIP[s.side] ? SIDE_CHIP[s.side] : 'Both sides', oneSide: s.sideMode === 'one',
+      score: hasRecordedScore(score) ? Number(score) : null, length: computePathLengthMeters(pts) || 0,
+      monsoon: Boolean(s.monsoon && s.monsoon.water), flags: flagsBy.get(String(s.submissionId)) || 0,
+      flagList: flagList(s.submissionId), raw: s
+    };
+  });
+  const junctions = (typeof junctionRatings !== 'undefined' ? junctionRatings : []).map(r => {
+    const score = computeJunctionScore(r);
+    return {
+      key: 'J:' + r.submissionId, kind: 'junction', id: r.submissionId, groupId: 'J' + r.junctionId,
+      name: String(r.junctionName || '').trim(), area: '',
+      reviewer: getEffectiveReviewerName(r.reviewerName), userId: r.userId || null,
+      date: r.auditDate || '', created: r.createdAt || '', slot: r.timingSlot || '',
+      side: '—', oneSide: false, score: hasRecordedScore(score) ? Number(score) : null, length: 0,
+      monsoon: Boolean(r.monsoon), flags: 0, flagList: [], raw: r
+    };
+  });
+  const rows = streets.concat(junctions);
+
+  // ---- Problem finder ----
+  const dupKey = r => [r.kind, r.groupId, r.date, r.userId || r.reviewer.toLowerCase(), r.side].join('|');
+  const dupCount = new Map();
+  rows.forEach(r => dupCount.set(dupKey(r), (dupCount.get(dupKey(r)) || 0) + 1));
+  const byGroup = new Map();
+  rows.forEach(r => { if (r.score !== null) { if (!byGroup.has(r.groupId)) byGroup.set(r.groupId, []); byGroup.get(r.groupId).push(r); } });
+  rows.forEach(r => {
+    const p = [];
+    if (dupCount.get(dupKey(r)) > 1) p.push({ id: 'duplicate', label: 'Possible duplicate' });
+    if (r.kind === 'street' && r.length > 0 && r.length < 25) p.push({ id: 'route', label: 'Very short route' });
+    if (r.kind === 'street' && r.length > 4000) p.push({ id: 'route', label: 'Very long route' });
+    if (r.kind === 'street' && r.length === 0) p.push({ id: 'route', label: 'No route' });
+    const peers = (byGroup.get(r.groupId) || []).filter(x => x.key !== r.key);
+    if (r.score !== null && peers.length >= 2) {
+      const med = computeMedian(peers.map(x => x.score));
+      if (Math.abs(r.score - med) >= 30) p.push({ id: 'outlier', label: `Far from other ratings (${med.toFixed(0)})` });
+    }
+    if (r.date && r.date > today) p.push({ id: 'date', label: 'Date in the future' });
+    if (r.date && r.date < '2020-01-01') p.push({ id: 'date', label: 'Very old date' });
+    if (!r.date) p.push({ id: 'date', label: 'No date' });
+    if (!r.name || /^unnamed/i.test(r.name)) p.push({ id: 'name', label: 'No place name' });
+    if (r.score === null) p.push({ id: 'score', label: 'No score' });
+    r.problems = p;
+  });
+  return rows;
+}
+
+const MANAGE_PROBLEM_TYPES = [
+  { id: 'flagged', label: 'Flagged' },
+  { id: 'duplicate', label: 'Possible duplicates' },
+  { id: 'outlier', label: 'Far from other ratings' },
+  { id: 'route', label: 'Odd routes' },
+  { id: 'date', label: 'Odd dates' },
+  { id: 'name', label: 'No place name' },
+  { id: 'score', label: 'No score' }
+];
+
+function manageFilterRows(rows) {
+  const s = manageState;
+  const q = s.q.trim().toLowerCase();
+  const band = sc => sc === null ? 'none' : sc >= 70 ? 'good' : sc >= 40 ? 'moderate' : 'poor';
+  return rows.filter(r => {
+    if (s.kind !== 'all' && r.kind !== s.kind) return false;
+    if (q && ![r.name, r.area, r.reviewer, r.id, manageAccountName(r.userId)].join(' ').toLowerCase().includes(q)) return false;
+    if (s.from && (!r.date || r.date < s.from)) return false;
+    if (s.to && (!r.date || r.date > s.to)) return false;
+    if (s.area !== 'all' && r.area !== s.area) return false;
+    if (s.account === 'account' && !r.userId) return false;
+    if (s.account === 'anonymous' && r.userId) return false;
+    if (s.band !== 'all' && band(r.score) !== s.band) return false;
+    if (s.side === 'one' && !r.oneSide) return false;
+    if (s.side === 'both' && (r.oneSide || r.kind !== 'street')) return false;
+    if (s.monsoon === 'yes' && !r.monsoon) return false;
+    if (s.monsoon === 'no' && r.monsoon) return false;
+    if (s.problem === 'any' && !r.problems.length && !r.flags) return false;
+    if (s.problem === 'flagged' && !r.flags) return false;
+    if (!['all', 'any', 'flagged'].includes(s.problem) && !r.problems.some(p => p.id === s.problem)) return false;
+    return true;
+  });
+}
+
+function manageSortRows(rows) {
+  const { sort, dir } = manageState;
+  const val = r => sort === 'name' ? r.name.toLowerCase() : sort === 'area' ? r.area.toLowerCase() : sort === 'reviewer' ? r.reviewer.toLowerCase()
+    : sort === 'score' ? (r.score ?? -1) : sort === 'length' ? r.length : sort === 'problems' ? (r.problems.length + r.flags * 2) : (r.date + '|' + r.created);
+  const m = dir === 'asc' ? 1 : -1;
+  return rows.slice().sort((a, b) => { const x = val(a), y = val(b); return (x > y ? 1 : x < y ? -1 : 0) * m || String(a.id).localeCompare(String(b.id)); });
+}
+
+function setManageFilter(field, value) {
+  manageState[field] = value;
+  manageState.page = 0;
+  renderManagePanel();
+}
+
+let manageSearchTimer = null;
+function onManageSearch(v) {
+  clearTimeout(manageSearchTimer);
+  manageSearchTimer = setTimeout(() => { manageState.q = v; manageState.page = 0; renderManagePanel(true); }, 250);
+}
+
+function setManageSort(col) {
+  if (manageState.sort === col) manageState.dir = manageState.dir === 'asc' ? 'desc' : 'asc';
+  else { manageState.sort = col; manageState.dir = ['name', 'area', 'reviewer'].includes(col) ? 'asc' : 'desc'; }
+  renderManagePanel();
+}
+
+function clearManageFilters() {
+  Object.assign(manageState, { q: '', kind: 'all', from: '', to: '', area: 'all', account: 'all', band: 'all', side: 'all', monsoon: 'all', problem: 'all', page: 0 });
+  renderManagePanel();
+}
+
+function toggleManageRow(key) {
+  if (manageSelected.has(key)) manageSelected.delete(key); else manageSelected.add(key);
+  renderManagePanel();
+}
+
+function toggleManageAll(keysCsv) {
+  const keys = String(keysCsv || '').split(',').filter(Boolean);
+  const allOn = keys.length && keys.every(k => manageSelected.has(k));
+  keys.forEach(k => allOn ? manageSelected.delete(k) : manageSelected.add(k));
+  renderManagePanel();
+}
+
+function renderManagePanel(keepFocus) {
+  const box = byId('manage-panel');
+  if (!box) return;
+  if (!canModerate()) { box.innerHTML = ''; return; }
+  const focusedSearch = keepFocus && document.activeElement && document.activeElement.id === 'manage-search';
+  const caret = focusedSearch ? document.activeElement.selectionStart : null;
+  const all = manageRows();
+  const filtered = manageSortRows(manageFilterRows(all));
+  const pages = Math.max(1, Math.ceil(filtered.length / MANAGE_PAGE_SIZE));
+  manageState.page = Math.min(manageState.page, pages - 1);
+  const pageRows = filtered.slice(manageState.page * MANAGE_PAGE_SIZE, (manageState.page + 1) * MANAGE_PAGE_SIZE);
+  // drop selections that no longer exist
+  const allKeys = new Set(all.map(r => r.key));
+  Array.from(manageSelected).forEach(k => { if (!allKeys.has(k)) manageSelected.delete(k); });
+  const filteredKeys = filtered.map(r => r.key);
+  const allFilteredOn = filteredKeys.length > 0 && filteredKeys.every(k => manageSelected.has(k));
+  const areas = Array.from(new Set(all.map(r => r.area).filter(Boolean))).sort();
+  const s = manageState;
+  const sel = (field, opts) => `<select onchange="setManageFilter('${field}', this.value)" class="manage-select">${opts.map(([v, l]) => `<option value="${escapeAttr(v)}" ${s[field] === v ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>`;
+  const activeFilters = ['kind', 'area', 'account', 'band', 'side', 'monsoon', 'problem'].filter(k => s[k] !== 'all').length + (s.q ? 1 : 0) + (s.from ? 1 : 0) + (s.to ? 1 : 0);
+
+  // problem summary
+  const counts = {};
+  all.forEach(r => { if (r.flags) counts.flagged = (counts.flagged || 0) + 1; r.problems.forEach(p => { counts[p.id] = (counts[p.id] || 0) + 1; }); });
+  const summary = MANAGE_PROBLEM_TYPES.filter(t => counts[t.id]).map(t =>
+    `<button type="button" onclick="setManageFilter('problem', '${s.problem === t.id ? 'all' : t.id}')" class="manage-chip ${s.problem === t.id ? 'is-on' : ''} ${t.id === 'flagged' ? 'is-flag' : ''}">${escapeHtml(t.label)} <span class="tabular-nums">${counts[t.id]}</span></button>`).join('');
+
+  const th = (col, label, cls = '') => `<button type="button" onclick="setManageSort('${col}')" class="manage-th ${cls}" aria-sort="${s.sort === col ? (s.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${label}${s.sort === col ? `<span aria-hidden="true">${s.dir === 'asc' ? '▲' : '▼'}</span>` : ''}</button>`;
+  const admin = isAdminUser();
+  const nSel = manageSelected.size;
+
+  box.innerHTML = `
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 space-y-3">
+      <div class="flex flex-col sm:flex-row gap-2 sm:items-center">
+        <input id="manage-search" type="search" value="${escapeAttr(s.q)}" oninput="onManageSearch(this.value)" placeholder="Search place, area, reviewer, account or ID"
+          class="flex-1 rounded-xl border border-gray-300 bg-white px-3.5 py-2 text-sm text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+        <div class="flex items-center gap-2 text-xs text-audit-slate">
+          <label class="flex items-center gap-1">From <input type="date" value="${escapeAttr(s.from)}" onchange="setManageFilter('from', this.value)" class="manage-select"></label>
+          <label class="flex items-center gap-1">to <input type="date" value="${escapeAttr(s.to)}" onchange="setManageFilter('to', this.value)" class="manage-select"></label>
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        ${sel('kind', [['all', 'Streets and junctions'], ['street', 'Streets'], ['junction', 'Junctions']])}
+        ${sel('area', [['all', 'All areas'], ...areas.map(a => [a, a])])}
+        ${sel('account', [['all', 'Everyone'], ['account', 'With an account'], ['anonymous', 'Anonymous']])}
+        ${sel('band', [['all', 'Any score'], ['good', 'Good (70+)'], ['moderate', 'Moderate (40–69)'], ['poor', 'Poor (under 40)'], ['none', 'No score']])}
+        ${sel('side', [['all', 'Any side'], ['one', 'One side'], ['both', 'Both sides']])}
+        ${sel('monsoon', [['all', 'Monsoon or not'], ['yes', 'With monsoon answers'], ['no', 'No monsoon answers']])}
+        ${sel('problem', [['all', 'With or without problems'], ['any', 'Any problem or flag'], ...MANAGE_PROBLEM_TYPES.map(t => [t.id, t.label])])}
+        ${activeFilters ? `<button type="button" onclick="clearManageFilters()" class="text-xs font-bold text-audit-slate underline px-1">Clear ${activeFilters} filter${activeFilters === 1 ? '' : 's'}</button>` : ''}
+      </div>
+      ${summary ? `<div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-gray-100"><span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted mr-1">Problems found</span>${summary}</div>` : ''}
+    </div>
+
+    <div class="manage-bulk ${nSel ? '' : 'hidden'} sticky top-16 z-20 bg-audit-ink text-white rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-2 shadow-lg">
+      <span class="text-sm font-extrabold tabular-nums mr-1">${nSel} selected</span>
+      <button type="button" onclick="manageBulkExport()" class="manage-bulk-btn">Export CSV</button>
+      <button type="button" onclick="manageBulkPdfs()" class="manage-bulk-btn">Download PDFs</button>
+      ${admin ? `<button type="button" onclick="manageBulkDelete()" class="manage-bulk-btn is-danger">Delete</button>` : ''}
+      <button type="button" onclick="manageSelected.clear(); renderManagePanel()" class="ml-auto text-xs font-bold underline text-white/80">Clear selection</button>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-audit-line shadow-xs overflow-hidden">
+      <div class="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-gray-100 text-xs text-audit-slate">
+        <span><strong class="text-audit-ink tabular-nums">${filtered.length}</strong> of ${all.length} ratings</span>
+        <label class="flex items-center gap-2 font-bold text-audit-ink cursor-pointer">
+          <input type="checkbox" ${allFilteredOn ? 'checked' : ''} onchange="toggleManageAll('${escapeAttr(filteredKeys.join(','))}')" class="manage-check"> Select all ${filtered.length}
+        </label>
+      </div>
+      <div class="manage-head hidden lg:grid">
+        <span></span>${th('name', 'Place')}${th('reviewer', 'Reviewer')}${th('date', 'Walked')}${th('score', 'Score', 'justify-end')}${th('problems', 'Problems')}<span class="manage-th">Actions</span>
+      </div>
+      <div class="divide-y divide-gray-100">
+        ${pageRows.length ? pageRows.map(r => manageRowHtml(r, admin)).join('') : `<div class="px-4 py-10 text-center text-sm text-audit-muted">No ratings match these filters.</div>`}
+      </div>
+      ${pages > 1 ? `<div class="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-gray-100 text-xs">
+        <button type="button" ${s.page === 0 ? 'disabled' : ''} onclick="manageState.page--; renderManagePanel(); byId('manage-panel').scrollIntoView({block:'start'})" class="manage-page-btn">← Previous</button>
+        <span class="text-audit-slate tabular-nums">Page ${s.page + 1} of ${pages}</span>
+        <button type="button" ${s.page >= pages - 1 ? 'disabled' : ''} onclick="manageState.page++; renderManagePanel(); byId('manage-panel').scrollIntoView({block:'start'})" class="manage-page-btn">Next →</button>
+      </div>` : ''}
+    </div>`;
+  if (focusedSearch) {
+    const el = byId('manage-search');
+    if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch (_) {} }
+  }
+}
+
+function manageRowHtml(r, admin) {
+  const key = escapeAttr(r.key);
+  const on = manageSelected.has(r.key);
+  const acct = r.userId ? manageAccountName(r.userId) : '';
+  const slot = (TIMING_SLOTS.find(t => t.id === r.slot) || {}).label || '';
+  const typeIcon = r.kind === 'junction'
+    ? junctionIconHtml(scoreToColorHex(r.score), false).replace('jn-icon', 'jn-icon jn-legend')
+    : `<span class="inline-block w-3.5 h-1.5 rounded-full" style="background:${scoreToColorHex(r.score)}"></span>`;
+  const chips = [
+    r.flags ? `<button type="button" onclick="toggleManageFlags('${key}')" class="manage-flag-chip">⚑ ${r.flags} flag${r.flags === 1 ? '' : 's'}</button>` : '',
+    ...r.problems.map(p => `<span class="manage-problem-chip">${escapeHtml(p.label)}</span>`)
+  ].join('');
+  const renaming = manageRenameKey === r.key;
+  const reviewerCell = renaming
+    ? `<form onsubmit="event.preventDefault(); saveManageRename('${key}', this.elements.n.value)" class="flex items-center gap-1">
+        <input name="n" value="${escapeAttr(r.reviewer === 'Anonymous' ? '' : r.reviewer)}" maxlength="60" class="manage-select w-36" aria-label="Reviewer name" autofocus>
+        <button type="submit" class="manage-act is-primary">Save</button><button type="button" onclick="manageRenameKey=null; renderManagePanel()" class="manage-act">Cancel</button></form>`
+    : `<span class="block truncate text-xs font-semibold text-audit-ink">${escapeHtml(r.reviewer)}</span>${acct ? `<span class="block truncate text-[10px] font-bold text-audit-slate">${escapeHtml(acct)}</span>` : '<span class="block text-[10px] text-audit-muted">No account</span>'}`;
+  const flagsOpen = manageFlagsKey === r.key && r.flagList.length;
+  return `
+    <div class="manage-row ${on ? 'is-selected' : ''}">
+      <label class="manage-cell-check"><input type="checkbox" ${on ? 'checked' : ''} onchange="toggleManageRow('${key}')" class="manage-check" aria-label="Select ${escapeAttr(r.name || r.id)}"></label>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 min-w-0">${typeIcon}<span class="text-sm font-bold text-audit-ink truncate">${escapeHtml(r.name || 'Unnamed')}</span></div>
+        <div class="text-[10px] text-audit-muted truncate">${escapeHtml([r.kind === 'junction' ? 'Junction' : r.area, r.kind === 'street' ? r.side : '', r.kind === 'street' && r.length ? formatKm(r.length) : '', r.id].filter(Boolean).join(' · '))}</div>
+      </div>
+      <div class="min-w-0">${reviewerCell}</div>
+      <div class="text-xs text-audit-ink tabular-nums">${r.date ? escapeHtml(formatReportDate(r.date)) : '—'}${slot ? `<span class="block text-[10px] text-audit-muted">${escapeHtml(slot)}</span>` : ''}${r.monsoon ? '<span class="block text-[10px] font-bold text-sky-800">Monsoon</span>' : ''}</div>
+      <div class="lg:text-right">${scorePillHtml(r.score, 'sm')}</div>
+      <div class="${chips ? 'flex' : 'hidden lg:flex'} flex-wrap gap-1 min-w-0">${chips || '<span class="text-[10px] text-audit-muted">—</span>'}</div>
+      <div class="flex flex-wrap gap-1 lg:justify-end">
+        <button type="button" onclick="manageEdit('${key}')" class="manage-act is-primary">Edit</button>
+        <button type="button" onclick="manageShowOnMap('${key}')" class="manage-act">Map</button>
+        <button type="button" onclick="manageRowPdf(this, '${key}')" class="manage-act">PDF</button>
+        <button type="button" onclick="manageRenameKey='${key}'; renderManagePanel()" class="manage-act" title="Change the reviewer name shown on this rating">Rename</button>
+        ${admin ? `<button type="button" onclick="manageDeleteOne('${key}')" class="manage-act is-danger">Delete</button>` : ''}
+      </div>
+      ${flagsOpen ? `<div class="manage-flags">
+        <ul class="space-y-1">${r.flagList.map(f => `<li class="text-xs"><strong>${escapeHtml((FLAG_REASONS.find(x => x.id === f.reason) || { label: f.reason }).label)}</strong>${f.reporter_role === 'moderator' || f.reporter_role === 'admin' ? ` <span class="text-violet-800 font-bold">(${roleLabel(f.reporter_role)})</span>` : ''}${f.note ? ` — “${escapeHtml(f.note)}”` : ''} <span class="text-audit-muted">${escapeHtml(formatReportDate(String(f.created_at || '').slice(0, 10)))}</span></li>`).join('')}</ul>
+        <div class="flex gap-2 mt-2">
+          <button type="button" onclick="closeAuditFlags('${escapeAttr(r.id)}', 'resolved')" class="manage-act is-primary">Mark fixed</button>
+          <button type="button" onclick="closeAuditFlags('${escapeAttr(r.id)}', 'dismissed')" class="manage-act">Dismiss</button>
+        </div>
+      </div>` : ''}
+    </div>`;
+}
+
+function manageFind(key) { return manageRows().find(r => r.key === key); }
+
+function toggleManageFlags(key) {
+  manageFlagsKey = manageFlagsKey === key ? null : key;
+  renderManagePanel();
+}
+
+function manageEdit(key) {
+  const r = manageFind(key);
+  if (!r) return;
+  if (r.kind === 'junction') editJunctionRating(r.id);
+  else loadSavedRoadForEditing(r.id);
+}
+
+function manageShowOnMap(key) {
+  const r = manageFind(key);
+  if (!r) return;
+  if (r.kind === 'junction') focusJunctionOnMap(Number(r.raw.junctionId));
+  else showContributorRoad(Number(r.raw.roadId));
+}
+
+async function manageRowPdf(btn, key) {
+  const r = manageFind(key);
+  if (!r) return;
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  try {
+    if (r.kind === 'junction') await downloadJunctionReport(null, r.id);
+    else await downloadReportCard(r.id);
+  } finally { if (btn) { btn.disabled = false; btn.textContent = 'PDF'; } }
+}
+
+// Change the reviewer name shown on one rating (the rating keeps its account link)
+async function saveManageRename(key, newName) {
+  const r = manageFind(key);
+  if (!r || manageBusy) return;
+  if (!(await verifyEditorSession('rename reviewers'))) return;
+  const name = String(newName || '').trim().slice(0, 60);
+  manageBusy = true;
+  try {
+    if (r.kind === 'junction') {
+      const rec = junctionRatings.find(x => x.submissionId === r.id);
+      if (!rec) return;
+      const next = { ...rec, reviewerName: name };
+      if (isSupabaseReady()) {
+        const { error } = await supabaseClient.from('junction_audits').update({ audit_json: next, updated_at: new Date().toISOString() }).eq('id', r.id);
+        if (error) throw error;
+      }
+      Object.assign(rec, next); writeJunctionCache(); rebuildJunctions(); renderJunctionLayer();
+    } else {
+      const items = loadSavedSubmissions();
+      const item = items.find(i => i.submission?.submissionId === r.id);
+      if (!item) return;
+      const sub = { ...item.submission, reviewerName: name };
+      if (isSupabaseReady()) {
+        const { error } = await supabaseClient.from('road_audits').update({ audit_json: sub, updated_at: new Date().toISOString() }).eq('id', r.id);
+        if (error) throw error;
+      }
+      item.submission = sub;
+      writeSavedSubmissions(items);
+      allSegments = rebuildSegmentsFromSubmissions(items); persistSegmentsToStorage(allSegments); applyFiltersAndRender();
+    }
+    manageRenameKey = null;
+    showBanner(name ? `Reviewer name changed to “${name}”.` : 'Reviewer name cleared.', 'success', 3500);
+  } catch (err) {
+    showBanner(`Could not change the name: ${err?.message || err}`, 'warn', 6000);
+  } finally {
+    manageBusy = false;
+    renderManagePanel();
+  }
+}
+
+function manageSelectedRows() {
+  const rows = manageRows();
+  return rows.filter(r => manageSelected.has(r.key));
+}
+
+function manageBulkExport() {
+  const rows = manageSortRows(manageSelectedRows());
+  if (!rows.length) return;
+  const headers = ['id', 'type', 'place', 'area', 'reviewer', 'account', 'audit_date', 'time_of_day', 'side', 'score', 'route_length_m', 'monsoon', 'open_flags', 'problems'];
+  const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = rows.map(r => [
+    r.id, r.kind, r.name, r.area, r.reviewer, r.userId ? manageAccountName(r.userId) : '', r.date,
+    (TIMING_SLOTS.find(t => t.id === r.slot) || {}).label || r.slot, r.kind === 'street' ? r.side : '',
+    r.score !== null ? r.score.toFixed(1) : '', r.kind === 'street' ? Math.round(r.length) : '', r.monsoon ? 'yes' : '',
+    r.flags || '', r.problems.map(p => p.label).join('; ')
+  ].map(esc).join(','));
+  const blob = new Blob([[headers.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `walking-ratings-selected-${getTodayIsoDate()}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showBanner(`Exported ${rows.length} rating${rows.length === 1 ? '' : 's'}.`, 'success', 3000);
+}
+
+async function manageBulkPdfs() {
+  const rows = manageSelectedRows();
+  if (!rows.length || manageBusy) return;
+  const MAX = 25;
+  const list = rows.slice(0, MAX);
+  if (rows.length > MAX) showBanner(`Downloading the first ${MAX} of ${rows.length} PDFs. Select fewer to get the rest.`, 'info', 5000);
+  manageBusy = true;
+  try {
+    for (let i = 0; i < list.length; i++) {
+      showBanner(`Preparing PDF ${i + 1} of ${list.length}…`, 'info', 2500);
+      try {
+        if (list[i].kind === 'junction') await downloadJunctionReport(null, list[i].id);
+        else await downloadReportCard(list[i].id);
+      } catch (_) {}
+      await new Promise(res => setTimeout(res, 400));
+    }
+    showBanner(`Downloaded ${list.length} PDF${list.length === 1 ? '' : 's'}. Your browser may ask to allow several downloads.`, 'success', 5000);
+  } finally { manageBusy = false; }
+}
+
+async function manageDeleteOne(key) {
+  const r = manageFind(key);
+  if (!r) return;
+  if (r.kind === 'junction') await deleteJunctionRating(r.id);
+  else await deleteSavedRoad(r.id);
+  manageSelected.delete(key);
+  renderManagePanel();
+}
+
+// Delete many at once: one confirmation, then two database calls
+async function manageBulkDelete() {
+  const rows = manageSelectedRows();
+  if (!rows.length || manageBusy) return;
+  if (!(await verifyAdminSession('delete ratings'))) return;
+  const ok = await requestUserConfirmation(
+    `Delete ${rows.length} rating${rows.length === 1 ? '' : 's'}?`,
+    `They are removed from the map and the database. This cannot be undone. Consider exporting them to CSV first.`,
+    { confirmLabel: `Delete ${rows.length}`, cancelLabel: 'Cancel' });
+  if (!ok) return;
+  manageBusy = true;
+  const streetIds = rows.filter(r => r.kind === 'street').map(r => r.id);
+  const jnIds = rows.filter(r => r.kind === 'junction').map(r => r.id);
+  try {
+    if (isSupabaseReady()) {
+      for (let i = 0; i < streetIds.length; i += 100) {
+        const { error } = await supabaseClient.from('road_audits').delete().in('id', streetIds.slice(i, i + 100));
+        if (error) throw error;
+      }
+      for (let i = 0; i < jnIds.length; i += 100) {
+        const { error } = await supabaseClient.from('junction_audits').delete().in('id', jnIds.slice(i, i + 100));
+        if (error) throw error;
+      }
+    }
+    if (streetIds.length) {
+      const gone = new Set(streetIds.map(String));
+      const next = loadSavedSubmissions().filter(item => !gone.has(String(item.submission?.submissionId)));
+      writeSavedSubmissions(next);
+      allSegments = rebuildSegmentsFromSubmissions(next); persistSegmentsToStorage(allSegments); applyFiltersAndRender();
+    }
+    if (jnIds.length) {
+      const gone = new Set(jnIds.map(String));
+      junctionRatings = junctionRatings.filter(r => !gone.has(String(r.submissionId)));
+      writeJunctionCache(); rebuildJunctions(); renderJunctionLayer();
+    }
+    manageSelected.clear();
+    showBanner(`Deleted ${rows.length} rating${rows.length === 1 ? '' : 's'}.`, 'success', 4000);
+  } catch (err) {
+    showBanner(`Could not delete: ${err?.message || err}. Nothing was removed from this page; refresh to check.`, 'warn', 7000);
+  } finally {
+    manageBusy = false;
+    renderManagePanel();
+  }
 }
