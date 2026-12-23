@@ -6,16 +6,16 @@ An interactive map and audit tool for rating how walkable Mumbai's streets are. 
 
 - **Overview / Map:** audited roads coloured 0–100 from red to green, with a road inspector and filters. Roads rated by side show two thin lines, one per footpath.
 - **Submit rating:** choose a street or a junction. Streets: place A and B pins (tap or search), describe the road, pick the footpath if the two sides differ, rate it, and optionally rate the opposite footpath before submitting. No account needed.
-- **Junctions:** 10 crossing-safety parameters (crossings 10, desire lines 10, signal 15, distance and refuges 15, turning speed 15, ramps 10, visibility 10, clear corners 5, lighting 5, shade 5), plus unscored problems such as vehicles stopping on the zebra crossing, stored in the `junction_audits` table and shown on the map as concentric circles above the roads. Junction scores are kept separate from the city street score. Each junction rating has a PDF report card, counts on the leaderboard and dashboards, and can be edited by admins.
+- **Junctions:** 10 crossing-safety parameters (crossings 10, desire lines 10, signal 15, distance and refuges 15, turning speed 15, ramps 10, visibility 10, clear corners 5, lighting 5, shade 5), plus unscored problems such as vehicles stopping on the zebra crossing, stored in the `junction_audits` table and shown on the map as an X icon in the score colour, above the roads. Junction scores are kept separate from the city street score. Each junction rating has a PDF report card, counts on the leaderboard and dashboards, and can be edited by admins.
 - **Roles:** contributors submit; moderators can edit any street or junction rating (including routes) and mark flags fixed or dismissed, and their flags go to the top of the queue; admins can also delete ratings, merge roads and set roles.
 - **Monsoon conditions:** ratings dated 1 Jun–15 Oct (streets and junctions) also ask about rain, waterlogging, how long water stays, where it collects (footpath, road shoulder, carriageway, or the whole road edge to edge), slippery surfaces, shelter from rain and hazards. These give a separate monsoon score (water 45%, slipperiness 30%, shelter from rain 10%, hazards 15%) and never change the walkability score. They're saved in `audit_json.monsoon` and shown in the review, map popups, road details and the Seasons card.
 - **Submissions:** search and filter every audit; **Inspect** shows the route on a map.
 - **Analysis:** road, time-of-day and season medians (monsoon 1 Jun–15 Oct, winter 16 Oct–15 Mar, summer 16 Mar–31 May), score spreads, temporal personal safety, junctions, and change over time on the same stretch.
-- **Accounts (optional):** username, email and password. Contributors get a dashboard of roads and kilometres reviewed, rank and milestones, plus a shareable 1080 × 1350 certificate (PNG or JPEG).
-- **Leaderboard:** public ranking by roads, kilometres or audits (Analysis tab). Shows usernames only; people can opt out on their Account page.
+- **Accounts (optional):** username, email and password, confirmed by an emailed link (see *Accounts and email* below). Contributors get a dashboard of roads and kilometres reviewed, rank and milestones, plus a shareable 1080 × 1350 certificate (PNG or JPEG).
+- **Leaderboard:** its own page (trophy button, top right), ranking by roads, kilometres, audits or junctions. Tap a name to see a map of everything that person has rated. Shows usernames only; people can opt out on their Account page.
 - **Flags:** anyone can flag an audit as wrong; admins review open flags under Account > Admin tools.
 - **Overlapping roads:** a warning appears when a new route runs along a road that is already rated; admins can merge overlapping roads or keep both under Account > Admin tools.
-- **Admins:** edit and delete entries, and grant admin access to others.
+- **Admins:** edit and delete entries, and grant admin or moderator access to others.
 - **Report Card:** a downloadable PDF for each road.
 
 ## Scoring
@@ -44,6 +44,8 @@ Each parameter is scored 0–100; the total is the weighted sum. Roads with seve
 | `tailwind.css` | Compiled styles |
 | `neighbourhoods.json` | Neighbourhood suggestions |
 | `supabase-setup.sql` | Database tables, roles and access rules (safe to re-run) |
+| `email-templates/` | Branded sign-up, password reset and change-email messages to paste into Supabase |
+| `CNAME` | Custom domain for GitHub Pages (`sow.walkingproject.org`), added by GitHub |
 | `tailwind.config.js`, `input.css`, `package.json` | Only needed to rebuild the styles |
 
 Libraries load from CDNs: Leaflet, Supabase, jsPDF and Google Fonts.
@@ -55,7 +57,82 @@ After changing `app.js` or `tailwind.css`, bump the `?v=` number where `index.ht
 - **Run locally:** `python3 -m http.server 8000`, then open `http://localhost:8000`.
 - **Deploy:** put the site files in the root of the GitHub Pages branch, then hard-refresh.
 - **Styles:** after adding new Tailwind classes, run `npm install` once, then `npm run build:css`. Don't build class names from pieces (like `"text-" + colour`).
+- **Base map:** Esri World Street Map (no key). Esri has Mumbai detail up to zoom 17, so the map enlarges zoom-17 tiles beyond that (up to zoom 20) instead of showing grey "Map data not yet available" squares.
 - **Database:** street audits are saved to the `road_audits` table and junction audits to `junction_audits` in Supabase (the full submission is in `audit_json`). Address search and routes use Ola Maps (key in `app.js`), falling back to OpenStreetMap. Access rules live in `supabase-setup.sql`; the anon key in the page is public by design.
+
+## Domain
+
+The site is served by GitHub Pages at **https://sow.walkingproject.org**.
+
+| Where | Setting |
+|---|---|
+| name.com, DNS for `walkingproject.org` | `CNAME` record: host `sow` → `mangrove-leghair.github.io` |
+| GitHub repo → Settings → Pages | Custom domain `sow.walkingproject.org`, **Enforce HTTPS** ticked |
+
+Don't use name.com URL forwarding for this domain: it has no HTTPS and breaks sign-in.
+
+## Accounts and email
+
+Sign-in uses Supabase Auth. New accounts confirm their email by clicking a link before they can sign in; the site shows a "check your email" screen with a resend button meanwhile. Emails are sent through **Brevo** (custom SMTP), because Supabase's built-in mailer only sends a couple of emails an hour and only to the project's own team.
+
+### Supabase → Authentication
+
+| Page | Setting |
+|---|---|
+| Sign In / Providers → Email | **Confirm email** on |
+| URL Configuration | Site URL `https://sow.walkingproject.org`; Redirect URLs include `https://sow.walkingproject.org/**` (and the old github.io address) |
+| Emails → SMTP Settings | **Enable custom SMTP** on (values below) |
+| Rate Limits | Rate limit for sending emails: `100` per hour (only adjustable once custom SMTP is on) |
+| Emails → Templates | The three files in `email-templates/`, with the subjects below |
+
+**SMTP settings**
+
+| Field | Value |
+|---|---|
+| Sender email | `no-reply@walkingproject.org` |
+| Sender name | `Walking Project` |
+| Host | `smtp-relay.brevo.com` |
+| Port | `587` |
+| Minimum interval per user | `60` seconds |
+| Username | the **Login** on Brevo → Settings → SMTP & API → SMTP (looks like `…@smtp-brevo.com`) |
+| Password | a Brevo **SMTP key** (not an API key). Keep it in Supabase only; never commit it here |
+
+**Email templates** (paste each file's HTML into the matching template; leave the `{{ .ConfirmationURL }}`-style placeholders as they are)
+
+| Supabase template | Subject | File |
+|---|---|---|
+| Confirm signup | Confirm your email for Mumbai State of Walking | `email-templates/1-confirm-signup.html` |
+| Reset password | Reset your Mumbai State of Walking password | `email-templates/2-reset-password.html` |
+| Change email address | Confirm your new email address | `email-templates/3-change-email.html` |
+
+The templates load the logo from `raw.githubusercontent.com/Mangrove-Leghair/state_of_walking_mumbai/main/logo.png`, so keep `logo.png` on the `main` branch.
+
+### Brevo
+
+- **Senders, Domains & Dedicated IPs → Domains:** `walkingproject.org` authenticated, with DKIM and DMARC both green.
+- **Senders:** `no-reply@walkingproject.org` ("Walking Project"). Don't send from a Gmail or other free address; Brevo marks those non-compliant.
+- **Transactional → Logs:** every sign-up and reset email should appear here. If one doesn't, Supabase didn't send it through Brevo (check the SMTP settings, then Supabase → Logs → Auth).
+
+### DNS records for email (name.com, `walkingproject.org`)
+
+| Type | Host | Value |
+|---|---|---|
+| TXT | *(blank)* | `brevo-code:…` (from Brevo) |
+| CNAME / TXT | `brevo1._domainkey`, `brevo2._domainkey` | DKIM values from Brevo |
+| TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` |
+
+Keep exactly **one** `_dmarc` record and one SPF (`v=spf1 …`) record; add new senders to the existing ones instead of creating duplicates.
+
+### If emails don't arrive
+
+| Symptom | Likely cause |
+|---|---|
+| Nothing in Brevo's logs | Custom SMTP is off or not saved, or the address was already registered (Supabase sends nothing to existing accounts) |
+| Supabase log shows `535` / authentication failed | Wrong SMTP login or key |
+| Email lands in Spam | DKIM or DMARC not verified yet in Brevo |
+| "email rate limit exceeded" | Hourly limit reached; raise it under Rate Limits |
+| Link opens github.io instead of the domain | Site URL not set to `https://sow.walkingproject.org` |
+| New account has no row in `profiles` | The sign-up trigger is missing: re-run `supabase-setup.sql` |
 
 ## Licence
 
