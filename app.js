@@ -486,13 +486,65 @@ async function signUpWithEmail(username, email, password) {
         showBanner('Account created. Your audits will now count toward your dashboard.', 'success', 5000);
       }
     } else {
-      showBanner(`Account created. Check ${email} for a confirmation link, then sign in.`, 'success', 9000);
+      // Email confirmation is on: show a "check your inbox" screen until they confirm
+      pendingConfirmEmail = email;
     }
     return true;
   } catch (err) {
     showBanner(`Could not create the account: ${err?.message || err}`, 'warn', 6000);
     return false;
   }
+}
+
+// Sign-up waiting for the person to click the link in their email
+let pendingConfirmEmail = '';
+let resendCooldownUntil = 0;
+
+async function resendConfirmationEmail() {
+  const email = pendingConfirmEmail || String(byId('acct-email')?.value || '').trim();
+  if (!email || !isSupabaseReady()) return;
+  const wait = Math.ceil((resendCooldownUntil - Date.now()) / 1000);
+  if (wait > 0) { showBanner(`Please wait ${wait} seconds before sending another email.`, 'info', 3500); return; }
+  const btn = byId('acct-resend-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  try {
+    const { error } = await supabaseClient.auth.resend({ type: 'signup', email, options: { emailRedirectTo: getAuthRedirectUrl() } });
+    if (error) showBanner(`Could not send the email: ${error.message}`, 'warn', 6000);
+    else { resendCooldownUntil = Date.now() + 60000; showBanner(`A new confirmation link is on its way to ${email}.`, 'success', 6000); }
+  } catch (err) {
+    showBanner(`Could not send the email: ${err?.message || err}`, 'warn', 6000);
+  }
+  if (btn) { btn.disabled = false; btn.textContent = 'Send the email again'; }
+}
+
+function clearPendingConfirmation(goTo = 'signin') {
+  pendingConfirmEmail = '';
+  accountAuthTab = goTo === 'signup' ? 'signup' : 'signin';
+  renderAccountView();
+}
+
+function pendingConfirmationHtml() {
+  const email = escapeHtml(pendingConfirmEmail);
+  return `
+    <div class="max-w-xl mx-auto bg-white rounded-2xl border border-audit-line shadow-xs p-6 sm:p-8 text-center space-y-4" role="status">
+      <div class="mx-auto w-14 h-14 rounded-2xl bg-audit-accent text-audit-ink flex items-center justify-center" aria-hidden="true">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg>
+      </div>
+      <div class="space-y-1.5">
+        <h3 class="text-lg sm:text-xl font-extrabold text-audit-ink">Check your email to finish signing up</h3>
+        <p class="text-sm text-audit-slate">We sent a link to <strong class="text-audit-ink">${email}</strong>. Open it and press the button to confirm your account. You'll come back here signed in.</p>
+      </div>
+      <ul class="text-left text-xs text-audit-slate bg-gray-50 rounded-xl px-4 py-3 space-y-1">
+        <li>• It can take a minute or two to arrive.</li>
+        <li>• Not there? Look in Spam, Promotions or Updates.</li>
+        <li>• Until you confirm, you can't sign in, but you can still rate roads anonymously.</li>
+      </ul>
+      <div class="flex flex-col sm:flex-row gap-2 justify-center">
+        <button id="acct-resend-btn" type="button" onclick="resendConfirmationEmail()" class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Send the email again</button>
+        <button type="button" onclick="clearPendingConfirmation('signin')" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">I've confirmed, sign in</button>
+      </div>
+      <button type="button" onclick="clearPendingConfirmation('signup')" class="text-xs font-bold text-audit-slate underline">Wrong email? Start again</button>
+    </div>`;
 }
 
 async function sendPasswordReset(email) {
@@ -701,6 +753,12 @@ async function performEmailPasswordSignIn(email, password) {
   try {
     const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
     if (error) {
+      if (error.code === 'email_not_confirmed' || /not confirmed/i.test(String(error.message || ''))) {
+        pendingConfirmEmail = email;
+        if (currentView === 'account') renderAccountView(); else switchView('account');
+        showBanner('Your email address is not confirmed yet. Open the link we emailed you, or send it again.', 'warn', 7000);
+        return false;
+      }
       showBanner(`Sign in failed: ${error.message}`, 'warn');
       return false;
     }
@@ -3051,16 +3109,29 @@ let filteredSegments = [];
 let selectedSegmentId = null;
 let inspectorOpen = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) >= 640;
 
+// Esri's street map has Mumbai detail up to zoom 17 (deeper levels are grey "Map data not yet
+// available" squares), so the map enlarges zoom-17 tiles beyond that instead of asking for more
+const STREET_NATIVE_MAX_ZOOM = 17;
+const SATELLITE_NATIVE_MAX_ZOOM = 19;
+const MAP_MAX_ZOOM = 20;
+
 const TILE_CONFIGS = {
   street: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri'
+    attribution: 'Tiles &copy; Esri',
+    maxNativeZoom: STREET_NATIVE_MAX_ZOOM
   },
   satellite: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics'
+    attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics',
+    maxNativeZoom: SATELLITE_NATIVE_MAX_ZOOM
   }
 };
+
+// Leaflet options for a base map: real tiles up to the native level, enlarged after that
+function baseTileOptions(cfg, extra = {}) {
+  return { maxZoom: MAP_MAX_ZOOM, maxNativeZoom: cfg.maxNativeZoom || STREET_NATIVE_MAX_ZOOM, attribution: cfg.attribution, ...extra };
+}
 
 function renderDashboardFallbackCanvas() {
   try {
@@ -3228,10 +3299,7 @@ function setBasemapLayer(satellite) {
   const cfg = isSatelliteBasemap ? TILE_CONFIGS.satellite : TILE_CONFIGS.street;
   if (leafletMap && window.L) {
     try {
-      baseTileLayer = window.L.tileLayer(cfg.url, {
-        maxZoom: 19,
-        attribution: cfg.attribution
-      }).addTo(leafletMap);
+      baseTileLayer = window.L.tileLayer(cfg.url, baseTileOptions(cfg)).addTo(leafletMap);
     } catch (_) {}
   }
 
@@ -3508,8 +3576,9 @@ function renderPolylinesOnMap(slotFilter) {
         ? parts.flatMap((part, idx) => {
             if (zoomedOut && parts.length > 1 && partPixelLength(part.latlngs) < MIN_PART_PIXELS) return [];
             const coords = part.latlngs.map(p => [p.lat, p.lng]);
-            // Rated by side: one thin line for each footpath, coloured by its own score
-            if (part.hasSides && canOffset && !part.stale && (!slotFilter || slotFilter === 'all')) {
+            // Rated by side: one thin line for each footpath, coloured by its own score. Only when
+            // zoomed in: zoomed out, the two lines and their round ends looked like a loop
+            if (part.hasSides && canOffset && !zoomedOut && !part.stale && (!slotFilter || slotFilter === 'all')) {
               return [['sideLeft', -1], ['sideRight', 1]].map(([key, sign]) => {
                 const st = sideLineStyle(part, key, isSelected);
                 const pl = window.L.polyline(coords, { lineCap: capFor(idx), lineJoin: 'round', ...st, offset: sign * st._offset });
@@ -4427,7 +4496,7 @@ async function renderReportMapImage(pathCoords, routeColor, width = 1000, height
   const fitPts = Array.isArray(opts.fitPts) && opts.fitPts.length ? opts.fitPts : pts;
 
   let zoom = 8;
-  for (let z = 18; z >= 8; z--) {
+  for (let z = STREET_NATIVE_MAX_ZOOM; z >= 8; z--) {
     const px = fitPts.map(p => reportMercator(Number(p.lat), Number(p.lng), z));
     const spanX = Math.max(...px.map(p => p.x)) - Math.min(...px.map(p => p.x));
     const spanY = Math.max(...px.map(p => p.y)) - Math.min(...px.map(p => p.y));
@@ -5332,7 +5401,7 @@ function drawPickerMap(matches, query = '') {
     if (!pickerMap || !el.contains(pickerMap.getContainer())) {
       el.innerHTML = '';
       pickerMap = window.L.map(el, { center: [19.076, 72.855], zoom: 11, zoomControl: true });
-      window.L.tileLayer(TILE_CONFIGS.street.url, { maxZoom: 19, attribution: TILE_CONFIGS.street.attribution }).addTo(pickerMap);
+      window.L.tileLayer(TILE_CONFIGS.street.url, baseTileOptions(TILE_CONFIGS.street)).addTo(pickerMap);
       pickerLayerGroup = window.L.layerGroup().addTo(pickerMap);
       pickerLastQuery = null;
       if (typeof ResizeObserver === 'function') {
@@ -5489,12 +5558,12 @@ function applyTileLayerToLeafletMap(map) {
     : 'Tiles &copy; Esri';
 
   try {
-    const esriLayer = window.L.tileLayer(primaryUrl, { maxZoom: 19, keepBuffer: 2, attribution });
+    const esriLayer = window.L.tileLayer(primaryUrl, baseTileOptions(isSat ? TILE_CONFIGS.satellite : TILE_CONFIGS.street, { keepBuffer: 2, attribution }));
     esriLayer.on('tileerror', () => {
       esriTileErrorCount += 1;
       if (esriTileErrorCount >= 4 && useLeafletEsri) {
         try { map.removeLayer(esriLayer); } catch (_) {}
-        const osmFallback = window.L.tileLayer(ESRI_TILE_URLS.osmFallback, { maxZoom: 19, keepBuffer: 2 });
+        const osmFallback = window.L.tileLayer(ESRI_TILE_URLS.osmFallback, { maxZoom: MAP_MAX_ZOOM, maxNativeZoom: 19, keepBuffer: 2 });
         osmFallback.on('tileerror', () => { useLeafletEsri = false; syncAuditMapOverlays(false); });
         osmFallback.addTo(map);
         leafletTileLayer = osmFallback;
@@ -8881,8 +8950,7 @@ async function submitAccountSignUp(event) {
   if (ok && !isSignedIn()) {
     accountAuthTab = 'signin';
     renderAccountView();
-    const emailEl = byId('acct-email');
-    if (emailEl) emailEl.value = email;
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) {}
   } else if (ok) {
     renderAccountView();
   }
@@ -8995,6 +9063,13 @@ function renderAccountView() {
           class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
         <button type="submit" class="w-full px-4 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Save new password</button>
       </form>`;
+    return;
+  }
+
+  if (!isSignedIn() && pendingConfirmEmail) {
+    if (kicker) kicker.textContent = 'Account';
+    if (heading) heading.textContent = 'One more step: confirm your email.';
+    container.innerHTML = pendingConfirmationHtml();
     return;
   }
 
@@ -10898,7 +10973,7 @@ function mountInspectMaps() {
     if (window.L && typeof window.L.map === 'function') {
       try {
         const map = window.L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
-        window.L.tileLayer(TILE_CONFIGS.street.url, { maxZoom: 19, attribution: TILE_CONFIGS.street.attribution }).addTo(map);
+        window.L.tileLayer(TILE_CONFIGS.street.url, baseTileOptions(TILE_CONFIGS.street)).addTo(map);
         const latLngs = (pts.length >= 3 ? buildSmoothCurve(pts, 14) : pts).map(p => [p.lat, p.lng]);
         if (latLngs.length >= 2) {
           window.L.polyline(latLngs, { color: '#FFFFFF', weight: 9, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
@@ -11418,7 +11493,9 @@ function initApp() {
           renderAuthUiState();
           if (event === 'SIGNED_IN' && prevUser !== currentUserId() && /access_token|code=/.test(window.location.href)) {
             // Arrived from an email confirmation link: tidy the URL and say hello.
+            pendingConfirmEmail = '';
             try { history.replaceState(null, '', getAuthRedirectUrl()); } catch (_) {}
+            showBanner(`Email confirmed. Welcome, ${currentUserDisplayName()}! Your ratings will now count toward your dashboard.`, 'success', 7000);
             if (appMode === 'dashboard') showToast(`Signed in as ${currentUserDisplayName()}.`, 'success');
             else renderFieldAuditView();
           }
@@ -12132,7 +12209,7 @@ function initJunctionMap() {
   if (!el || !window.L || el.offsetParent === null) return;
   if (!jnMap) {
     jnMap = window.L.map(el, { center: [19.076, 72.8777], zoom: 12, zoomControl: true });
-    window.L.tileLayer(TILE_CONFIGS.street.url, { maxZoom: 19, attribution: TILE_CONFIGS.street.attribution }).addTo(jnMap);
+    window.L.tileLayer(TILE_CONFIGS.street.url, baseTileOptions(TILE_CONFIGS.street)).addTo(jnMap);
     jnExistingLayer = window.L.layerGroup().addTo(jnMap);
     jnMap.on('click', e => placeJunctionPin({ lat: e.latlng.lat, lng: e.latlng.lng }));
   }
