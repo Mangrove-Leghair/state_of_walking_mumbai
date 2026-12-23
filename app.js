@@ -2649,7 +2649,7 @@ function applyEmptyLiveState() {
   persistSegmentsToStorage([]);
   applyFiltersAndRender();
   if (currentView === 'saved') renderSavedRoadsView();
-  if (currentView === 'analytics') renderAnalyticsView();
+  if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
   if (currentView === 'account') renderAccountView();
   if (roadSourceMode === 'existing' && showExistingPicker) {
     renderExistingRoadPickerList();
@@ -2801,7 +2801,7 @@ async function refreshFromCloud(showFeedback = false) {
     loadJunctionRatings();
 
     if (currentView === 'saved') renderSavedRoadsView();
-    if (currentView === 'analytics') renderAnalyticsView();
+    if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
     if (currentView === 'account') renderAccountView();
     if (roadSourceMode === 'existing' && showExistingPicker) {
       renderExistingRoadPickerList();
@@ -2885,6 +2885,14 @@ function syncModeAndViewVisibility() {
         : 'inline-flex w-9 h-9 rounded-full bg-white/10 hover:bg-audit-accent hover:text-audit-ink text-white text-sm font-extrabold items-center justify-center transition shrink-0';
       if (onAbout) infoBtn.setAttribute('aria-current', 'page'); else infoBtn.removeAttribute('aria-current');
     }
+    const trophyBtn = byId('header-leaderboard-btn');
+    if (trophyBtn) {
+      const onLb = !isDashboard && currentView === 'leaderboard';
+      trophyBtn.className = onLb
+        ? 'inline-flex w-9 h-9 rounded-full bg-audit-accent text-audit-ink items-center justify-center transition shrink-0'
+        : 'inline-flex w-9 h-9 rounded-full bg-white/10 hover:bg-audit-accent hover:text-audit-ink text-white items-center justify-center transition shrink-0';
+      if (onLb) trophyBtn.setAttribute('aria-current', 'page'); else trophyBtn.removeAttribute('aria-current');
+    }
     // phone bottom bar
     setTab(byId('bn-map'), isDashboard, 'bn-item');
     setTab(byId('bn-saved'), isSubmissionsCluster, 'bn-item');
@@ -2892,8 +2900,9 @@ function syncModeAndViewVisibility() {
     setTab(byId('bn-analytics'), isAnalysis, 'bn-item');
     setTab(byId('bn-account'), isAccount, 'bn-item');
 
-    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms'];
+    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms', 'leaderboard'];
     const viewMap = {
+      leaderboard: byId('view-leaderboard'),
       audit: byId('view-audit'),
       analytics: byId('view-analytics'),
       saved: byId('view-saved'),
@@ -4268,7 +4277,7 @@ async function deleteRoadGroupFromDashboard(segId) {
   }
   persistSegmentsToStorage(allSegments);
   applyFiltersAndRender();
-  if (currentView === 'analytics') renderAnalyticsView();
+  if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
   showToast(`Deleted "${seg.roadName}".`, 'success');
 }
 
@@ -8091,7 +8100,7 @@ function validateParametersComplete(showErrorBanner = true) {
 
 function switchView(viewName) {
   try {
-    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms'];
+    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms', 'leaderboard'];
     const nextView = validViews.includes(viewName) ? viewName : 'audit';
     appMode = 'audit';
     currentView = nextView;
@@ -8100,6 +8109,7 @@ function switchView(viewName) {
 
     if (currentView === 'audit') renderFieldAuditView();
     else if (currentView === 'analytics') renderAnalyticsView();
+    else if (currentView === 'leaderboard') renderLeaderboardView();
     else if (currentView === 'account') renderAccountView();
     else if (currentView === 'saved') {
       syncExportDataPanelState();
@@ -8753,8 +8763,6 @@ function renderAnalyticsView() {
 
     container.innerHTML = `
       ${kpiCardsHtml}
-
-      ${buildLeaderboardCardHtml()}
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
         ${spreadHtml}
@@ -9816,8 +9824,13 @@ function toggleLeaderboardExpanded() {
 }
 
 function openLeaderboard() {
-  switchView('analytics');
-  setTimeout(() => byId('leaderboard-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  switchView('leaderboard');
+}
+
+// The leaderboard has its own page (trophy button, top right)
+function renderLeaderboardView() {
+  const box = byId('leaderboard-container');
+  if (box) box.innerHTML = buildLeaderboardCardHtml();
 }
 
 function refreshLeaderboardCard() {
@@ -10360,7 +10373,7 @@ async function submitCurrentRoadAudit(opts = {}) {
 
     applyFiltersAndRender();
     if (currentView === 'saved') renderSavedRoadsView();
-    if (currentView === 'analytics') renderAnalyticsView();
+    if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
 
     waypointPlacementPaused = false;
     currentSession = createBlankSession();
@@ -11211,7 +11224,7 @@ async function deleteSavedRoad(submissionId) {
   persistSegmentsToStorage(allSegments);
   applyFiltersAndRender();
   renderSavedRoadsView();
-  if (currentView === 'analytics') renderAnalyticsView();
+  if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
   showBanner(`Deleted ${submissionId}.`, 'info', 3000);
 }
 
@@ -11424,7 +11437,7 @@ function initApp() {
         markDataLoaded(true, 'Loading is taking much longer than usual. Check your connection and try again.');
         applyFiltersAndRender();
         if (currentView === 'saved') renderSavedRoadsView();
-        if (currentView === 'analytics') renderAnalyticsView();
+        if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
         if (currentView === 'account') renderAccountView();
       }
     }, DATA_LOAD_TIMEOUT_MS + 5000);
@@ -11697,7 +11710,7 @@ async function loadJunctionRatings() {
   rebuildJunctions();
   renderJunctionLayer();
   renderSegmentSidebarList(byId('timing-filter-select')?.value || 'all');
-  if (currentView === 'analytics') renderAnalyticsView();
+  if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
   if (currentView === 'saved') renderJunctionSubmissions();
   if (currentView === 'account' && typeof renderAccountView === 'function') { try { renderAccountView(); } catch (_) {} }
 }

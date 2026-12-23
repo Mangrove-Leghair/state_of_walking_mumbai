@@ -558,12 +558,13 @@
       align-items: center;
       column-gap: 14px;
       padding: 0 24px;
-      grid-template-columns: auto auto minmax(0, 1fr) auto auto;
-      grid-template-areas: "brand nav . info acct";
+      grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+      grid-template-areas: "brand nav . trophy info acct";
     }
 
     #top-bar-brand { grid-area: brand; min-width: 0; }
     #primary-nav { grid-area: nav; min-width: 0; align-self: stretch; display: flex; gap: 22px; margin-left: 14px; }
+    #header-leaderboard-btn { grid-area: trophy; }
     #header-info-btn { grid-area: info; }
     #header-account-btn { grid-area: acct; justify-self: end; }
 
@@ -719,8 +720,8 @@
         min-height: 56px;
         padding: 0 10px;
         column-gap: 8px;
-        grid-template-columns: minmax(0, 1fr) auto auto;
-        grid-template-areas: "brand info acct";
+        grid-template-columns: minmax(0, 1fr) auto auto auto;
+        grid-template-areas: "brand trophy info acct";
       }
       #primary-nav { display: none; }
       #header-account-label { display: none; }
@@ -952,7 +953,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261223h" />
+  <link rel="stylesheet" href="tailwind.css?v=20261223j" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1001,6 +1002,14 @@
       </span>
       <span id="header-account-label" class="hidden sm:inline whitespace-nowrap">Sign in</span>
       <span id="header-admin-badge" class="hidden px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-audit-accent text-audit-ink">Admin</span>
+    </button>
+
+    <button id="header-leaderboard-btn" type="button" onclick="guardLeaveAuditForm(() => switchView('leaderboard'), Boolean(currentSession?.isEditingSavedEntry))" title="Leaderboard: top contributors" aria-label="Leaderboard"
+      class="inline-flex w-9 h-9 rounded-full bg-white/10 hover:bg-audit-accent hover:text-audit-ink text-white items-center justify-center transition shrink-0">
+      <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"></path>
+        <path d="M17 6h2.5a1.5 1.5 0 0 1 1.5 1.5V8a4 4 0 0 1-4 4"></path><path d="M7 6H4.5A1.5 1.5 0 0 0 3 7.5V8a4 4 0 0 0 4 4"></path>
+      </svg>
     </button>
 
     <button id="header-info-btn" type="button" onclick="guardLeaveAuditForm(() => switchView('about'), Boolean(currentSession?.isEditingSavedEntry))" title="About the Walking Project and this tool" aria-label="About"
@@ -2146,6 +2155,19 @@
       </div>
 
       <!-- SUB-VIEW 4: ACCOUNT, MY CONTRIBUTIONS & ADMIN -->
+      <div id="view-leaderboard" class="hidden space-y-5 sm:space-y-6">
+        <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 flex items-center gap-3">
+          <span class="w-10 h-10 rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0" aria-hidden="true">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"></path><path d="M17 6h2.5a1.5 1.5 0 0 1 1.5 1.5V8a4 4 0 0 1-4 4"></path><path d="M7 6H4.5A1.5 1.5 0 0 0 3 7.5V8a4 4 0 0 0 4 4"></path></svg>
+          </span>
+          <div class="min-w-0">
+            <h2 class="text-sm sm:text-lg font-bold text-audit-ink">Leaderboard</h2>
+            <p class="text-xs text-audit-muted">The people rating Mumbai's roads and junctions. Sign in when you rate to appear here.</p>
+          </div>
+        </div>
+        <div id="leaderboard-container" class="space-y-5"></div>
+      </div>
+
       <div id="view-account" class="hidden space-y-5 sm:space-y-6">
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 min-h-[104px] sm:min-h-[80px] flex items-center justify-between gap-3">
           <div class="space-y-1">
@@ -2367,6 +2389,6 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261223h"></script>
+  <script src="app.js?v=20261223j"></script>
 </body>
 </html>
