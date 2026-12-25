@@ -604,13 +604,24 @@
       align-items: center;
       column-gap: 14px;
       padding: 0 24px;
-      grid-template-columns: auto auto minmax(0, 1fr) auto auto;
-      grid-template-areas: "brand nav . menu acct";
+      grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+      grid-template-areas: "brand nav . lang menu acct";
     }
 
     #top-bar-brand { grid-area: brand; min-width: 0; }
     #primary-nav { grid-area: nav; min-width: 0; align-self: stretch; display: flex; gap: 22px; margin-left: 14px; }
     #menu-wrap { grid-area: menu; position: relative; }
+    #lang-quick { grid-area: lang; display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(255,255,255,0.1); }
+    #lang-quick .lang-opt { border: 0; padding: 0 11px; height: 30px; border-radius: 999px; font-size: 12.5px; font-weight: 800; color: #E5E7EB; background: transparent; white-space: nowrap; }
+    #lang-quick .lang-opt:hover { background: rgba(255,255,255,0.14); color: #fff; }
+    #lang-quick .lang-opt.is-on { background: #FDC700; color: #14181F; box-shadow: none; }
+    #lang-quick .lang-opt:focus-visible { outline: 2px solid #FDC700; outline-offset: 1px; }
+    .lang-opt .lang-short { display: none; }
+    @media (max-width: 1023px) { #lang-quick .lang-long { display: none; } #lang-quick .lang-short { display: inline; } #lang-quick .lang-opt { padding: 0 8px; } }
+    @media (max-width: 639px) { #lang-quick .lang-opt { height: 28px; padding: 0 7px; font-size: 12px; } #lang-quick { padding: 2px; } }
+    .welcome-lang { display: flex; gap: 6px; }
+    .welcome-lang .lang-opt { flex: 1; background: #fff; border-color: rgba(20,24,31,0.25); }
+    .welcome-lang .lang-opt.is-on { background: #14181F; color: #FDC700; border-color: #14181F; }
     #header-menu-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 999px;
       background: rgba(255,255,255,0.1); color: #fff; transition: background 150ms ease, color 150ms ease; }
     #header-menu-btn:hover, #header-menu-btn[aria-expanded="true"], #header-menu-btn.is-active { background: #FDC700; color: #14181F; }
@@ -782,8 +793,8 @@
         min-height: 56px;
         padding: 0 10px;
         column-gap: 8px;
-        grid-template-columns: minmax(0, 1fr) auto auto;
-        grid-template-areas: "brand menu acct";
+        grid-template-columns: minmax(0, 1fr) auto auto auto;
+        grid-template-areas: "brand lang menu acct";
       }
       #primary-nav { display: none; }
       #header-account-label { display: none; }
@@ -1015,7 +1026,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261225f" />
+  <link rel="stylesheet" href="tailwind.css?v=20261225g" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1066,6 +1077,9 @@
       <span id="header-admin-badge" class="hidden px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-audit-accent text-audit-ink">Admin</span>
     </button>
 
+    <!-- Language: always visible in the header -->
+    <div id="lang-quick" data-lang-options role="radiogroup" aria-label="Language / भाषा" data-no-i18n></div>
+
     <!-- Menu: leaderboard, about and language -->
     <div id="menu-wrap">
       <button id="header-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="header-menu" aria-label="Menu" title="Menu">
@@ -1083,12 +1097,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg>
           <span>About</span>
         </button>
-        <div class="hm-sep" role="separator"></div>
-        <div class="hm-label" data-no-i18n>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"></path></svg>
-          Language · भाषा
-        </div>
-        <div id="lang-menu" role="group" aria-label="Language" data-no-i18n></div>
+
       </div>
     </div>
 
@@ -2418,7 +2427,10 @@
   <div id="welcome-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="welcome-title" onclick="if (event.target === this) closeWelcome()">
     <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl overflow-hidden">
       <div class="bg-audit-accent px-6 pt-6 pb-5 text-audit-ink">
-        <div class="text-[11px] font-extrabold uppercase tracking-wider">Welcome</div>
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider">Welcome</div>
+        </div>
+        <div class="welcome-lang mb-3" data-lang-options role="radiogroup" aria-label="Language / भाषा" data-no-i18n></div>
         <h2 id="welcome-title" class="text-xl sm:text-2xl font-extrabold leading-tight mt-1">Rate how walkable the streets of the MMR are</h2>
       </div>
       <ol class="px-6 py-5 space-y-4">
@@ -2475,7 +2487,7 @@
     </form>
   </div>
 
-  <script src="i18n.js?v=20261225f"></script>
-  <script src="app.js?v=20261225f"></script>
+  <script src="i18n.js?v=20261225g"></script>
+  <script src="app.js?v=20261225g"></script>
 </body>
 </html>

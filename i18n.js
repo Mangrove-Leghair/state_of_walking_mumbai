@@ -230,15 +230,16 @@
   }
 
   // ---- the language choices in the header menu ----
+  // Language buttons: in the header, in the ☰ menu and in the welcome popup (any [data-lang-options])
+  const SHORT = { en: 'EN', mr: 'मरा', hi: 'हिं' };
   function renderSwitcher() {
-    const box = document.getElementById('lang-menu');
-    if (box) {
-      box.innerHTML = LANGS.map(l => `<button type="button" role="menuitemradio" aria-checked="${l.id === lang}" data-lang="${l.id}" lang="${l.id}"
-        class="lang-opt${l.id === lang ? ' is-on' : ''}">${l.name}</button>`).join('');
-    }
+    document.querySelectorAll('[data-lang-options], #lang-menu').forEach(box => {
+      box.innerHTML = LANGS.map(l => `<button type="button" role="radio" aria-checked="${l.id === lang}" data-lang="${l.id}" lang="${l.id}" title="${l.name}"
+        class="lang-opt${l.id === lang ? ' is-on' : ''}"><span class="lang-long">${l.name}</span><span class="lang-short" aria-hidden="true">${SHORT[l.id]}</span></button>`).join('');
+    });
   }
   document.addEventListener('click', e => {
-    const opt = e.target.closest && e.target.closest('#lang-menu [data-lang]');
+    const opt = e.target.closest && e.target.closest('[data-lang-options] [data-lang], #lang-menu [data-lang]');
     if (opt) setLang(opt.dataset.lang);
   });
 
