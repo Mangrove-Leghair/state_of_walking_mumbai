@@ -4,20 +4,21 @@ An interactive map and audit tool for rating how walkable Mumbai's streets are. 
 
 ## What it does
 
-- **Overview / Map:** audited roads coloured 0–100 from red to green, with a road inspector and filters. Roads rated by side show two thin lines, one per footpath.
-- **Submit rating:** choose a street or a junction. Streets: place A and B pins (tap or search), describe the road, pick the footpath if the two sides differ, rate it, and optionally rate the opposite footpath before submitting. No account needed.
+- **Overview / Map:** audited roads coloured 0–100 from red to green, with a road inspector and filters. When zoomed in (zoom 16+), every rated road shows two thin lines, one per footpath; ratings for "both sides similar" count towards both, so the lines share a colour until someone rates a side on its own. Zoomed out, each road is one line. Street map tiles come from OpenStreetMap; the satellite view from Esri.
+- **Submit rating:** choose a street or a junction. Streets: place A and B pins (tap or search), describe the road, pick the footpath if the two sides differ, rate it, and optionally rate the opposite footpath before submitting. One rated stretch can be at most 1 km long: tracing stops at 1 km and a searched route is cut there. Zoning choices explain themselves on hover. No account needed; signed-in people are the reviewer automatically (the name box is locked to their username).
 - **Junctions:** 10 crossing-safety parameters (crossings 10, desire lines 10, signal 15, distance and refuges 15, turning speed 15, ramps 10, visibility 10, clear corners 5, lighting 5, shade 5), plus unscored problems such as vehicles stopping on the zebra crossing, stored in the `junction_audits` table and shown on the map as an X icon in the score colour, above the roads. Junction scores are kept separate from the city street score. Each junction rating has a PDF report card, counts on the leaderboard and dashboards, and can be edited by admins.
 - **Roles:** contributors submit; moderators can edit any street or junction rating (including routes) and mark flags fixed or dismissed, and their flags go to the top of the queue; admins can also delete ratings, merge roads and set roles.
 - **Monsoon conditions:** ratings dated 1 Jun–15 Oct (streets and junctions) also ask about rain, waterlogging, how long water stays, where it collects (footpath, road shoulder, carriageway, or the whole road edge to edge), slippery surfaces, shelter from rain and hazards. These give a separate monsoon score (water 45%, slipperiness 30%, shelter from rain 10%, hazards 15%) and never change the walkability score. They're saved in `audit_json.monsoon` and shown in the review, map popups, road details and the Seasons card.
 - **Submissions:** search and filter every audit; **Inspect** shows the route on a map.
 - **Manage (admins and moderators):** a tab in Submissions with one table of street and junction ratings: search, date range and filters (area, account, score band, side, monsoon, problems), sortable columns, a problem finder (possible duplicates, odd routes, odd dates, ratings far from the road's other ratings, flagged), per-row Edit, Map, PDF, Rename reviewer and flags, and bulk Export CSV, Download PDFs and Delete. Moderators get everything except deleting.
 - **Analysis:** road, time-of-day and season medians (monsoon 1 Jun–15 Oct, winter 16 Oct–15 Mar, summer 16 Mar–31 May), score spreads, temporal personal safety, junctions, and change over time on the same stretch.
-- **Accounts (optional):** username, email and password, confirmed by an emailed link (see *Accounts and email* below). Contributors get a dashboard of roads and kilometres reviewed, rank and milestones, plus a shareable 1080 × 1350 certificate (PNG or JPEG).
-- **Leaderboard:** its own page (trophy button, top right), ranking by roads, kilometres, audits or junctions. Tap a name to see a map of everything that person has rated. Shows usernames only; people can opt out on their Account page.
+- **Accounts (optional):** username, email and password, confirmed by an emailed link (see *Accounts and email* below). Sign-up and password reset offer **Suggest a strong password** (16 random characters without look-alikes, with Copy) and Show password. Contributors get a dashboard of roads and kilometres reviewed, rank and milestones, plus a shareable 1080 × 1350 certificate (PNG or JPEG).
+- **Header menu (☰, top right):** Leaderboard, About and the language choice (English, मराठी, हिन्दी).
+- **Leaderboard:** its own page (from the ☰ menu), ranking by roads, kilometres, audits or junctions. Tap a name to see a map of everything that person has rated. Shows usernames only; people can opt out on their Account page.
 - **Flags:** anyone can flag an audit as wrong; admins review open flags under Account > Admin tools.
 - **Overlapping roads:** a warning appears when a new route runs along a road that is already rated; admins can merge overlapping roads or keep both under Account > Admin tools.
 - **Admins:** edit and delete entries, and grant admin or moderator access to others.
-- **Report Card:** a downloadable PDF for each road.
+- **Report Card:** a one-page A4 PDF for each street or junction rating, in the site's current language. English cards have selectable text; Marathi and Hindi cards (and cards with names typed in Devanagari) are drawn in the browser and saved as a high-resolution page image, because PDFs can't reliably shape Devanagari.
 
 ## Scoring
 
@@ -61,7 +62,7 @@ The globe button in the header switches between English, Marathi and Hindi; the 
 
 - **To correct a translation:** open `i18n-mr.js` or `i18n-hi.js`, find the English sentence on the left and change the text on the right. Keep every `{0}`, `{1}`…: they stand for numbers and month names.
 - **New text in the site:** add the English sentence and its translation to both files. Text with no entry stays in English, so nothing breaks.
-- **What stays in English:** names people type (roads, neighbourhoods, reviewers, notes), the admin Manage tab and admin tools, and the PDF report cards.
+- **What stays in English:** names people type (roads, neighbourhoods, reviewers, notes), and the admin Manage tab and admin tools. Report cards follow the chosen language.
 - The current translations are a first draft and should be checked by native speakers.
 
 ## Development
