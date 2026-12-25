@@ -829,6 +829,16 @@ const ZONING_OPTIONS = [
   'Transport Hub'
 ];
 
+// What each zoning means, shown when hovering or focusing a zoning choice
+const ZONING_HINTS = {
+  'Residential': 'Mostly homes: housing societies, chawls, bungalows. Few shops apart from small daily-needs stores.',
+  'Mixed use': 'A mix of homes, shops and other everyday places: residential, retail, schools, colleges, places of worship and parks.',
+  'Commercial': 'Mostly shops, markets, offices, malls or hotels. Busy in the day, quieter at night.',
+  'Civic': 'Government offices area: ministries, municipal and ward offices, courts, police stations and public hospitals.',
+  'Industrial': 'Factories, warehouses, workshops, docks or godowns. Trucks and loading are common.',
+  'Transport Hub': 'Around a railway or metro station, bus depot or terminus, where walking crowds and buses, autos and taxis meet.'
+};
+
 // SimCity-style zoning colours and icons
 const ZONING_STYLE = {
   'Residential':   { ink: '#15803D', fill: '#4BAE76', soft: '#DCFCE7', icon: '<path d="M3 11l9-7 9 7"></path><path d="M5 10v10h14V10"></path><path d="M10 20v-5h4v5"></path>' },
@@ -865,13 +875,35 @@ function renderZoningChips() {
       ? `background:${st.fill};border-color:${st.fill};color:#FFFFFF`
       : `color:${locked ? '#9CA3AF' : '#14181F'}`;
     return `<button type="button" role="radio" aria-checked="${on}" ${locked ? 'disabled' : ''}
-        onclick="pickZoning('${escapeAttr(z)}')"
+        onclick="pickZoning('${escapeAttr(z)}')" data-zhint="${escapeAttr(ZONING_HINTS[z] || '')}" aria-description="${escapeAttr(ZONING_HINTS[z] || '')}"
+        onmouseenter="showZoningHint(this)" onmouseleave="hideZoningHint(this)" onfocus="showZoningHint(this)" onblur="hideZoningHint(this)"
         class="flex items-center gap-1.5 rounded-full border border-gray-300 bg-white pl-2 pr-3 py-1.5 text-xs font-bold text-left transition ${locked ? (on ? '' : 'opacity-50') + ' cursor-not-allowed' : 'hover:bg-gray-50'}"
         style="${style}">
         <span style="color:${on ? '#FFFFFF' : st.fill}">${zoningIcon(z, 'w-4 h-4')}</span>
         <span class="leading-tight truncate">${escapeHtml(z)}</span>
       </button>`;
-  }).join('');
+  }).join('') + `<p id="zoning-picked-hint" class="col-span-2 sm:col-span-3 text-[11px] text-audit-muted ${ZONING_HINTS[current] ? '' : 'hidden'}">${escapeHtml(ZONING_HINTS[current] || '')}</p>`;
+}
+
+function showZoningHint(btn) {
+  const pop = byId('ctx-hint-pop');
+  const text = btn && btn.getAttribute('data-zhint');
+  if (!pop || !text || (window.matchMedia && !window.matchMedia('(hover: hover)').matches && document.activeElement !== btn)) return;
+  hideCtxHint();
+  pop.textContent = text;
+  pop.classList.remove('hidden');
+  pop.dataset.zone = '1';
+  const r = btn.getBoundingClientRect();
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  let left = Math.min(Math.max(8, r.left + r.width / 2 - pw / 2), window.innerWidth - pw - 8);
+  let top = r.bottom + 8;
+  if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 8);
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+function hideZoningHint() {
+  const pop = byId('ctx-hint-pop');
+  if (pop && pop.dataset.zone) { pop.classList.add('hidden'); delete pop.dataset.zone; }
 }
 
 function pickZoning(z) {
@@ -1097,6 +1129,28 @@ function inferWidthBandCodeFromScore(scoreVal, density = 'Medium Density') {
 // =======================================================================
 
 const MAX_WAYPOINTS = 50;
+const MAX_SEGMENT_M = 1000; // a rated stretch can be at most 1 km long
+
+// Cut a route at MAX_SEGMENT_M, placing the last point exactly at the limit.
+function capRouteLength(pts) {
+  if (!Array.isArray(pts) || pts.length < 2) return { pts, cut: false };
+  const out = [pts[0]];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const d = computePathLengthMeters([a, b]) || 0;
+    if (total + d > MAX_SEGMENT_M) {
+      const f = d > 0 ? (MAX_SEGMENT_M - total) / d : 0;
+      const end = { lat: +(a.lat + (b.lat - a.lat) * f).toFixed(6), lng: +(a.lng + (b.lng - a.lng) * f).toFixed(6) };
+      if (computePathLengthMeters([a, end]) > 1) out.push(end);
+      return { pts: out, cut: true };
+    }
+    total += d;
+    out.push(b);
+  }
+  return { pts: out, cut: false };
+}
+const ONE_KM_MSG = 'A rated stretch can be at most 1 km long, so the line stops here. Rate the rest of the road as a new stretch.';
 
 const MMR_GEOJSON_LNG_LAT = [
   [72.706269, 19.682343],
@@ -2935,22 +2989,12 @@ function syncModeAndViewVisibility() {
     setTab(auditBtn, isAuditTab, 'nav-tab');
     setTab(savedHeaderBtn, isSubmissionsCluster, 'nav-tab');
     setTab(analyticsHeaderBtn, isAnalysis, 'nav-tab');
-    const infoBtn = byId('header-info-btn');
-    if (infoBtn) {
-      const onAbout = !isDashboard && ['about', 'privacy', 'terms'].includes(currentView);
-      infoBtn.className = onAbout
-        ? 'inline-flex w-9 h-9 rounded-full bg-audit-accent text-audit-ink text-sm font-extrabold items-center justify-center transition shrink-0'
-        : 'inline-flex w-9 h-9 rounded-full bg-white/10 hover:bg-audit-accent hover:text-audit-ink text-white text-sm font-extrabold items-center justify-center transition shrink-0';
-      if (onAbout) infoBtn.setAttribute('aria-current', 'page'); else infoBtn.removeAttribute('aria-current');
-    }
-    const trophyBtn = byId('header-leaderboard-btn');
-    if (trophyBtn) {
-      const onLb = !isDashboard && currentView === 'leaderboard';
-      trophyBtn.className = onLb
-        ? 'inline-flex w-9 h-9 rounded-full bg-audit-accent text-audit-ink items-center justify-center transition shrink-0'
-        : 'inline-flex w-9 h-9 rounded-full bg-white/10 hover:bg-audit-accent hover:text-audit-ink text-white items-center justify-center transition shrink-0';
-      if (onLb) trophyBtn.setAttribute('aria-current', 'page'); else trophyBtn.removeAttribute('aria-current');
-    }
+    // Menu items for About and Leaderboard, and the menu button itself, show where you are
+    const onAbout = !isDashboard && ['about', 'privacy', 'terms'].includes(currentView);
+    const onLb = !isDashboard && currentView === 'leaderboard';
+    setTab(byId('header-info-btn'), onAbout, 'hm-item');
+    setTab(byId('header-leaderboard-btn'), onLb, 'hm-item');
+    byId('header-menu-btn')?.classList.toggle('is-active', onAbout || onLb);
     // phone bottom bar
     setTab(byId('bn-map'), isDashboard, 'bn-item');
     setTab(byId('bn-saved'), isSubmissionsCluster, 'bn-item');
@@ -3109,16 +3153,17 @@ let filteredSegments = [];
 let selectedSegmentId = null;
 let inspectorOpen = (typeof window.innerWidth === 'number' ? window.innerWidth : 1024) >= 640;
 
-// Esri's street map has Mumbai detail up to zoom 17 (deeper levels are grey "Map data not yet
-// available" squares), so the map enlarges zoom-17 tiles beyond that instead of asking for more
-const STREET_NATIVE_MAX_ZOOM = 17;
+// Street map: OpenStreetMap's standard tiles (real detail up to zoom 19, enlarged beyond that).
+// Satellite stays on Esri, which OpenStreetMap doesn't offer.
+const STREET_NATIVE_MAX_ZOOM = 19;
+const REPORT_MAX_ZOOM = 17; // report-card maps: a stretch up to 1 km fits at this zoom or below
 const SATELLITE_NATIVE_MAX_ZOOM = 19;
 const MAP_MAX_ZOOM = 20;
 
 const TILE_CONFIGS = {
   street: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri',
+    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
     maxNativeZoom: STREET_NATIVE_MAX_ZOOM
   },
   satellite: {
@@ -4516,7 +4561,7 @@ async function renderReportMapImage(pathCoords, routeColor, width = 1000, height
   const fitPts = Array.isArray(opts.fitPts) && opts.fitPts.length ? opts.fitPts : pts;
 
   let zoom = 8;
-  for (let z = STREET_NATIVE_MAX_ZOOM; z >= 8; z--) {
+  for (let z = REPORT_MAX_ZOOM; z >= 8; z--) {
     const px = fitPts.map(p => reportMercator(Number(p.lat), Number(p.lng), z));
     const spanX = Math.max(...px.map(p => p.x)) - Math.min(...px.map(p => p.x));
     const spanY = Math.max(...px.map(p => p.y)) - Math.min(...px.map(p => p.y));
@@ -4537,7 +4582,7 @@ async function renderReportMapImage(pathCoords, routeColor, width = 1000, height
   ctx.fillStyle = '#E5E7EB';
   ctx.fillRect(0, 0, width, height);
 
-  // basemap tiles (same Esri street basemap as the dashboard)
+  // basemap tiles (the same OpenStreetMap street map as the site)
   const n = Math.pow(2, zoom);
   const tileJobs = [];
   for (let tx = Math.floor(originX / 256); tx <= Math.floor((originX + width) / 256); tx++) {
@@ -4617,7 +4662,7 @@ async function renderReportMapImage(pathCoords, routeColor, width = 1000, height
   ctx.fillText(barLen >= 1000 ? `${barLen / 1000} km` : `${barLen} m`, 26, height - 33);
 
   // attribution
-  const attribution = tilesDrawn > 0 ? 'Map tiles (c) Esri' : 'Basemap unavailable - route only';
+  const attribution = tilesDrawn > 0 ? '(c) OpenStreetMap contributors' : 'Basemap unavailable - route only';
   ctx.font = '12px Arial, Helvetica, sans-serif';
   const tw = ctx.measureText(attribution).width;
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
@@ -4710,393 +4755,241 @@ async function buildReportCardPdf(submissionId) {
   const reviewer = getEffectiveReviewerName(sub.reviewerName);
   const medianVal = seg && hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
 
-  const mapImg = await renderReportMapImage(pts, scoreToColorHex(score), 1000, 340);
-  const logoPng = renderReportLogoPng();
+  const mapImg = await renderReportMapImage(pts, scoreToColorHex(score), 1000, 470);
+  const siblings = (seg?.submissions || []).slice().sort((x, z) => String(z.auditDate || '').localeCompare(String(x.auditDate || '')));
+  const seasonLabel = (SEASONS.find(se => se.id === seasonOf(sub.auditDate)) || {}).label || '-';
+  const ends = [sub.startName, sub.stopName].every(Boolean) ? `A: ${sub.startName}  to  B: ${sub.stopName}` : (pts.length > 1 ? `A ${Number(pts[0].lat).toFixed(5)}, ${Number(pts[0].lng).toFixed(5)}  to  B ${Number(pts[pts.length - 1].lat).toFixed(5)}, ${Number(pts[pts.length - 1].lng).toFixed(5)}` : '');
+  const R = {
+    docTitle: `Walkability Report Card - ${pdfSafeText(sub.roadName)}`,
+    subject: String(sub.submissionId),
+    kicker: 'Walkability Report Card',
+    name: sub.roadName || 'Untitled road',
+    subline: `Audited ${formatReportDate(sub.auditDate)}  ·  ${slotLabel}  ·  Reviewer: ${reviewer}`,
+    chips: [sub.locality || 'Mumbai', zoning, density, sub.roadSize ? roadSizeShort(sub.roadSize) : '', sideDescription(sub) || ''],
+    score, bandWord: 'walkability',
+    mapImg, mapTitle: `Audited route  ·  ${lengthLabel}`, mapCaption: ends,
+    details: [['Road', `#${sub.roadId ?? '-'}`], ['Zoning', zoning], ['Density', density], ['Road size', sub.roadSize ? roadSizeShort(sub.roadSize) : '-'], ['Side', sideDescription(sub) || 'Both sides'], ['Season', seasonLabel]],
+    median: { label: 'Road median', value: medianVal, sub: `${seg ? seg.submissionCount : 1} rating(s) on this road, by time of day:` },
+    slots: TIMING_SLOTS.map(sl => ({ label: sl.label, value: seg?.slotMedians?.[sl.id], current: sl.id === sub.timingSlot })),
+    paramsTitle: 'Parameter breakdown',
+    params: PARAMETERS.map(p => {
+      const val = sub.scores?.[p.id];
+      const ok = hasRecordedScore(val);
+      return { name: p.name, weight: p.weight, score: ok ? Number(val) : null,
+        level: ok ? String(getParamLevelLabel(p, val, density, sub.safetyDetail, sub) || '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : 'Not rated',
+        note: String(sub.notes?.[p.id] || '').trim(), right: ok ? `+${((Number(val) * p.weight) / 100).toFixed(1)} pts` : 'not rated' };
+    }),
+    monsoon: monsoonApplies(sub.auditDate) ? monsoonReportLine(sub.monsoon) : null,
+    others: siblings.length > 1 ? { title: `All ratings of this road (${siblings.length})`, rows: siblings.map(r => ({ id: r.submissionId, date: formatReportDate(r.auditDate), slot: TIMING_SLOTS.find(sl => sl.id === r.slotId)?.label || r.slotId || '-', reviewer: getEffectiveReviewerName(r.reviewerName), score: r.score, current: r.submissionId === sub.submissionId })) } : null,
+    method: `Scores come from ${PARAMETERS.length} parameters whose weights total 100%. A road's score on the map is the median of its ratings from the last two years, so one unusual rating does not distort it. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`,
+    fileName: `Walkability-Report-Card_${(pdfSafeText(sub.roadName || 'road').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'road')}_${String(sub.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`
+  };
+  return renderOnePageReport(JsPdf, R, renderReportLogoPng());
+}
 
+// ---- One-page report card (streets and junctions share this layout) ----
+// R: { docTitle, subject, kicker, name, subline, chips:[], score, bandWord, mapImg, mapTitle, mapCaption,
+//      details:[[label, value]], median:{label, value, sub}, slots:[{label, value, current}], paramsTitle,
+//      params:[{name, weight, score, level, note, right}], monsoon:{score, text}|null, totalLabel,
+//      others:{title, rows:[{id, date, slot, reviewer, score, current}]}|null, method, fileName }
+function monsoonReportLine(m) {
+  const mm = normalizeMonsoon(m);
+  if (!hasMonsoonAnswers(mm)) return null;
+  const parts = [];
+  const lbl = (list, v) => (list.find(o => o.id === v) || {}).label;
+  if (mm.water) parts.push(lbl(MONSOON_WATER, mm.water));
+  if (mm.where && mm.where.length) parts.push('water on ' + mm.where.map(w => (lbl(MONSOON_WHERE, w) || '').replace(/^On the /i, '').toLowerCase()).join(', '));
+  if (mm.slippery) parts.push(lbl(MONSOON_SLIPPERY, mm.slippery));
+  if (mm.shelter) parts.push(lbl(MONSOON_SHELTER, mm.shelter));
+  if (mm.hazards && mm.hazards.length) parts.push(mm.hazards.map(h => lbl(MONSOON_HAZARDS, h)).join(', '));
+  return { score: computeMonsoonScore(mm), text: parts.filter(Boolean).join('  ·  ') };
+}
+
+function renderOnePageReport(JsPdf, R, logoPng) {
   const doc = new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-  try {
-    doc.setProperties({
-      title: `Walkability Report Card - ${pdfSafeText(sub.roadName)}`,
-      subject: `Submission ${sub.submissionId}`,
-      author: 'Walking Project',
-      creator: 'Mumbai State of Walking'
-    });
-    doc.setLineHeightFactor(1.32);
-  } catch (_) {}
-
-  const PW = doc.internal.pageSize.getWidth();
-  const PH = doc.internal.pageSize.getHeight();
-  const M = 16;                 // side margins (inside every printer's printable area)
-  const TOP = 16;
-  const BOTTOM = PH - 22;       // keep content well clear of the bottom edge
-  const CW = PW - 2 * M;
-  const PAD = 5;
-  const GAP = 4;
-
-  const C = {
-    ink: [20, 24, 31], text2: [55, 65, 81], muted: [75, 85, 99], line: [214, 219, 226],
-    track: [229, 231, 235], soft: [247, 248, 250], accent: [253, 199, 0], accentSoft: [255, 248, 214],
-    amber: [150, 108, 0], white: [255, 255, 255]
-  };
-
-  let y = TOP;
-  const font = (size, style, rgb) => {
-    doc.setFont('helvetica', style || 'normal');
-    doc.setFontSize(size);
-    doc.setTextColor(rgb[0], rgb[1], rgb[2]);
-  };
+  try { doc.setProperties({ title: R.docTitle, subject: R.subject, author: 'Walking Project', creator: 'Mumbai State of Walking' }); doc.setLineHeightFactor(1.25); } catch (_) {}
+  const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight();
+  const M = 12, CW = PW - 2 * M, BOTTOM = PH - 13;
+  const C = { ink: [20, 24, 31], text2: [55, 65, 81], muted: [90, 98, 110], line: [214, 219, 226], track: [229, 231, 235], soft: [247, 248, 250], accent: [253, 199, 0], accentSoft: [255, 248, 214], amber: [150, 108, 0], white: [255, 255, 255] };
+  const font = (size, style, rgb) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); doc.setTextColor(rgb[0], rgb[1], rgb[2]); };
   const T = (txt, x, yy, size, style, rgb, opts) => { font(size, style, rgb); doc.text(txt, x, yy, opts); };
-  const lh = size => size * 0.3528 * 1.32;
-  const bl = size => size * 0.3528 * 0.9;     // baseline offset from the top of a text line
-  const wrap = (text, width, size, style) => {
-    doc.setFont('helvetica', style || 'normal');
-    doc.setFontSize(size);
-    return doc.splitTextToSize(pdfSafeText(text), width);
-  };
-  const newPage = () => { doc.addPage(); y = TOP; };
-  const ensure = h => { if (y + h > BOTTOM) newPage(); };
+  const width = (txt, size, style) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); return doc.getTextWidth(txt); };
+  const fit = (txt, w, size, style) => { let s = pdfSafeText(txt); if (width(s, size, style) <= w) return s; while (s.length > 1 && width(s + '...', size, style) > w) s = s.slice(0, -1); return s.trimEnd() + '...'; };
+  const wrap = (txt, w, size, style) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); return doc.splitTextToSize(pdfSafeText(txt), w); };
+  const card = (x, yy, w, h) => { doc.setFillColor(...C.white); doc.setDrawColor(...C.line); doc.setLineWidth(0.3); doc.roundedRect(x, yy, w, h, 2.8, 2.8, 'FD'); doc.setLineWidth(0.2); };
+  const bar = (x, yy, w, pct, rgb, h = 1.6) => { doc.setFillColor(...C.track); doc.roundedRect(x, yy, w, h, h / 2, h / 2, 'F'); if (pct > 0) { doc.setFillColor(...rgb); doc.roundedRect(x, yy, Math.max(h, w * Math.min(100, pct) / 100), h, h / 2, h / 2, 'F'); } };
+  const col = v => hasRecordedScore(v) ? hexToRgbArray(scoreToColorHex(Number(v))) : C.muted;
+  const has = v => hasRecordedScore(v);
+  const label = (txt, x, yy) => T(txt, x, yy, 7, 'bold', C.muted, { charSpace: 0.35 });
 
-  const card = (x, yy, w, h, r = 3.5) => {
-    doc.setFillColor(...C.white);
-    doc.setDrawColor(...C.line);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(x, yy, w, h, r, r, 'FD');
-    doc.setLineWidth(0.2);
-  };
-  const chipWidth = (txt, size = 9) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(size); return doc.getTextWidth(pdfSafeText(txt)) + 7; };
-  const chip = (txt, x, yy, o = {}) => {
-    const t = pdfSafeText(txt);
-    const size = o.size || 9;
-    const w = chipWidth(t, size);
-    const h = 6.8;
-    if (o.fill) doc.setFillColor(...o.fill);
-    if (o.stroke) { doc.setDrawColor(...o.stroke); doc.setLineWidth(0.3); }
-    doc.roundedRect(x, yy, w, h, 3.4, 3.4, o.fill && o.stroke ? 'FD' : (o.fill ? 'F' : 'S'));
-    doc.setLineWidth(0.2);
-    T(t, x + 3.5, yy + 4.7, size, 'bold', o.color || C.ink);
-    return w;
-  };
-  const progress = (x, yy, w, pct, rgb, h = 2) => {
-    doc.setFillColor(...C.track);
-    doc.roundedRect(x, yy, w, h, h / 2, h / 2, 'F');
-    if (pct > 0) {
-      doc.setFillColor(...rgb);
-      doc.roundedRect(x, yy, Math.max(h, (w * Math.min(100, pct)) / 100), h, h / 2, h / 2, 'F');
-    }
-  };
-  const ring = (cx, cy, r, pct, rgb, lw) => {
-    doc.setLineCap('round');
-    doc.setLineWidth(lw);
-    doc.setDrawColor(...C.track);
-    doc.circle(cx, cy, r, 'S');
-    if (pct > 0) {
-      doc.setDrawColor(...rgb);
-      const steps = Math.max(3, Math.round(140 * Math.min(100, pct) / 100));
-      let prev = null;
-      for (let i = 0; i <= steps; i++) {
-        const a = -Math.PI / 2 + (2 * Math.PI * Math.min(100, pct) / 100) * (i / steps);
-        const p = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
-        if (prev) doc.line(prev.x, prev.y, p.x, p.y);
-        prev = p;
-      }
-    }
-    doc.setLineWidth(0.2);
-    doc.setLineCap('butt');
-  };
-
-  // ---------------- brand header (site logo + wordmark, inside the margins) ----------------
-  {
-    const S = 12.5;
-    if (logoPng) {
-      doc.addImage(logoPng, 'PNG', M, y, S, S);
-    } else {
-      doc.setFillColor(...C.accent);
-      doc.roundedRect(M, y, S, S, 3.2, 3.2, 'F');
-    }
-    T('MUMBAI', M + S + 4, y + 5.6, 15, 'bold', C.ink, { charSpace: 0.5 });
-    T('STATE OF WALKING', M + S + 4, y + 10.9, 8.5, 'bold', C.amber, { charSpace: 0.7 });
-    T(pdfSafeText(sub.submissionId), PW - M, y + 5.2, 10, 'bold', C.ink, { align: 'right' });
-    T(pdfSafeText(`Generated ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`), PW - M, y + 10.6, 8.5, 'normal', C.muted, { align: 'right' });
-    y += S + 4.5;
-    doc.setDrawColor(...C.line);
-    doc.setLineWidth(0.3);
-    doc.line(M, y, PW - M, y);
-    doc.setDrawColor(...C.accent);
-    doc.setLineWidth(1);
-    doc.line(M, y, M + 24, y);
-    doc.setLineWidth(0.2);
-    y += 9;
-  }
-
-  // ---------------- report title ----------------
-  T('Walkability Report Card', M, y + 7, 25, 'bold', C.ink);
-  y += 13;
-  T(pdfSafeText(`Audited ${formatReportDate(sub.auditDate)}  ·  ${slotLabel} slot  ·  Reviewer: ${reviewer}`), M, y + 3, 10, 'normal', C.text2);
-  y += 9;
-
-  // ---------------- hero: road + score ----------------
-  {
-    const textW = CW - 2 * PAD - 44;
-    const titleLines = wrap(sub.roadName || 'Untitled road', textW, 17, 'bold').slice(0, 3);
-    const H = PAD + Math.max(3.6 + titleLines.length * lh(17) + 7.5, 38) + PAD;
-    card(M, y, CW, H);
-    let ty = y + PAD;
-    T('ROAD', M + PAD, ty + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
-    ty += 3.8;
-    T(titleLines, M + PAD, ty + bl(17), 17, 'bold', C.ink);
-    ty += titleLines.length * lh(17) + 1.2;
-    T(pdfSafeText(`${sub.locality || 'Mumbai'}  ·  Road #${sub.roadId ?? '-'}`), M + PAD, ty + bl(11), 11, 'normal', C.text2);
-
-    const rcx = M + CW - PAD - 18;
-    const rcy = y + H / 2 - 3.5;
-    ring(rcx, rcy, 14.5, hasScore ? Number(score) : 0, scoreRgb, 2.6);
-    T(hasScore ? Number(score).toFixed(1) : '-', rcx, rcy + 1.8, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'center' });
-    T('out of 100', rcx, rcy + 6.8, 8.5, 'normal', C.muted, { align: 'center' });
-    const bandTxt = getScoreBandLabel(score);
-    const bw = chipWidth(bandTxt, 9.5);
-    chip(bandTxt, rcx - bw / 2, rcy + 18, { fill: scoreRgb, color: C.white, size: 9.5 });
-    y += H + GAP;
-  }
-
-  // ---------------- overview: road median + slot medians ----------------
-  {
-    const H = 35;
-    ensure(H + GAP);
-    card(M, y, CW, H);
-    const lx = M + PAD;
-    T('ROAD MEDIAN', lx, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
-    const medTxt = medianVal !== null ? medianVal.toFixed(1) : '-';
-    T(medTxt, lx, y + PAD + 16, 27, 'bold', medianVal !== null ? hexToRgbArray(scoreToColorHex(medianVal)) : C.muted);
-    font(27, 'bold', C.ink);
-    const mw = doc.getTextWidth(medTxt);
-    T('/ 100', lx + mw + 1.8, y + PAD + 16, 10.5, 'normal', C.text2);
-    T(pdfSafeText(`${seg ? seg.submissionCount : 1} submission(s) on this road`), lx, y + PAD + 23, 9.5, 'normal', C.text2);
-
-    const dx = M + 64;
-    doc.setDrawColor(...C.line);
-    doc.line(dx, y + PAD, dx, y + H - PAD);
-    T('MEDIAN BY TIMING SLOT', dx + 7, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
-    const trackX = dx + 7 + 25;
-    const trackW = M + CW - PAD - 14 - trackX;
-    TIMING_SLOTS.forEach((sl, i) => {
-      const v = seg?.slotMedians?.[sl.id];
-      const has = hasRecordedScore(v);
-      const ry = y + PAD + 8.2 + i * 5.5;
-      T(pdfSafeText(sl.label), dx + 7, ry + 1.9, 9.5, sl.id === sub.timingSlot ? 'bold' : 'normal', C.ink);
-      progress(trackX, ry, trackW, has ? Number(v) : 0, has ? hexToRgbArray(scoreToColorHex(Number(v))) : C.track);
-      T(has ? Number(v).toFixed(1) : '-', M + CW - PAD, ry + 1.9, 9.5, 'bold', has ? C.ink : C.muted, { align: 'right' });
-    });
-    y += H + GAP;
-  }
-
-  // ---------------- route map ----------------
-  if (mapImg) {
-    const mapW = CW - 6;
-    const mapH = (mapImg.height / mapImg.width) * mapW;
-    const H = 3 + 10 + mapH + 3 + 8;
-    ensure(H + GAP);
-    card(M, y, CW, H);
-    T('Audited route', M + PAD, y + 8, 12, 'bold', C.ink);
-    T(pdfSafeText(`${lengthLabel}  ·  ${pts.length} waypoints`), M + CW - PAD, y + 8, 9.5, 'normal', C.text2, { align: 'right' });
-    doc.addImage(mapImg.dataUrl, 'JPEG', M + 3, y + 11.5, mapW, mapH);
-    const ly = y + 11.5 + mapH + 5.4;
-    doc.setFillColor(22, 163, 74); doc.circle(M + PAD + 1.3, ly - 1.1, 1.4, 'F');
-    if (pts.length) T(pdfSafeText(`Start  ${Number(pts[0].lat).toFixed(5)}, ${Number(pts[0].lng).toFixed(5)}`), M + PAD + 4.6, ly, 9, 'normal', C.text2);
-    if (pts.length > 1) {
-      doc.setFillColor(220, 38, 38); doc.circle(M + PAD + 68, ly - 1.1, 1.4, 'F');
-      T(pdfSafeText(`Stop  ${Number(pts[pts.length - 1].lat).toFixed(5)}, ${Number(pts[pts.length - 1].lng).toFixed(5)}`), M + PAD + 71.6, ly, 9, 'normal', C.text2);
-    }
-    y += H + GAP;
-  }
-
-  // ---------------- road details ----------------
-  {
-    const details = [
-      ['Neighbourhood', sub.locality || 'Mumbai'], ['Zoning', zoning], ['Density', density],
-      ['Road ID', `#${sub.roadId ?? '-'}`], ['Route length', lengthLabel], ['Waypoints', String(pts.length)]
-    ];
-    const colW = (CW - 2 * PAD) / 3;
-    const notes = '';  // stretch notes are no longer collected or shown
-    const noteLines = notes ? wrap(notes, CW - 2 * PAD - 8, 9.5, 'normal') : [];
-    const notesH = noteLines.length ? 7.5 + noteLines.length * lh(9.5) + 2.2 : 0;
-    const H = PAD + 7 + 2 * 12.5 + (notesH ? notesH + 1.5 : 0) + PAD - 1;
-    ensure(H + GAP);
-    card(M, y, CW, H);
-    T('Road details', M + PAD, y + 8.2, 12, 'bold', C.ink);
-    details.forEach((d, i) => {
-      const x = M + PAD + (i % 3) * colW;
-      const ry = y + PAD + 11 + Math.floor(i / 3) * 12.5;
-      T(pdfSafeText(d[0]).toUpperCase(), x, ry, 8, 'bold', C.muted, { charSpace: 0.4 });
-      T(wrap(d[1], colW - 3, 10.5, 'bold')[0] || '-', x, ry + 5.2, 10.5, 'bold', C.ink);
-    });
-    if (notesH) {
-      const ny = y + PAD + 11 + 2 * 12.5 - 5.5;
-      doc.setFillColor(...C.soft);
-      doc.roundedRect(M + PAD, ny, CW - 2 * PAD, notesH, 2.5, 2.5, 'F');
-      T('STRETCH NOTES', M + PAD + 4, ny + 5, 8, 'bold', C.muted, { charSpace: 0.4 });
-      T(noteLines, M + PAD + 4, ny + 5 + 1.6 + bl(9.5), 9.5, 'normal', C.ink);
-    }
-    y += H + GAP;
-  }
-
-  // ---------------- parameter breakdown (cards are measured first and never split across pages) ----------------
-  const AV = 5.6;               // half-height of the score badge
-  const BADGE_W = 19;           // score badge reads "X/100"
-  const rightW = 27;
-  const paramLayouts = PARAMETERS.map(p => {
-    const val = sub.scores?.[p.id];
-    const has = hasRecordedScore(val);
-    const rgb = has ? hexToRgbArray(scoreToColorHex(Number(val))) : C.muted;
-    let criteria = '';
-    if (has && p.id !== 'footpath' && !(p.id === 'continuity' && (sub.noFootpath || sub.widthBandCode === 'none'))) {
-      const critScore = p.id === 'personal_safety' && sub.safetyDetail && sub.safetyDetail.eyes !== null ? sub.safetyDetail.eyes : val;
-      criteria = getParameterLevels(p, density).find(l => Number(l.score) === Number(critScore))?.criteria || '';
-    }
-    const noteText = (sub.notes?.[p.id] || '').trim();
-    const textX = M + PAD + BADGE_W + 4;
-    const textW = M + CW - PAD - rightW - 3 - textX;
-    const nameLines = wrap(p.name, textW, 11.5, 'bold');
-    const levelLines = wrap(getParamLevelLabel(p, val, density, sub.safetyDetail, sub), textW, 9.5, 'normal');
-    const critLines = criteria ? wrap(criteria, textW, 9, 'normal') : [];
-    const stackH = nameLines.length * lh(11.5) + levelLines.length * lh(9.5) + critLines.length * lh(9);
-    const noteLines = noteText ? wrap(`Notes: ${noteText}`, CW - 2 * PAD - 9, 9.5, 'normal') : [];
-    const noteBoxH = noteLines.length ? noteLines.length * lh(9.5) + 5 : 0;
-    const upperH = Math.max(stackH + 1, 2 * AV);
-    const H = 4.5 + upperH + 3.2 + 2 + (noteBoxH ? noteBoxH + 3 : 0) + 4.5;
-    const draw = yy => {
-      card(M, yy, CW, H, 3.2);
-      const top = yy + 4.5;
-      doc.setFillColor(...rgb);
-      doc.roundedRect(M + PAD, top, BADGE_W, 2 * AV, AV, AV, 'F');
-      if (has) {
-        // "75/100": score large, "/100" smaller, centred together in the badge
-        const big = String(Number(val));
-        const small = '/100';
-        font(11.5, 'bold', C.white);
-        const wBig = doc.getTextWidth(big);
-        font(7.5, 'bold', C.white);
-        const wSmall = doc.getTextWidth(small);
-        const startX = M + PAD + (BADGE_W - (wBig + wSmall + 0.3)) / 2;
-        const baseY = top + AV + 11.5 * 0.3528 * 0.36;
-        T(big, startX, baseY, 11.5, 'bold', C.white);
-        T(small, startX + wBig + 0.3, baseY, 7.5, 'bold', C.white);
-      } else {
-        T('-', M + PAD + BADGE_W / 2, top + AV + 12 * 0.3528 * 0.36, 12, 'bold', C.white, { align: 'center' });
-      }
-      let cur = top;
-      T(nameLines, textX, cur + bl(11.5), 11.5, 'bold', C.ink);
-      cur += nameLines.length * lh(11.5);
-      T(levelLines, textX, cur + bl(9.5), 9.5, 'normal', C.text2);
-      cur += levelLines.length * lh(9.5);
-      if (critLines.length) T(critLines, textX, cur + bl(9), 9, 'normal', C.muted);
-      T(has ? `+${((Number(val) * p.weight) / 100).toFixed(1)} pts` : 'not recorded', M + CW - PAD, top + bl(11.5), 11.5, 'bold', C.ink, { align: 'right' });
-      T(`${p.weight}% weight`, M + CW - PAD, top + bl(11.5) + 4.8, 8.5, 'normal', C.muted, { align: 'right' });
-      const py = top + upperH + 3.2;
-      progress(textX, py, M + CW - PAD - textX, has ? Number(val) : 0, rgb);
-      if (noteBoxH) {
-        const ny = py + 2 + 3;
-        doc.setFillColor(...C.accentSoft);
-        doc.roundedRect(M + PAD, ny, CW - 2 * PAD, noteBoxH, 2.2, 2.2, 'F');
-        doc.setFillColor(...C.accent);
-        doc.roundedRect(M + PAD, ny, 1.4, noteBoxH, 0.7, 0.7, 'F');
-        T(noteLines, M + PAD + 5, ny + 2.5 + bl(9.5), 9.5, 'normal', C.ink);
-      }
-    };
-    return { H, draw };
+  // How much fits: notes get up to 2 lines, then 1, then none; other ratings fill what is left.
+  const PARAM_BASE = 10.2, NOTE_LH = 3.1;
+  const noteW = CW - 19 - 33;
+  const notesFor = maxLines => R.params.map(p => {
+    if (!p.note) return [];
+    const lines = wrap(`Note: ${p.note}`, noteW, 7.5, 'italic');
+    if (lines.length <= maxLines) return lines;
+    const keep = lines.slice(0, maxLines);
+    keep[maxLines - 1] = fit(keep[maxLines - 1] + ' ' + lines.slice(maxLines).join(' '), noteW, 7.5, 'italic');
+    return keep;
   });
+  const fixedH = 17 + 34 + 67 + 8 + R.params.length * PARAM_BASE + (R.monsoon ? 11 : 0) + 15 + 11;
+  let noteLines = notesFor(2);
+  const notesH = nl => nl.reduce((s, l) => s + (l.length ? l.length * NOTE_LH + 0.6 : 0), 0);
+  const avail = BOTTOM - 12 - fixedH;
+  let notesCut = false;
+  if (notesH(noteLines) > avail) {
+    // One line per note, for as many notes as there is room; the rest are on the website.
+    const one = notesFor(1);
+    let used = 0;
+    noteLines = one.map(l => {
+      if (!l.length) return l;
+      if (used + NOTE_LH + 0.6 > avail - 4) { notesCut = true; return []; }
+      used += NOTE_LH + 0.6;
+      return l;
+    });
+    if (R.params.some((p, i) => p.note && wrap(`Note: ${p.note}`, noteW, 7.5, 'italic').length > 1)) notesCut = true;
+  }
+  const leftover = avail - notesH(noteLines) - (notesCut ? 4 : 0);
+  const otherRows = R.others && R.others.rows.length > 1 ? Math.max(0, Math.min(R.others.rows.length, Math.floor((leftover - 13) / 4.6))) : 0;
 
-  const paramTitle = (cont) => {
-    T(cont ? 'Parameter breakdown (continued)' : 'Parameter breakdown', M, y + 6, cont ? 12 : 15, 'bold', C.ink);
-    if (!cont) T('Each score is multiplied by its weight; the points add up to the 100-point total.', M, y + 12, 9.5, 'normal', C.text2);
-    y += cont ? 10 : 16.5;
-  };
-  paramLayouts.forEach((L, i) => {
-    const needTitle = i === 0;
-    const titleH = needTitle ? 16.5 : 0;
-    if (y + titleH + L.H > BOTTOM) {
-      newPage();
-      if (i > 0) paramTitle(true);
-    }
-    if (needTitle) paramTitle(false);
-    L.draw(y);
-    y += L.H + 2.5;
+  let y = 12;
+  // header
+  { const S = 10;
+    if (logoPng) doc.addImage(logoPng, 'PNG', M, y, S, S); else { doc.setFillColor(...C.accent); doc.roundedRect(M, y, S, S, 2.6, 2.6, 'F'); }
+    T('MUMBAI', M + S + 3, y + 4.6, 12.5, 'bold', C.ink, { charSpace: 0.45 });
+    T('STATE OF WALKING', M + S + 3, y + 8.9, 7.2, 'bold', C.amber, { charSpace: 0.6 });
+    T(pdfSafeText(R.kicker), PW - M, y + 4.4, 10, 'bold', C.ink, { align: 'right' });
+    T(pdfSafeText(`${R.subject}  ·  made ${new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' })}`), PW - M, y + 8.9, 7.5, 'normal', C.muted, { align: 'right' });
+    y += S + 3;
+    doc.setDrawColor(...C.line); doc.setLineWidth(0.3); doc.line(M, y, PW - M, y);
+    doc.setDrawColor(...C.accent); doc.setLineWidth(0.9); doc.line(M, y, M + 20, y); doc.setLineWidth(0.2);
+    y += 4; }
+
+  // hero: name and score
+  { const H = 31; const ringX = PW - M - 15;
+    const nameLines = wrap(R.name || '-', CW - 40, 16, 'bold').slice(0, 2);
+    T(nameLines, M, y + 6, 16, 'bold', C.ink);
+    let ty = y + 6 + nameLines.length * 6.4;
+    T(fit(R.subline, CW - 40, 9, 'normal'), M, ty, 9, 'normal', C.text2);
+    ty += 5.2;
+    let cx = M;
+    (R.chips || []).filter(Boolean).forEach(c => {
+      const t = fit(c, 60, 7.5, 'bold'); const w = width(t, 7.5, 'bold') + 5;
+      if (cx + w > M + CW - 40) return;
+      doc.setFillColor(...C.soft); doc.setDrawColor(...C.line); doc.setLineWidth(0.25); doc.roundedRect(cx, ty - 3.6, w, 5, 2.5, 2.5, 'FD');
+      T(t, cx + 2.5, ty, 7.5, 'bold', C.text2); cx += w + 2;
+    });
+    // score ring
+    const sc = R.score, rgb = col(sc), r = 11, cy = y + 12.5;
+    doc.setLineCap('round'); doc.setLineWidth(2.2); doc.setDrawColor(...C.track); doc.circle(ringX, cy, r, 'S');
+    if (has(sc)) { doc.setDrawColor(...rgb); const pct = Math.min(100, Number(sc)); const steps = Math.max(3, Math.round(120 * pct / 100)); let prev = null;
+      for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + 2 * Math.PI * pct / 100 * (i / steps); const p = { x: ringX + r * Math.cos(a), y: cy + r * Math.sin(a) }; if (prev) doc.line(prev.x, prev.y, p.x, p.y); prev = p; } }
+    doc.setLineWidth(0.2); doc.setLineCap('butt');
+    T(has(sc) ? Number(sc).toFixed(1) : '-', ringX, cy + 1.6, 17, 'bold', has(sc) ? rgb : C.muted, { align: 'center' });
+    T('out of 100', ringX, cy + 5.6, 6.5, 'normal', C.muted, { align: 'center' });
+    const band = getScoreBandLabel(sc); const bw = width(band, 8, 'bold') + 6;
+    doc.setFillColor(...(has(sc) ? rgb : C.muted)); doc.roundedRect(ringX - bw / 2, cy + r + 2.2, bw, 5, 2.5, 2.5, 'F');
+    T(band, ringX, cy + r + 5.8, 8, 'bold', C.white, { align: 'center' });
+    y += H + 3; }
+
+  // map (left) and details + median (right)
+  { const H = 64, LW = 114, RX = M + LW + 4, RW = CW - LW - 4;
+    card(M, y, LW, H);
+    T(R.mapTitle, M + 4, y + 5.6, 9.5, 'bold', C.ink);
+    if (R.mapImg) { const iw = LW - 6, ih = Math.min(H - 16, iw * R.mapImg.height / R.mapImg.width); doc.addImage(R.mapImg.dataUrl, 'JPEG', M + 3, y + 8, iw, ih); }
+    else T('Map unavailable', M + LW / 2, y + H / 2, 9, 'normal', C.muted, { align: 'center' });
+    T(fit(R.mapCaption || '', LW - 8, 7.5, 'normal'), M + 4, y + H - 2.8, 7.5, 'normal', C.text2);
+    card(RX, y, RW, H);
+    let ry = y + 5.6;
+    T('Details', RX + 4, ry, 9.5, 'bold', C.ink); ry += 4.6;
+    R.details.forEach(([k, v]) => {
+      T(pdfSafeText(k), RX + 4, ry, 7.5, 'normal', C.muted);
+      T(fit(v, RW - 34, 7.5, 'bold'), RX + RW - 4, ry, 7.5, 'bold', C.ink, { align: 'right' });
+      ry += 4.1;
+    });
+    ry += 0.8; doc.setDrawColor(...C.line); doc.line(RX + 4, ry - 2.6, RX + RW - 4, ry - 2.6);
+    label(R.median.label.toUpperCase(), RX + 4, ry + 0.8);
+    const mv = R.median.value;
+    T(has(mv) ? Number(mv).toFixed(1) : '-', RX + RW - 4, ry + 1.2, 11, 'bold', col(mv), { align: 'right' });
+    ry += 4.2;
+    T(fit(R.median.sub, RW - 8, 7, 'normal'), RX + 4, ry, 7, 'normal', C.muted); ry += 3.6;
+    (R.slots || []).forEach(s => {
+      T(pdfSafeText(s.label), RX + 4, ry + 1.3, 7, s.current ? 'bold' : 'normal', C.ink);
+      bar(RX + 22, ry - 0.2, RW - 36, has(s.value) ? Number(s.value) : 0, col(s.value), 1.5);
+      T(has(s.value) ? Number(s.value).toFixed(0) : '-', RX + RW - 4, ry + 1.3, 7, 'bold', has(s.value) ? C.ink : C.muted, { align: 'right' });
+      ry += 3.7;
+    });
+    y += H + 3; }
+
+  // parameters
+  T(R.paramsTitle, M, y + 4, 10.5, 'bold', C.ink);
+  T('Score x weight = points; the points add up to the total out of 100.', PW - M, y + 4, 7.5, 'normal', C.muted, { align: 'right' });
+  y += 7;
+  R.params.forEach((p, i) => {
+    const nl = noteLines[i];
+    const H = PARAM_BASE + (nl.length ? nl.length * NOTE_LH + 0.6 : 0) - 1.2;
+    if (i % 2 === 0) { doc.setFillColor(...C.soft); doc.rect(M, y - 0.6, CW, H + 1.2, 'F'); }
+    const rgb = col(p.score), bx = M + 3;
+    doc.setFillColor(...rgb); doc.roundedRect(bx, y + 0.8, 13, 6.2, 3.1, 3.1, 'F');
+    T(has(p.score) ? String(Number(p.score)) : '-', bx + 6.5, y + 5, 9.5, 'bold', C.white, { align: 'center' });
+    const tx = bx + 16, rightW = 30, tw = CW - (tx - M) - rightW - 3;
+    T(fit(p.name, tw, 8.8, 'bold'), tx, y + 3.4, 8.8, 'bold', C.ink);
+    T(fit(p.level || 'Not rated', tw, 7.6, 'normal'), tx, y + 7, 7.6, 'normal', C.text2);
+    T(p.right || '', PW - M - 3, y + 3.4, 8.8, 'bold', C.ink, { align: 'right' });
+    T(`${p.weight}% weight`, PW - M - 3, y + 7, 7, 'normal', C.muted, { align: 'right' });
+    if (nl.length) T(nl, tx, y + 10.3, 7.5, 'italic', C.amber);
+    y += H + 1.2;
   });
+  if (notesCut) { T('Some notes are shortened or left out to keep this to one page. All notes are on the website.', M + 3, y + 2.4, 7, 'italic', C.muted); y += 4; }
   y += 1.5;
 
-  // ---------------- weighted total ----------------
-  {
-    const H = 24;
-    ensure(H + GAP);
-    card(M, y, CW, H);
-    doc.setFillColor(...C.accent);
-    doc.roundedRect(M, y, 2.2, H, 1.1, 1.1, 'F');
-    T('WEIGHTED TOTAL', M + PAD + 1, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
-    T(pdfSafeText(`${getScoreBandLabel(score)} walkability`), M + PAD + 1, y + PAD + 10.2, 12, 'bold', C.ink);
-    const totalTxt = hasScore ? Number(score).toFixed(1) : '-';
-    T('/ 100', M + CW - PAD, y + PAD + 10.5, 10.5, 'normal', C.text2, { align: 'right' });
-    font(23, 'bold', C.ink);
-    const tw = doc.getTextWidth('/ 100');
-    T(totalTxt, M + CW - PAD - 11.5 - 1.5, y + PAD + 11, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'right' });
-    progress(M + PAD + 1, y + H - PAD - 1, CW - 2 * PAD - 1, hasScore ? Number(score) : 0, hasScore ? scoreRgb : C.track, 2.4);
-    y += H + GAP;
-  }
+  // monsoon
+  if (R.monsoon) { const H = 9; card(M, y, CW, H);
+    label('MONSOON', M + 4, y + 5.6);
+    const ms = R.monsoon.score;
+    T(has(ms) ? `${Number(ms).toFixed(0)}/100` : '-', M + 22, y + 5.7, 9, 'bold', col(ms));
+    T(fit(R.monsoon.text, CW - 48, 7.5, 'normal'), M + 40, y + 5.6, 7.5, 'normal', C.text2);
+    y += H + 2; }
 
-  // ---------------- all submissions on this road ----------------
-  const siblings = (seg?.submissions || []).slice().sort((a, b) => String(b.auditDate || '').localeCompare(String(a.auditDate || '')));
-  if (siblings.length > 1) {
-    const shown = siblings.slice(0, 15);
-    const rowH = 7.4;
-    const H = PAD + 5.5 + 8 + shown.length * rowH + (siblings.length > shown.length ? 7 : 0) + 2;
-    ensure(H + GAP);
-    card(M, y, CW, H);
-    T(`All submissions on this road (${siblings.length})`, M + PAD, y + PAD + 3.6, 12, 'bold', C.ink);
-    const hy = y + PAD + 7.5;
-    doc.setFillColor(...C.soft);
-    doc.rect(M + 0.3, hy, CW - 0.6, 8, 'F');
-    const cols = [M + PAD, M + PAD + 56, M + PAD + 86, M + PAD + 110];
-    T('SUBMISSION', cols[0], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
-    T('AUDIT DATE', cols[1], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
-    T('SLOT', cols[2], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
-    T('REVIEWER', cols[3], hy + 5.4, 8, 'bold', C.muted, { charSpace: 0.4 });
-    T('SCORE', M + CW - PAD, hy + 5.4, 8, 'bold', C.muted, { align: 'right', charSpace: 0.4 });
-    shown.forEach((r, i) => {
-      const ry = hy + 8 + i * rowH;
-      const isThis = r.submissionId === sub.submissionId;
-      if (isThis) { doc.setFillColor(...C.accentSoft); doc.rect(M + 0.3, ry, CW - 0.6, rowH, 'F'); }
-      doc.setDrawColor(...C.track);
-      doc.setLineWidth(0.15);
-      if (i < shown.length - 1) doc.line(M + PAD, ry + rowH, M + CW - PAD, ry + rowH);
-      const st = isThis ? 'bold' : 'normal';
-      T(pdfSafeText(r.submissionId) + (isThis ? '  (this)' : ''), cols[0], ry + 5, 9.5, st, C.ink);
-      T(pdfSafeText(formatReportDate(r.auditDate)), cols[1], ry + 5, 9.5, st, C.ink);
-      T(pdfSafeText(TIMING_SLOTS.find(sl => sl.id === r.slotId)?.label || r.slotId || '-'), cols[2], ry + 5, 9.5, st, C.ink);
-      T(pdfSafeText(getEffectiveReviewerName(r.reviewerName)).slice(0, 22), cols[3], ry + 5, 9.5, st, C.ink);
-      T(hasRecordedScore(r.score) ? Number(r.score).toFixed(1) : '-', M + CW - PAD, ry + 5, 9.5, 'bold', hasRecordedScore(r.score) ? hexToRgbArray(scoreToColorHex(Number(r.score))) : C.muted, { align: 'right' });
+  // total
+  { const H = 12; card(M, y, CW, H);
+    doc.setFillColor(...C.accent); doc.roundedRect(M, y, 1.8, H, 0.9, 0.9, 'F');
+    label('WEIGHTED TOTAL', M + 5, y + 4.6);
+    T(pdfSafeText(`${getScoreBandLabel(R.score)} ${R.bandWord}`), M + 5, y + 9, 9.5, 'bold', C.ink);
+    T('/ 100', PW - M - 4, y + 8.2, 8.5, 'normal', C.text2, { align: 'right' });
+    T(has(R.score) ? Number(R.score).toFixed(1) : '-', PW - M - 14, y + 8.6, 15, 'bold', col(R.score), { align: 'right' });
+    bar(M + 62, y + 6, CW - 62 - 34, has(R.score) ? Number(R.score) : 0, col(R.score), 2);
+    y += H + 3; }
+
+  // other ratings of the same road or junction
+  if (otherRows > 0) {
+    const rows = R.others.rows.slice(0, otherRows);
+    T(pdfSafeText(R.others.title), M, y + 3.6, 9.5, 'bold', C.ink);
+    y += 6;
+    const cols = [M + 2, M + 52, M + 80, M + 100];
+    label('RATING', cols[0], y + 2.6); label('DATE', cols[1], y + 2.6); label('TIME', cols[2], y + 2.6); label('REVIEWER', cols[3], y + 2.6);
+    T('SCORE', PW - M - 2, y + 2.6, 7, 'bold', C.muted, { align: 'right', charSpace: 0.35 });
+    y += 4;
+    rows.forEach(r => {
+      if (r.current) { doc.setFillColor(...C.accentSoft); doc.rect(M, y, CW, 4.6, 'F'); }
+      const st = r.current ? 'bold' : 'normal';
+      T(pdfSafeText(r.id) + (r.current ? '  (this one)' : ''), cols[0], y + 3.3, 7.5, st, C.ink);
+      T(pdfSafeText(r.date), cols[1], y + 3.3, 7.5, st, C.ink);
+      T(pdfSafeText(r.slot), cols[2], y + 3.3, 7.5, st, C.ink);
+      T(fit(r.reviewer, cols[3] - cols[2] + 60, 7.5, st), cols[3], y + 3.3, 7.5, st, C.ink);
+      T(has(r.score) ? Number(r.score).toFixed(1) : '-', PW - M - 2, y + 3.3, 7.5, 'bold', col(r.score), { align: 'right' });
+      y += 4.6;
     });
-    doc.setLineWidth(0.2);
-    if (siblings.length > shown.length) {
-      T(`+ ${siblings.length - shown.length} more not shown`, M + PAD, hy + 8 + shown.length * rowH + 5, 9, 'italic', C.muted);
-    }
-    y += H + GAP;
+    if (R.others.rows.length > rows.length) { T(`+ ${R.others.rows.length - rows.length} more on the website`, cols[0], y + 3.2, 7, 'italic', C.muted); y += 4.2; }
+    y += 2;
   }
 
-  // ---------------- methodology ----------------
-  {
-    const method = `Scores are calculated from ${PARAMETERS.length} fixed parameters whose weights total 100%. Where a road has several submissions, road scores use the median so a single outlier audit does not distort the result. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`;
-    const methodLines = wrap(method, CW, 9, 'normal');
-    ensure(methodLines.length * lh(9) + 4);
-    T(methodLines, M, y + 2 + bl(9), 9, 'normal', C.text2);
-  }
-
-  // ---------------- footer ----------------
-  const pages = doc.getNumberOfPages();
-  for (let i = 1; i <= pages; i++) {
-    doc.setPage(i);
-    T('Walking Project  |  Mumbai State of Walking', PW / 2, PH - 13, 9, 'normal', C.muted, { align: 'center' });
-  }
-
-  const safeName = pdfSafeText(sub.roadName || 'road').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'road';
-  doc.__reportFileName = `Walkability-Report-Card_${safeName}_${String(sub.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`;
+  // method and footer
+  const ml = wrap(R.method, CW, 7, 'normal').slice(0, 3);
+  T(ml, M, Math.min(y + 2.5, BOTTOM - ml.length * 2.9 + 2.5), 7, 'normal', C.muted);
+  T('Walking Project  |  Mumbai State of Walking  |  sow.walkingproject.org', PW / 2, PH - 7, 7.5, 'normal', C.muted, { align: 'center' });
+  doc.__reportFileName = R.fileName;
   return doc;
 }
 
@@ -5486,9 +5379,9 @@ let useLeafletEsri = true;
 let mapBasemapMode = 'street';
 
 const ESRI_TILE_URLS = {
-  street: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+  street: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  osmFallback: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+  osmFallback: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'
 };
 
 function getCurrentPathPoints() {
@@ -5531,6 +5424,15 @@ function appendAuditWaypoint(rawPt) {
     return;
   }
   pts.push(clicked);
+  const capped = capRouteLength(pts);
+  if (capped.cut) {
+    showBanner(ONE_KM_MSG, 'warn', 6000);
+    if (capped.pts.length < pts.length) {
+      // Already at 1 km: nothing more to add. Otherwise the new point is pulled back to the 1 km mark.
+      if (capped.pts.length === pts.length - 1) return;
+    }
+    pts.splice(0, pts.length, ...capped.pts);
+  }
   markAuditFormDirty();
   currentSession.pathCoords = pts;
   currentSession.startCoord = pts[0];
@@ -5573,9 +5475,7 @@ function applyTileLayerToLeafletMap(map) {
   }
   const isSat = mapBasemapMode === 'satellite';
   const primaryUrl = isSat ? ESRI_TILE_URLS.satellite : ESRI_TILE_URLS.street;
-  const attribution = isSat
-    ? 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics'
-    : 'Tiles &copy; Esri';
+  const attribution = isSat ? TILE_CONFIGS.satellite.attribution : TILE_CONFIGS.street.attribution;
 
   try {
     const esriLayer = window.L.tileLayer(primaryUrl, baseTileOptions(isSat ? TILE_CONFIGS.satellite : TILE_CONFIGS.street, { keepBuffer: 2, attribution }));
@@ -5583,7 +5483,7 @@ function applyTileLayerToLeafletMap(map) {
       esriTileErrorCount += 1;
       if (esriTileErrorCount >= 4 && useLeafletEsri) {
         try { map.removeLayer(esriLayer); } catch (_) {}
-        const osmFallback = window.L.tileLayer(ESRI_TILE_URLS.osmFallback, { maxZoom: MAP_MAX_ZOOM, maxNativeZoom: 19, keepBuffer: 2 });
+        const osmFallback = window.L.tileLayer(ESRI_TILE_URLS.osmFallback, { maxZoom: MAP_MAX_ZOOM, maxNativeZoom: 17, keepBuffer: 2, attribution: 'Tiles &copy; Esri' });
         osmFallback.on('tileerror', () => { useLeafletEsri = false; syncAuditMapOverlays(false); });
         osmFallback.addTo(map);
         leafletTileLayer = osmFallback;
@@ -5993,13 +5893,29 @@ function applyWizardStep() {
   if (wizardStep === 1) setTimeout(() => { try { leafletMapInstance?.invalidateSize(); } catch (_) {} }, 60);
 }
 
+function scrollParentOf(el) {
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return window;
+}
+
 function wizardGoTo(n, opts = {}) {
   if (opts.scroll !== false) hideBanner();
   wizardStep = Math.max(1, Math.min(WIZARD_STEPS.length, Number(n) || 1));
   applyWizardStep();
   if (opts.scroll !== false) {
+    // The stepper is sticky, so measure the form it sits in: a stuck stepper always reads 0 from the top.
     const top = byId('wizard-stepper');
-    if (top) window.scrollTo({ top: Math.max(0, top.getBoundingClientRect().top + window.scrollY - 8), behavior: 'smooth' });
+    const anchor = top && top.parentElement;
+    if (anchor) {
+      const scroller = scrollParentOf(anchor);
+      const y = anchor.getBoundingClientRect().top - (scroller === window ? 0 : scroller.getBoundingClientRect().top);
+      const cur = scroller === window ? window.scrollY : scroller.scrollTop;
+      const target = Math.max(0, y + cur - 8);
+      if (target < cur) (scroller === window ? window : scroller).scrollTo({ top: target, behavior: 'smooth' });
+    }
   }
 }
 
@@ -6040,6 +5956,8 @@ function validateWizardStep(step) {
     if (pts.length < 2) return wizardFail('Please trace the stretch you walked: tap the map at the start, along the road, and at the end.', byId('audit-route-card'));
     const mmr = validateRouteWithinMMR(pts);
     if (!mmr.ok) return wizardFail(mmr.message, byId('audit-route-card'));
+    if (!currentSession.isExistingRoad && !currentSession.isEditingSavedEntry && (computePathLengthMeters(pts) || 0) > MAX_SEGMENT_M + 5)
+      return wizardFail('This stretch is longer than 1 km. Shorten it (Undo, or move the B pin) and rate the rest as a new stretch.', byId('audit-route-card'));
     const ov = pendingOverlaps()[0];
     if (ov) { renderOverlapWarning(); return wizardFail(`Your route overlaps ${ov.seg.roadName}. Choose "Rate ${ov.seg.roadName} instead" or "It's a different stretch" above the map.`, byId('overlap-warning')); }
     return true;
@@ -6509,9 +6427,17 @@ function simplifyRouteToLimit(pts, limit = MAX_WAYPOINTS) {
   return out.slice(0, limit);
 }
 
+let lastRouteCut = false;
 function applyAddressRoute(pts) {
-  const clean = pts.map(sanitizeCoordPoint).filter(p => p && isPointWithinMMR(p));
+  let clean = pts.map(sanitizeCoordPoint).filter(p => p && isPointWithinMMR(p));
   if (clean.length < 2) return false;
+  const capped = capRouteLength(clean);
+  lastRouteCut = capped.cut;
+  if (capped.cut) {
+    clean = capped.pts;
+    const end = clean[clean.length - 1];
+    if (addrPicks && addrPicks.stop) { addrPicks.stop = { ...end, name: 'Pin on the map' }; setPinInput('stop', 'Pin on the map'); }
+  }
   markAuditFormDirty();
   waypointPlacementPaused = false;
   currentSession.pathCoords = clean;
@@ -6546,7 +6472,8 @@ async function buildRouteFromAddresses() {
       currentSession.roadName = roadName;
       const ri = byId('input-road-name'); if (ri) ri.value = roadName;
     }
-    setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or use Trace by hand under the map.`
+    if (lastRouteCut) setAddrStatus(`Route drawn up to 1 km, the most one rating can cover, so B was moved to where it stops. Rate the rest of the road as a new stretch.`, 'warn');
+    else setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or use Trace by hand under the map.`
       + (ROUTE_DEBUG ? ` [debug: ${useOlaMaps() && !olaSearchBroken ? 'Ola' : 'OSRM'} · ${routeDebug.join(' · ')}]` : ''), len > 1500 ? 'warn' : 'ok');
   } else if (applyAddressRoute([s, e])) {
     setAddrStatus("Couldn't find a road route, so we drew a straight line. Use Trace by hand under the map to follow the road you walked.", 'warn');
@@ -7786,11 +7713,18 @@ function renderFieldAuditView() {
     }
     renderRoadSidesField();
     if (revInput) {
+      // Signed in: the reviewer is the account (new ratings) or the rating's own reviewer (edits), and can't be changed here
+      const locked = isSignedIn() && !readOnly;
+      if (locked && !isEditingEntry) currentSession.reviewerName = currentUserDisplayName();
       const typedVal = String(currentSession.reviewerName ?? '');
       const hasTyped = typedVal.trim().length > 0;
       revInput.value = typedVal;
       revInput.placeholder = isSignedIn() && !isEditingEntry ? currentUserDisplayName() : sessionAnonymousReviewerName;
       revInput.disabled = readOnly;
+      revInput.readOnly = locked;
+      revInput.title = locked ? (isEditingEntry ? 'The reviewer of a saved rating stays as it was' : 'Your account name is used as the reviewer') : '';
+      revInput.classList.toggle('cursor-not-allowed', locked);
+      revInput.classList.toggle('text-audit-slate', locked);
       revInput.classList.toggle('bg-gray-50/80', !hasTyped);
       revInput.classList.toggle('font-medium', !hasTyped);
       revInput.classList.toggle('bg-white', hasTyped);
@@ -9081,6 +9015,7 @@ function renderAccountView() {
         <label for="acct-new-password" class="block text-xs font-bold uppercase tracking-wider text-audit-slate">New password</label>
         <input id="acct-new-password" type="password" autocomplete="new-password" minlength="8" required
           class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+        ${passwordToolsHtml('acct-new-password', true)}
         <button type="submit" class="w-full px-4 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Save new password</button>
       </form>`;
     return;
@@ -9131,6 +9066,7 @@ function renderAccountView() {
               </div>
               <input id="acct-password" type="password" required ${isSignup ? 'minlength="8" autocomplete="new-password" placeholder="At least 8 characters"' : 'autocomplete="current-password"'}
                 class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
+              ${passwordToolsHtml('acct-password', isSignup)}
             </div>
             <button id="acct-submit-btn" type="submit"
               class="w-full px-4 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition disabled:opacity-60 disabled:cursor-wait">
@@ -10487,6 +10423,7 @@ async function submitCurrentRoadAudit(opts = {}) {
     if (zoningSelect) currentSession.zoning = zoningSelect.value;
     if (densitySelect) currentSession.density = densitySelect.value;
     if (revInput) currentSession.reviewerName = revInput.value;
+    if (isSignedIn() && !wasEditingSavedEntry) currentSession.reviewerName = currentUserDisplayName();
 
     const trimmedName = (currentSession.roadName || '').trim();
     if (!trimmedName) {
@@ -12271,11 +12208,18 @@ function renderJunctionForm() {
   const armsBox = byId('jn-arms'); if (armsBox) armsBox.innerHTML = chips(JUNCTION_ARMS, s.arms, 'jnSetArms');
   const slotBox = byId('jn-slot'); if (slotBox) slotBox.innerHTML = chips(TIMING_SLOTS.map(t => ({ id: t.id, label: t.label })), s.timingSlot, 'jnSetSlot');
   // Signed in: start with the account name (people can still change it)
-  if (isSignedIn() && !s.isEditing && !s.reviewerTouched && !String(s.reviewerName || '').trim()) s.reviewerName = currentUserDisplayName();
+  // Signed in: the reviewer is the account (new ratings) or the rating's own reviewer (edits), locked
+  if (isSignedIn() && !s.isEditing) s.reviewerName = currentUserDisplayName();
   const rev = byId('jn-reviewer');
   if (rev) {
-    if (document.activeElement !== rev) rev.value = s.reviewerName || '';
+    const locked = isSignedIn();
+    if (document.activeElement !== rev || locked) rev.value = s.reviewerName || '';
     rev.placeholder = isSignedIn() && !s.isEditing ? currentUserDisplayName() : 'Leave blank to stay anonymous';
+    rev.readOnly = locked;
+    rev.title = locked ? (s.isEditing ? 'The reviewer of a saved rating stays as it was' : 'Your account name is used as the reviewer') : '';
+    rev.classList.toggle('cursor-not-allowed', locked);
+    rev.classList.toggle('bg-gray-100', locked);
+    rev.classList.toggle('text-audit-slate', locked);
   }
   const revNote = byId('jn-reviewer-note');
   if (revNote) revNote.innerHTML = s.isEditing ? '' : isSignedIn()
@@ -12641,7 +12585,8 @@ async function submitJunctionRating() {
     if (s.isEditing && !(await verifyEditorSession('edit junction ratings'))) { renderJunctionForm(); return; }
     const near = s.junctionId ? null : nearestJunction(s.point);
     const id = s.junctionId || near?.junctionId || (allJunctions.reduce((m, j) => Math.max(m, j.junctionId), 0) + 1);
-    const typed = String(byId('jn-reviewer')?.value || s.reviewerName || '').trim();
+    if (isSignedIn() && !s.isEditing) s.reviewerName = currentUserDisplayName();
+    const typed = String((isSignedIn() ? s.reviewerName : byId('jn-reviewer')?.value) || s.reviewerName || '').trim();
     if (!s.isEditing) {
       const clash = await reviewerNameClash(typed);
       if (clash) {
@@ -12971,128 +12916,39 @@ async function buildJunctionReportPdf(submissionId) {
   const slotLabel = TIMING_SLOTS.find(s => s.id === rec.timingSlot)?.label || '-';
   const reviewer = getEffectiveReviewerName(rec.reviewerName);
   const off = 0.0008;
-  const mapImg = await renderReportMapImage([rec.point], scoreToColorHex(score), 1000, 340, {
+  const mapImg = await renderReportMapImage([rec.point], scoreToColorHex(score), 1000, 470, {
     junction: true, fitPts: [{ lat: rec.point.lat - off, lng: rec.point.lng - off }, { lat: rec.point.lat + off, lng: rec.point.lng + off }]
   });
-  const logoPng = renderReportLogoPng();
-
-  const doc = new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-  try { doc.setProperties({ title: `Junction Safety Report Card - ${pdfSafeText(rec.junctionName)}`, subject: `Rating ${rec.submissionId}`, author: 'Walking Project', creator: 'Mumbai State of Walking' }); doc.setLineHeightFactor(1.32); } catch (_) {}
-  const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight();
-  const M = 16, TOP = 16, BOTTOM = PH - 22, CW = PW - 2 * M, PAD = 5, GAP = 4;
-  const C = { ink: [20, 24, 31], text2: [55, 65, 81], muted: [75, 85, 99], line: [214, 219, 226], track: [229, 231, 235], soft: [247, 248, 250], accent: [253, 199, 0], accentSoft: [255, 248, 214], amber: [150, 108, 0], white: [255, 255, 255] };
-  let y = TOP;
-  const font = (size, style, rgb) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); doc.setTextColor(rgb[0], rgb[1], rgb[2]); };
-  const T = (txt, x, yy, size, style, rgb, opts) => { font(size, style, rgb); doc.text(txt, x, yy, opts); };
-  const lh = size => size * 0.3528 * 1.32;
-  const bl = size => size * 0.3528 * 0.9;
-  const wrap = (text, width, size, style) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); return doc.splitTextToSize(pdfSafeText(text), width); };
-  const newPage = () => { doc.addPage(); y = TOP; };
-  const ensure = h => { if (y + h > BOTTOM) newPage(); };
-  const card = (x, yy, w, h, r = 3.5) => { doc.setFillColor(...C.white); doc.setDrawColor(...C.line); doc.setLineWidth(0.3); doc.roundedRect(x, yy, w, h, r, r, 'FD'); doc.setLineWidth(0.2); };
-  const chipWidth = (txt, size = 9) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(size); return doc.getTextWidth(pdfSafeText(txt)) + 7; };
-  const chip = (txt, x, yy, o = {}) => { const size = o.size || 9; const w = chipWidth(txt, size); if (o.fill) doc.setFillColor(...o.fill); doc.roundedRect(x, yy, w, 6.8, 3.4, 3.4, 'F'); T(pdfSafeText(txt), x + 3.5, yy + 4.7, size, 'bold', o.color || C.ink); return w; };
-  const progress = (x, yy, w, pct, rgb, h = 2) => { doc.setFillColor(...C.track); doc.roundedRect(x, yy, w, h, h / 2, h / 2, 'F'); if (pct > 0) { doc.setFillColor(...rgb); doc.roundedRect(x, yy, Math.max(h, (w * Math.min(100, pct)) / 100), h, h / 2, h / 2, 'F'); } };
-  const ring = (cx, cy, r, pct, rgb, lw) => {
-    doc.setLineCap('round'); doc.setLineWidth(lw); doc.setDrawColor(...C.track); doc.circle(cx, cy, r, 'S');
-    if (pct > 0) { doc.setDrawColor(...rgb); const steps = Math.max(3, Math.round(140 * Math.min(100, pct) / 100)); let prev = null;
-      for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + (2 * Math.PI * Math.min(100, pct) / 100) * (i / steps); const p = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) }; if (prev) doc.line(prev.x, prev.y, p.x, p.y); prev = p; } }
-    doc.setLineWidth(0.2); doc.setLineCap('butt');
+  const current = junction ? junction.ratings.filter(r => ratingAgeDays(r) <= RATING_MAX_AGE_DAYS) : [rec];
+  const scored = current.map(r => ({ r, s: computeJunctionScore(r) })).filter(x => hasRecordedScore(x.s));
+  const issues = junctionIssueSummary([rec]).map(i => i.label);
+  const seasonLabel = (SEASONS.find(se => se.id === seasonOf(rec.auditDate)) || {}).label || '-';
+  const all = (junction ? junction.ratings : [rec]).slice().sort((x, z) => String(z.auditDate || '').localeCompare(String(x.auditDate || '')));
+  const R = {
+    docTitle: `Junction Safety Report Card - ${pdfSafeText(rec.junctionName)}`,
+    subject: String(rec.submissionId),
+    kicker: 'Junction Safety Report Card',
+    name: rec.junctionName || 'Junction',
+    subline: `Rated ${formatReportDate(rec.auditDate)}  ·  ${slotLabel}  ·  Reviewer: ${reviewer}`,
+    chips: [type, arms, ...issues],
+    score, bandWord: 'junction safety',
+    mapImg, mapTitle: 'Location', mapCaption: `${rec.point.lat.toFixed(5)}, ${rec.point.lng.toFixed(5)}`,
+    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Type', type], ['Roads meeting', arms], ['Season', seasonLabel], ['Problems seen', issues.length ? String(issues.length) : 'None noted']],
+    median: { label: 'Junction median', value: junction && hasRecordedScore(junction.median) ? junction.median : null, sub: `${junction ? junction.ratingCount : 1} rating(s) in the last two years, by time of day:` },
+    slots: TIMING_SLOTS.map(sl => { const v = scored.filter(x => x.r.timingSlot === sl.id).map(x => x.s); return { label: sl.label, value: v.length ? computeMedian(v) : null, current: sl.id === rec.timingSlot }; }),
+    paramsTitle: 'Parameter breakdown',
+    params: JUNCTION_PARAMETERS.map(pm => {
+      const v = rec.scores[pm.id]; const ok = hasRecordedScore(v);
+      const lv = pm.levels.find(l => l.score === v);
+      return { name: pm.name, weight: pm.weight, score: ok ? Number(v) : null, level: lv ? lv.title : (ok ? '' : 'Not rated or could not be judged'),
+        note: String(rec.notes?.[pm.id] || '').trim(), right: ok ? `+${((Number(v) * pm.weight) / 100).toFixed(1)} pts` : 'left out' };
+    }),
+    monsoon: monsoonApplies(rec.auditDate) ? monsoonReportLine(rec.monsoon) : null,
+    others: all.length > 1 ? { title: `All ratings of this junction (${all.length})`, rows: all.map(r => ({ id: r.submissionId, date: formatReportDate(r.auditDate), slot: (TIMING_SLOTS.find(t => t.id === r.timingSlot) || {}).label || '-', reviewer: getEffectiveReviewerName(r.reviewerName), score: computeJunctionScore(r), current: r.submissionId === rec.submissionId })) } : null,
+    method: `Junction scores use ${JUNCTION_PARAMETERS.length} parameters whose weights total 100%; one that could not be judged is left out and the rest are rescaled. A junction's score on the map is the median of its ratings from the last two years, kept separate from the street walkability score. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`,
+    fileName: `Junction-Safety-Report-Card_${(pdfSafeText(rec.junctionName || 'junction').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'junction')}_${String(rec.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`
   };
-
-  // header
-  { const S = 12.5;
-    if (logoPng) doc.addImage(logoPng, 'PNG', M, y, S, S); else { doc.setFillColor(...C.accent); doc.roundedRect(M, y, S, S, 3.2, 3.2, 'F'); }
-    T('MUMBAI', M + S + 4, y + 5.6, 15, 'bold', C.ink, { charSpace: 0.5 });
-    T('STATE OF WALKING', M + S + 4, y + 10.9, 8.5, 'bold', C.amber, { charSpace: 0.7 });
-    T(pdfSafeText(rec.submissionId), PW - M, y + 5.2, 10, 'bold', C.ink, { align: 'right' });
-    T(pdfSafeText(`Generated ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`), PW - M, y + 10.6, 8.5, 'normal', C.muted, { align: 'right' });
-    y += S + 4.5; doc.setDrawColor(...C.line); doc.setLineWidth(0.3); doc.line(M, y, PW - M, y); doc.setDrawColor(...C.accent); doc.setLineWidth(1); doc.line(M, y, M + 24, y); doc.setLineWidth(0.2); y += 9; }
-
-  T('Junction Safety Report Card', M, y + 7, 23, 'bold', C.ink); y += 13;
-  T(pdfSafeText(`Rated ${formatReportDate(rec.auditDate)}  ·  ${slotLabel}  ·  Reviewer: ${reviewer}`), M, y + 3, 10, 'normal', C.text2); y += 9;
-
-  // hero
-  { const textW = CW - 2 * PAD - 44;
-    const titleLines = wrap(rec.junctionName || 'Junction', textW, 17, 'bold').slice(0, 3);
-    const H = PAD + Math.max(3.6 + titleLines.length * lh(17) + 7.5, 38) + PAD;
-    card(M, y, CW, H);
-    let ty = y + PAD;
-    T('JUNCTION', M + PAD, ty + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 }); ty += 3.8;
-    T(titleLines, M + PAD, ty + bl(17), 17, 'bold', C.ink); ty += titleLines.length * lh(17) + 1.2;
-    T(pdfSafeText(`${type}  ·  ${arms}  ·  Junction #${rec.junctionId ?? '-'}`), M + PAD, ty + bl(11), 11, 'normal', C.text2);
-    const rcx = M + CW - PAD - 18, rcy = y + H / 2 - 3.5;
-    ring(rcx, rcy, 14.5, hasScore ? score : 0, scoreRgb, 2.6);
-    T(hasScore ? score.toFixed(1) : '-', rcx, rcy + 1.8, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'center' });
-    T('out of 100', rcx, rcy + 6.8, 8.5, 'normal', C.muted, { align: 'center' });
-    const bandTxt = getScoreBandLabel(score); const bw = chipWidth(bandTxt, 9.5);
-    chip(bandTxt, rcx - bw / 2, rcy + 18, { fill: scoreRgb, color: C.white, size: 9.5 });
-    y += H + GAP; }
-
-  // overview: junction median
-  { const H = 22; ensure(H + GAP); card(M, y, CW, H);
-    const med = junction && hasRecordedScore(junction.median) ? junction.median : null;
-    T('JUNCTION MEDIAN', M + PAD, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
-    T(med !== null ? med.toFixed(1) + ' / 100' : '-', M + PAD, y + PAD + 12, 17, 'bold', med !== null ? hexToRgbArray(scoreToColorHex(med)) : C.muted);
-    T(pdfSafeText(`${junction ? junction.ratingCount : 1} rating(s) of this junction in the last two years`), M + CW - PAD, y + PAD + 12, 9.5, 'normal', C.text2, { align: 'right' });
-    y += H + GAP; }
-
-  // map
-  if (mapImg) { const mapW = CW - 6, mapH = (mapImg.height / mapImg.width) * mapW, H = 3 + 10 + mapH + 3 + 8;
-    ensure(H + GAP); card(M, y, CW, H);
-    T('Location', M + PAD, y + 8, 12, 'bold', C.ink);
-    doc.addImage(mapImg.dataUrl, 'JPEG', M + 3, y + 11.5, mapW, mapH);
-    T(pdfSafeText(`${rec.point.lat.toFixed(5)}, ${rec.point.lng.toFixed(5)}`), M + PAD, y + 11.5 + mapH + 5.4, 9, 'normal', C.text2);
-    y += H + GAP; }
-
-  // parameters
-  T('Parameter breakdown', M, y + 6, 15, 'bold', C.ink);
-  T('Each score is multiplied by its weight. Lighting is left out when it could not be judged.', M, y + 12, 9.5, 'normal', C.text2);
-  y += 16.5;
-  JUNCTION_PARAMETERS.forEach(pm => {
-    const v = rec.scores[pm.id]; const has = hasRecordedScore(v);
-    const rgb = has ? hexToRgbArray(scoreToColorHex(v)) : C.muted;
-    const lv = pm.levels.find(l => l.score === v);
-    const textX = M + PAD + 23, textW = M + CW - PAD - 30 - textX;
-    const nameLines = wrap(pm.name, textW, 11.5, 'bold');
-    const levelLines = wrap(lv ? lv.title : 'Not rated', textW, 9.5, 'normal');
-    const critLines = lv && lv.criteria ? wrap(lv.criteria, textW, 9, 'normal') : [];
-    const note = String(rec.notes?.[pm.id] || '').trim();
-    const noteLines = note ? wrap(`Note: ${note}`, CW - 2 * PAD - 9, 9.5, 'normal') : [];
-    const noteH = noteLines.length ? noteLines.length * lh(9.5) + 5 : 0;
-    const upper = Math.max(nameLines.length * lh(11.5) + levelLines.length * lh(9.5) + critLines.length * lh(9) + 1, 11.2);
-    const H = 4.5 + upper + 5.2 + (noteH ? noteH + 3 : 0) + 4.5;
-    if (y + H > BOTTOM) { newPage(); T('Parameter breakdown (continued)', M, y + 6, 12, 'bold', C.ink); y += 10; }
-    card(M, y, CW, H, 3.2);
-    const top = y + 4.5;
-    doc.setFillColor(...rgb); doc.roundedRect(M + PAD, top, 19, 11.2, 5.6, 5.6, 'F');
-    T(has ? String(v) : '-', M + PAD + 9.5, top + 7.4, 11.5, 'bold', C.white, { align: 'center' });
-    let cur = top;
-    T(nameLines, textX, cur + bl(11.5), 11.5, 'bold', C.ink); cur += nameLines.length * lh(11.5);
-    T(levelLines, textX, cur + bl(9.5), 9.5, 'normal', C.text2); cur += levelLines.length * lh(9.5);
-    if (critLines.length) T(critLines, textX, cur + bl(9), 9, 'normal', C.muted);
-    T(has ? `${pm.weight}% weight` : 'left out', M + CW - PAD, top + bl(11.5), 9.5, 'bold', C.ink, { align: 'right' });
-    progress(textX, top + upper + 3.2, M + CW - PAD - textX, has ? v : 0, rgb);
-    if (noteH) { const ny = top + upper + 3.2 + 5; doc.setFillColor(...C.accentSoft); doc.roundedRect(M + PAD, ny, CW - 2 * PAD, noteH, 2.2, 2.2, 'F'); T(noteLines, M + PAD + 5, ny + 2.5 + bl(9.5), 9.5, 'normal', C.ink); }
-    y += H + 2.5;
-  });
-
-  // total
-  { const H = 24; ensure(H + GAP); card(M, y, CW, H);
-    doc.setFillColor(...C.accent); doc.roundedRect(M, y, 2.2, H, 1.1, 1.1, 'F');
-    T('WEIGHTED TOTAL', M + PAD + 1, y + PAD + bl(8.5), 8.5, 'bold', C.muted, { charSpace: 0.6 });
-    T(pdfSafeText(`${getScoreBandLabel(score)} junction safety`), M + PAD + 1, y + PAD + 10.2, 12, 'bold', C.ink);
-    T('/ 100', M + CW - PAD, y + PAD + 10.5, 10.5, 'normal', C.text2, { align: 'right' });
-    T(hasScore ? score.toFixed(1) : '-', M + CW - PAD - 13, y + PAD + 11, 23, 'bold', hasScore ? scoreRgb : C.muted, { align: 'right' });
-    progress(M + PAD + 1, y + H - PAD - 1, CW - 2 * PAD - 1, hasScore ? score : 0, hasScore ? scoreRgb : C.track, 2.4);
-    y += H + GAP; }
-
-  const method = `Junction scores use ${JUNCTION_PARAMETERS.length} parameters whose weights total 100%. A junction's score on the map is the median of its ratings from the last two years. Junction scores are kept separate from the city's street walkability score. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`;
-  const ml = wrap(method, CW, 9, 'normal'); ensure(ml.length * lh(9) + 4); T(ml, M, y + 2 + bl(9), 9, 'normal', C.text2);
-  for (let i = 1; i <= doc.getNumberOfPages(); i++) { doc.setPage(i); T('Walking Project  |  Mumbai State of Walking', PW / 2, PH - 13, 9, 'normal', C.muted, { align: 'center' }); }
-  const safeName = pdfSafeText(rec.junctionName || 'junction').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'junction';
-  doc.__reportFileName = `Junction-Safety-Report-Card_${safeName}_${String(rec.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`;
-  return doc;
+  return renderOnePageReport(JsPdf, R, renderReportLogoPng());
 }
 
 async function downloadJunctionReport(btn, id) {
@@ -13851,3 +13707,79 @@ async function manageBulkDelete() {
     renderManagePanel();
   }
 }
+
+// ---- Password helpers: show/hide, and a strong random password on sign-up ----
+function passwordToolsHtml(inputId, withSuggest) {
+  const id = escapeAttr(inputId);
+  return `<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <button type="button" id="${id}-show" onclick="togglePasswordVisible('${id}')" class="text-[11px] font-bold text-audit-slate underline">Show password</button>
+      ${withSuggest ? `<button type="button" onclick="suggestPassword('${id}')" class="inline-flex items-center gap-1 text-[11px] font-bold text-audit-ink bg-audit-accentSoft border border-audit-accent/60 rounded-full px-2.5 py-1 hover:bg-audit-accent transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+          Suggest a strong password</button>` : ''}
+      <button type="button" id="${id}-copy" onclick="copyPassword('${id}')" class="hidden text-[11px] font-bold text-audit-slate underline">Copy</button>
+    </div>
+    ${withSuggest ? `<p id="${id}-tip" class="hidden mt-1 text-[11px] text-audit-muted">Save this password in your phone or browser's password manager.</p>` : ''}`;
+}
+
+function togglePasswordVisible(inputId, forceShow) {
+  const input = byId(inputId);
+  const btn = byId(`${inputId}-show`);
+  if (!input) return;
+  const show = forceShow ?? input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? 'Hide password' : 'Show password';
+}
+
+// 16 random characters from an alphabet without look-alikes (no 0/O, 1/l/I), in groups of 4
+function generateStrongPassword() {
+  const sets = ['abcdefghijkmnopqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789'];
+  const all = sets.join('');
+  const rand = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+  let chars;
+  do {
+    chars = Array.from({ length: 16 }, () => all[rand(all.length)]);
+  } while (!sets.every(set => chars.some(c => set.includes(c))));
+  return chars.join('').replace(/(.{4})(?!$)/g, '$1-');
+}
+
+function suggestPassword(inputId) {
+  const input = byId(inputId);
+  if (!input) return;
+  input.value = generateStrongPassword();
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  togglePasswordVisible(inputId, true);
+  byId(`${inputId}-copy`)?.classList.remove('hidden');
+  byId(`${inputId}-tip`)?.classList.remove('hidden');
+  input.focus();
+  input.select?.();
+}
+
+async function copyPassword(inputId) {
+  const input = byId(inputId);
+  const btn = byId(`${inputId}-copy`);
+  if (!input || !input.value) return;
+  try { await navigator.clipboard.writeText(input.value); }
+  catch (_) { input.select?.(); try { document.execCommand('copy'); } catch (__) {} }
+  if (btn) { btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = 'Copy'; }, 1800); }
+}
+
+// ---- Header menu (leaderboard, about, language) ----
+function closeHeaderMenu() {
+  byId('header-menu')?.classList.add('hidden');
+  byId('header-menu-btn')?.setAttribute('aria-expanded', 'false');
+}
+function toggleHeaderMenu() {
+  const menu = byId('header-menu');
+  if (!menu) return;
+  const open = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !open);
+  byId('header-menu-btn')?.setAttribute('aria-expanded', String(open));
+  if (open) setTimeout(() => menu.querySelector('.hm-item')?.focus(), 0);
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest) return;
+  if (e.target.closest('#header-menu-btn')) { toggleHeaderMenu(); return; }
+  if (e.target.closest('#lang-menu [data-lang]')) { setTimeout(closeHeaderMenu, 120); return; }
+  if (!e.target.closest('#header-menu')) closeHeaderMenu();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !byId('header-menu')?.classList.contains('hidden')) { closeHeaderMenu(); byId('header-menu-btn')?.focus(); } });

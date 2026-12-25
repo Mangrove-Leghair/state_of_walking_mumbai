@@ -41,7 +41,7 @@
   <!-- Typography: Open Sans -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
   <script>
     try {
@@ -88,7 +88,7 @@
       --audit-surface: #FFFFFF;
       --audit-canvas: #F6F7F9;
       --audit-line: #E5E7EB;
-      --audit-font: 'Open Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --audit-font: 'Open Sans', 'Noto Sans Devanagari', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
 
     *, *::before, *::after {
@@ -604,14 +604,30 @@
       align-items: center;
       column-gap: 14px;
       padding: 0 24px;
-      grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
-      grid-template-areas: "brand nav . trophy info acct";
+      grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+      grid-template-areas: "brand nav . menu acct";
     }
 
     #top-bar-brand { grid-area: brand; min-width: 0; }
     #primary-nav { grid-area: nav; min-width: 0; align-self: stretch; display: flex; gap: 22px; margin-left: 14px; }
-    #header-leaderboard-btn { grid-area: trophy; }
-    #header-info-btn { grid-area: info; }
+    #menu-wrap { grid-area: menu; position: relative; }
+    #header-menu-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 999px;
+      background: rgba(255,255,255,0.1); color: #fff; transition: background 150ms ease, color 150ms ease; }
+    #header-menu-btn:hover, #header-menu-btn[aria-expanded="true"], #header-menu-btn.is-active { background: #FDC700; color: #14181F; }
+    #header-menu-btn:focus-visible { outline: 2px solid #FDC700; outline-offset: 2px; }
+    #header-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 2000; width: 230px; padding: 6px; border-radius: 14px;
+      background: #fff; border: 1px solid #E5E7EB; box-shadow: 0 12px 30px rgba(0,0,0,0.18); display: grid; gap: 2px; }
+    #header-menu.hidden { display: none; }
+    .hm-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 9px; font-size: 14px; font-weight: 700; color: #14181F; }
+    .hm-item svg, .hm-label svg { width: 18px; height: 18px; flex: none; }
+    .hm-item:hover { background: #F3F4F6; }
+    .hm-item.is-active { background: #FFF8D6; box-shadow: inset 0 0 0 1px #14181F; }
+    .hm-sep { height: 1px; background: #E5E7EB; margin: 4px 6px; }
+    .hm-label { display: flex; align-items: center; gap: 8px; padding: 6px 12px 2px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; color: #6B7280; text-transform: uppercase; }
+    #lang-menu { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px 6px 6px; }
+    .lang-opt { text-align: center; padding: 8px 4px; border-radius: 9px; font-size: 13px; font-weight: 700; color: #14181F; border: 1px solid #E5E7EB; }
+    .lang-opt:hover { background: #F3F4F6; }
+    .lang-opt.is-on { background: #FFF8D6; border-color: #14181F; }
     #header-account-btn { grid-area: acct; justify-self: end; }
 
     /* Desktop tabs: plain text with a yellow underline on the active one */
@@ -766,8 +782,8 @@
         min-height: 56px;
         padding: 0 10px;
         column-gap: 8px;
-        grid-template-columns: minmax(0, 1fr) auto auto auto;
-        grid-template-areas: "brand trophy info acct";
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas: "brand menu acct";
       }
       #primary-nav { display: none; }
       #header-account-label { display: none; }
@@ -999,7 +1015,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261224d" />
+  <link rel="stylesheet" href="tailwind.css?v=20261225c" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1050,18 +1066,31 @@
       <span id="header-admin-badge" class="hidden px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-audit-accent text-audit-ink">Admin</span>
     </button>
 
-    <button id="header-leaderboard-btn" type="button" onclick="guardLeaveAuditForm(() => switchView('leaderboard'), Boolean(currentSession?.isEditingSavedEntry))" title="Leaderboard: top contributors" aria-label="Leaderboard"
-      class="inline-flex w-9 h-9 rounded-full bg-white/10 hover:bg-audit-accent hover:text-audit-ink text-white items-center justify-center transition shrink-0">
-      <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"></path>
-        <path d="M17 6h2.5a1.5 1.5 0 0 1 1.5 1.5V8a4 4 0 0 1-4 4"></path><path d="M7 6H4.5A1.5 1.5 0 0 0 3 7.5V8a4 4 0 0 0 4 4"></path>
-      </svg>
-    </button>
-
-    <button id="header-info-btn" type="button" onclick="guardLeaveAuditForm(() => switchView('about'), Boolean(currentSession?.isEditingSavedEntry))" title="About the Walking Project and this tool" aria-label="About"
-      class="inline-flex w-9 h-9 rounded-full bg-white/10 hover:bg-audit-accent hover:text-audit-ink text-white text-sm font-extrabold items-center justify-center transition shrink-0">
-      i
-    </button>
+    <!-- Menu: leaderboard, about and language -->
+    <div id="menu-wrap">
+      <button id="header-menu-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="header-menu" aria-label="Menu" title="Menu">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"></path><path d="M4 12h16"></path><path d="M4 17h16"></path></svg>
+      </button>
+      <div id="header-menu" class="hidden" role="menu" aria-label="Menu">
+        <button id="header-leaderboard-btn" type="button" role="menuitem" class="hm-item" onclick="closeHeaderMenu(); guardLeaveAuditForm(() => switchView('leaderboard'), Boolean(currentSession?.isEditingSavedEntry))">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"></path>
+            <path d="M17 6h2.5a1.5 1.5 0 0 1 1.5 1.5V8a4 4 0 0 1-4 4"></path><path d="M7 6H4.5A1.5 1.5 0 0 0 3 7.5V8a4 4 0 0 0 4 4"></path>
+          </svg>
+          <span>Leaderboard</span>
+        </button>
+        <button id="header-info-btn" type="button" role="menuitem" class="hm-item" onclick="closeHeaderMenu(); guardLeaveAuditForm(() => switchView('about'), Boolean(currentSession?.isEditingSavedEntry))">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg>
+          <span>About</span>
+        </button>
+        <div class="hm-sep" role="separator"></div>
+        <div class="hm-label" data-no-i18n>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"></path></svg>
+          Language · भाषा
+        </div>
+        <div id="lang-menu" role="group" aria-label="Language" data-no-i18n></div>
+      </div>
+    </div>
 
   </header>
 
@@ -2146,7 +2175,7 @@
             </section>
             <section class="space-y-2">
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">Services we rely on</h2>
-              <p>The site is hosted on GitHub Pages and stores data with Supabase. Map tiles come from Esri and OpenStreetMap, fonts from Google Fonts, and code libraries from unpkg, jsDelivr and cdnjs. Like any website, these services receive your IP address and browser details when they send you files. They handle that under their own privacy policies. If you use the address search on Submit rating, the text you type is sent to Ola Maps (or OpenStreetMap's Nominatim service) to find the place, and the two points are sent to Ola Maps (or the OSRM routing service) to draw the road between them. We don't store what you search for.</p>
+              <p>The site is hosted on GitHub Pages and stores data with Supabase. Map tiles come from OpenStreetMap (street map) and Esri (satellite view), fonts from Google Fonts, and code libraries from unpkg, jsDelivr and cdnjs. Like any website, these services receive your IP address and browser details when they send you files. They handle that under their own privacy policies. If you use the address search on Submit rating, the text you type is sent to Ola Maps (or OpenStreetMap's Nominatim service) to find the place, and the two points are sent to Ola Maps (or the OSRM routing service) to draw the road between them. We don't store what you search for.</p>
             </section>
             <section class="space-y-2">
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">How we use the data</h2>
@@ -2444,6 +2473,7 @@
     </form>
   </div>
 
-  <script src="app.js?v=20261224d"></script>
+  <script src="i18n.js?v=20261225c"></script>
+  <script src="app.js?v=20261225c"></script>
 </body>
 </html>

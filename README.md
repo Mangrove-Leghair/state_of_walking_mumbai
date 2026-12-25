@@ -41,6 +41,8 @@ Each parameter is scored 0–100; the total is the weighted sum. Roads with seve
 |---|---|
 | `index.html` | Page layout and content |
 | `app.js` | All the site's code |
+| `i18n.js` | Language switcher (English, मराठी, हिन्दी) and the code that swaps the text |
+| `i18n-mr.js`, `i18n-hi.js` | Marathi and Hindi translations, one entry per English sentence |
 | `logo.png` | Walking Project logo (also drawn on certificates) |
 | `tailwind.css` | Compiled styles |
 | `neighbourhoods.json` | Neighbourhood suggestions |
@@ -53,12 +55,21 @@ Libraries load from CDNs: Leaflet, Supabase, jsPDF and Google Fonts.
 
 After changing `app.js` or `tailwind.css`, bump the `?v=` number where `index.html` loads them, so browsers fetch the new copy.
 
+## Languages
+
+The globe button in the header switches between English, Marathi and Hindi; the choice is remembered in the browser. The site is written in English and `i18n.js` swaps each English sentence for its translation as the page draws it. Each translation file is loaded only when someone picks that language.
+
+- **To correct a translation:** open `i18n-mr.js` or `i18n-hi.js`, find the English sentence on the left and change the text on the right. Keep every `{0}`, `{1}`…: they stand for numbers and month names.
+- **New text in the site:** add the English sentence and its translation to both files. Text with no entry stays in English, so nothing breaks.
+- **What stays in English:** names people type (roads, neighbourhoods, reviewers, notes), the admin Manage tab and admin tools, and the PDF report cards.
+- The current translations are a first draft and should be checked by native speakers.
+
 ## Development
 
 - **Run locally:** `python3 -m http.server 8000`, then open `http://localhost:8000`.
 - **Deploy:** put the site files in the root of the GitHub Pages branch, then hard-refresh.
 - **Styles:** after adding new Tailwind classes, run `npm install` once, then `npm run build:css`. Don't build class names from pieces (like `"text-" + colour`).
-- **Base map:** Esri World Street Map (no key). Esri has Mumbai detail up to zoom 17, so the map enlarges zoom-17 tiles beyond that (up to zoom 20) instead of showing grey "Map data not yet available" squares.
+- **Base map:** OpenStreetMap standard tiles (no key, attribution shown on the map), real detail up to zoom 19, enlarged to zoom 20. The satellite view uses Esri World Imagery. Report-card maps use the same OpenStreetMap tiles.
 - **Database:** street audits are saved to the `road_audits` table and junction audits to `junction_audits` in Supabase (the full submission is in `audit_json`). Address search and routes use Ola Maps (key in `app.js`), falling back to OpenStreetMap. Access rules live in `supabase-setup.sql`; the anon key in the page is public by design.
 
 ## Domain

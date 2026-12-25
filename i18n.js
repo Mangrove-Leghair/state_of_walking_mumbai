@@ -1,0 +1,208 @@
+// Languages: English, Marathi and Hindi.
+//
+// The site is written in English. This file swaps visible English text for the
+// chosen language as the page draws it, using the dictionaries in i18n-data.js
+// (one place to review and correct every translation). Text not in the
+// dictionary stays in English. Names people type (roads, reviewers, notes) are
+// never in the dictionary, so they are left as written.
+//
+// A dictionary key is the English text with spaces tidied. Numbers in a key are
+// written {0}, {1}… so one entry covers "3 of 9 scored" and "7 of 9 scored".
+(function () {
+  const LANGS = [
+    { id: 'en', short: 'EN', name: 'English' },
+    { id: 'mr', short: 'मरा', name: 'मराठी' },
+    { id: 'hi', short: 'हिं', name: 'हिन्दी' }
+  ];
+  const DATA = (window.SOW_I18N = window.SOW_I18N || {});
+  const VERSION = (document.currentScript && (document.currentScript.src.match(/[?&]v=([^&]+)/) || [])[1]) || '1';
+  // Each language's dictionary is its own file, loaded only when someone picks that language.
+  const loading = {};
+  function ensureDict(id) {
+    if (id === 'en' || DATA[id]) return Promise.resolve();
+    if (!loading[id]) loading[id] = new Promise((resolve) => {
+      const sc = document.createElement('script');
+      sc.src = `i18n-${id}.js?v=${VERSION}`;
+      sc.onload = () => resolve();
+      sc.onerror = () => { delete loading[id]; resolve(); };
+      document.head.appendChild(sc);
+    });
+    return loading[id];
+  }
+  const ATTRS = ['placeholder', 'aria-label', 'title', 'data-hint', 'data-zhint', 'aria-description'];
+  // Admin screens stay in English; so do the map's attribution and anything marked data-no-i18n.
+  const SKIP = 'script,style,textarea,code,pre,svg,[data-no-i18n],.manage-keep,#manage-panel,.leaflet-control-attribution';
+
+  let lang = 'en';
+  try { lang = localStorage.getItem('sow_lang') || 'en'; } catch (_) {}
+  if (!LANGS.some(l => l.id === lang)) lang = 'en';
+
+  const origText = new WeakMap();   // text node -> its English
+  const origAttr = new WeakMap();   // element -> { attribute: English }
+  // Numbers and month names are "slots": a key holds {0}, {1}… in their place.
+  const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const MONTH_RE = '(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)';
+  const SLOT = new RegExp('\\d+(?:[.,]\\d+)*|\\b' + MONTH_RE + '\\b', 'g');
+  const MONTHS = {
+    mr: ['जानेवारी', 'फेब्रुवारी', 'मार्च', 'एप्रिल', 'मे', 'जून', 'जुलै', 'ऑगस्ट', 'सप्टेंबर', 'ऑक्टोबर', 'नोव्हेंबर', 'डिसेंबर'],
+    hi: ['जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर']
+  };
+  const tidy = s => String(s).replace(/\s+/g, ' ').trim();
+  const has = (d, k) => Object.prototype.hasOwnProperty.call(d, k);
+  function slotValue(v) {
+    if (/^\d/.test(v)) return v;
+    const i = MONTHS_EN.findIndex(m => m.slice(0, 3) === v.slice(0, 3));
+    return i >= 0 && MONTHS[lang] ? MONTHS[lang][i] : v;
+  }
+
+  function exact(key) {
+    const dict = DATA[lang];
+    if (!dict || !key) return null;
+    if (has(dict, key)) return dict[key];
+    const slots = key.match(SLOT);
+    if (slots) {
+      let i = 0;
+      const tpl = key.replace(SLOT, () => `{${i++}}`);
+      if (has(dict, tpl)) return dict[tpl].replace(/\{(\d+)\}/g, (m, n) => slots[Number(n)] !== undefined ? slotValue(slots[Number(n)]) : m);
+    }
+    // ALL-CAPS labels such as "EVENING"
+    if (/^[A-Z][A-Z\s&'-]+$/.test(key)) {
+      const tc = key.charAt(0) + key.slice(1).toLowerCase();
+      if (has(dict, tc)) return dict[tc];
+    }
+    return null;
+  }
+
+  // Exact text first; then a few patterns; then pieces joined by " · ", " | " or ": ".
+  function lookup(en) {
+    if (lang === 'en' || !DATA[lang]) return null;
+    const key = tidy(en);
+    if (!key || !/[A-Za-z]/.test(key)) return null;
+    const hit = exact(key);
+    if (hit !== null) return hit;
+    let m = key.match(/^(.+) Notes$/);
+    if (m && exact(m[1]) !== null) return `${exact(m[1])} ${lang === 'mr' ? 'टीप' : 'नोट'}`;
+    m = key.match(/^(.+) \((Low|Medium|High) Density\)$/);
+    if (m && exact(m[1]) !== null) return `${exact(m[1])} (${exact(m[2] + ' Density') ?? m[2]})`;
+    const parts = key.split(/( · | \| |: )/);
+    if (parts.length > 1) {
+      let changed = false;
+      const out = parts.map(p => {
+        if (/^( · | \| |: )$/.test(p)) return p;
+        const tr = exact(p.trim());
+        if (tr !== null) { changed = true; return tr; }
+        return p;
+      }).join('');
+      if (changed) return out;
+    }
+    return null;
+  }
+
+  function t(en) { return lang === 'en' ? en : (lookup(en) ?? en); }
+
+  function skipped(el) { return !el || (el.closest && el.closest(SKIP)); }
+
+  function doText(node) {
+    if (skipped(node.parentElement)) return;
+    let en = origText.get(node);
+    const cur = node.nodeValue;
+    // The page changed this text since we translated it: the new value is English again.
+    if (en === undefined || (cur !== en && cur !== node.__sowShown)) { en = cur; origText.set(node, en); }
+    let out = en;
+    if (lang !== 'en') {
+      const tr = lookup(en);
+      if (tr !== null) {
+        const lead = en.match(/^\s*/)[0], trail = en.match(/\s*$/)[0];
+        out = lead + tr + trail;
+      }
+    }
+    node.__sowShown = out;
+    if (cur !== out) node.nodeValue = out;
+  }
+
+  function doAttrs(el) {
+    if (skipped(el)) return;
+    let saved = origAttr.get(el);
+    for (const a of ATTRS) {
+      if (!el.hasAttribute(a)) continue;
+      const cur = el.getAttribute(a);
+      if (!saved) { saved = {}; origAttr.set(el, saved); }
+      const shownKey = '__sow_' + a;
+      if (saved[a] === undefined || (cur !== saved[a] && cur !== el[shownKey])) saved[a] = cur;
+      const out = lang === 'en' ? saved[a] : (lookup(saved[a]) ?? saved[a]);
+      el[shownKey] = out;
+      if (cur !== out) el.setAttribute(a, out);
+    }
+  }
+
+  function walk(root) {
+    if (!root) return;
+    if (root.nodeType === 3) { doText(root); return; }
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    if (root.nodeType === 1) { if (skipped(root)) return; doAttrs(root); }
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: n => (n.nodeType === 1 && n.matches(SKIP)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    let n;
+    while ((n = tw.nextNode())) { if (n.nodeType === 3) doText(n); else doAttrs(n); }
+  }
+
+  // Translate whatever the page draws, as it draws it.
+  let busy = false;
+  const queue = new Set();
+  const flush = () => {
+    busy = true;
+    try { queue.forEach(n => { if (n.isConnected) walk(n); }); } finally { queue.clear(); busy = false; }
+  };
+  const mo = new MutationObserver(muts => {
+    if (busy) return;
+    for (const m of muts) {
+      if (m.type === 'characterData') queue.add(m.target);
+      else if (m.type === 'attributes') queue.add(m.target);
+      else m.addedNodes.forEach(n => queue.add(n));
+    }
+    flush();
+  });
+
+  async function setLang(id) {
+    if (!LANGS.some(l => l.id === id)) return;
+    await ensureDict(id);
+    lang = id;
+    try { localStorage.setItem('sow_lang', id); } catch (_) {}
+    document.documentElement.lang = id;
+    document.documentElement.dataset.lang = id;
+    busy = true;
+    try { walk(document.body); } finally { busy = false; }
+    renderSwitcher();
+    try { window.dispatchEvent(new CustomEvent('sow:lang', { detail: id })); } catch (_) {}
+  }
+
+  // ---- the language choices in the header menu ----
+  function renderSwitcher() {
+    const box = document.getElementById('lang-menu');
+    if (box) {
+      box.innerHTML = LANGS.map(l => `<button type="button" role="menuitemradio" aria-checked="${l.id === lang}" data-lang="${l.id}" lang="${l.id}"
+        class="lang-opt${l.id === lang ? ' is-on' : ''}">${l.name}</button>`).join('');
+    }
+  }
+  document.addEventListener('click', e => {
+    const opt = e.target.closest && e.target.closest('#lang-menu [data-lang]');
+    if (opt) setLang(opt.dataset.lang);
+  });
+
+  function start() {
+    document.documentElement.lang = lang;
+    document.documentElement.dataset.lang = lang;
+    renderSwitcher();
+    mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  if (lang !== 'en') {
+    const want = lang;
+    lang = 'en';
+    ensureDict(want).then(() => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setLang(want)); else setLang(want); });
+  }
+
+  window.sowI18n = { t, setLang, get lang() { return lang; }, LANGS, lookup };
+  window.t = t;
+})();
