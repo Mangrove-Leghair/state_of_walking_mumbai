@@ -12138,9 +12138,22 @@ function initMobilePullToReload() {
       label.textContent = ready ? 'Release to reload' : 'Pull down to reload';
     };
 
+    // Pulling on the map pans it; it must not reload. Same for anything inside a panel that has
+    // been scrolled down (pulling there scrolls the panel back up).
+    const startsOutsideUi = target => {
+      const el = target && target.nodeType === 1 ? target : target && target.parentElement;
+      if (!el || !el.closest) return false;
+      if (el.closest('.leaflet-container, #road-audit-map, #audit-map, canvas, [data-no-ptr]')) return true;
+      for (let n = el; n && n !== document.body; n = n.parentElement) {
+        if (n.scrollTop > 0) return true;
+      }
+      return false;
+    };
+
     document.addEventListener('touchstart', e => {
       if (isRefreshing || !e.touches || e.touches.length !== 1) return;
       if (!isAtTop()) return;
+      if (startsOutsideUi(e.target)) { tracking = false; return; }
       startY = e.touches[0].clientY;
       pullDistance = 0;
       tracking = true;
