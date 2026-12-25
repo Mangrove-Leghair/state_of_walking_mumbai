@@ -2544,12 +2544,15 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
 // whole road (both sides similar) counts for both.
 function partSideMedians(part, recs) {
   const ll = Array.isArray(part?.latlngs) ? part.latlngs : [];
-  if (ll.length < 2 || !recs.some(r => r.side)) return { hasSides: false };
+  if (ll.length < 2 || !recs.some(r => hasRecordedScore(r.score))) return { hasSides: false };
   const a = ll[0], b = ll[ll.length - 1];
   const dx = (b.lng - a.lng) * Math.cos(a.lat * Math.PI / 180), dy = b.lat - a.lat;
   const L = Math.hypot(dx, dy) || 1;
   const leftVec = [-dy / L, dx / L];
   const isLeft = code => (SIDE_VEC[code][0] * leftVec[0] + SIDE_VEC[code][1] * leftVec[1]) > 0;
+  // Every road shows both footpaths; until a side is rated on its own, both carry the same ratings
+  const geoLeft = Object.keys(SIDE_VEC).reduce((best, c) => (SIDE_VEC[c][0] * leftVec[0] + SIDE_VEC[c][1] * leftVec[1]) > (SIDE_VEC[best][0] * leftVec[0] + SIDE_VEC[best][1] * leftVec[1]) ? c : best, 'N');
+  const fromWhole = !recs.some(r => r.side && SIDE_VEC[r.side]);
   const left = [], right = [];
   let leftCode = null, rightCode = null;
   recs.forEach(r => {
@@ -2558,9 +2561,9 @@ function partSideMedians(part, recs) {
     if (isLeft(r.side)) { left.push(r.score); leftCode = leftCode || r.side; }
     else { right.push(r.score); rightCode = rightCode || r.side; }
   });
-  leftCode = leftCode || SIDE_OPPOSITE[rightCode] || null;
-  rightCode = rightCode || SIDE_OPPOSITE[leftCode] || null;
-  return { hasSides: true, sideLeft: { code: leftCode, median: computeMedian(left), count: left.length },
+  leftCode = leftCode || SIDE_OPPOSITE[rightCode] || geoLeft;
+  rightCode = rightCode || SIDE_OPPOSITE[leftCode] || SIDE_OPPOSITE[geoLeft];
+  return { hasSides: true, sidesFromWhole: fromWhole, sideLeft: { code: leftCode, median: computeMedian(left), count: left.length },
            sideRight: { code: rightCode, median: computeMedian(right), count: right.length } };
 }
 
@@ -3748,7 +3751,7 @@ function renderPolylinesOnMap(slotFilter) {
 }
 
 function sidePopupHtml(part) {
-  if (!part || !part.hasSides) return '';
+  if (!part || !part.hasSides || part.sidesFromWhole) return '';
   const row = side => {
     const v = side && hasRecordedScore(side.median) ? Number(side.median) : null;
     const name = side && SIDE_CHIP[side.code] ? `Footpath ${SIDE_CHIP[side.code].toLowerCase()}` : 'Other footpath';
@@ -4805,8 +4808,129 @@ function monsoonReportLine(m) {
   return { score: computeMonsoonScore(mm), text: parts.filter(Boolean).join('  ·  ') };
 }
 
-function renderOnePageReport(JsPdf, R, logoPng) {
-  const doc = new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+
+// ---- Report cards in Marathi and Hindi ----
+// Translate the card's text through the site's dictionaries; names people typed stay as written.
+function translateReport(R) {
+  const t = s => (s === null || s === undefined || s === '') ? s : window.sowI18n.t(String(s));
+  return {
+    ...R,
+    docTitle: R.docTitle, kicker: t(R.kicker), subline: t(R.subline),
+    chips: (R.chips || []).map(t), mapTitle: t(R.mapTitle),
+    details: R.details.map(([k, v]) => [t(k), t(v)]),
+    median: { ...R.median, label: t(R.median.label), sub: t(R.median.sub) },
+    slots: (R.slots || []).map(sl => ({ ...sl, label: t(sl.label) })),
+    paramsTitle: t(R.paramsTitle),
+    params: R.params.map(p => ({ ...p, name: t(p.name), level: t(p.level), right: t(p.right) })),
+    monsoon: R.monsoon ? { ...R.monsoon, text: R.monsoon.text.split('  ·  ').map(t).join('  ·  ') } : null,
+    others: R.others ? { ...R.others, title: t(R.others.title), rows: R.others.rows.map(r => ({ ...r, slot: t(r.slot), date: t(r.date) })) } : null,
+    method: t(R.method)
+  };
+}
+
+function loadImageEl(src) {
+  return new Promise(resolve => { const im = new Image(); im.onload = () => resolve(im); im.onerror = () => resolve(null); im.src = src; });
+}
+async function loadReportFonts() {
+  if (!document.fonts || !document.fonts.load) return;
+  try {
+    await Promise.all(['400', '700', 'italic 400'].flatMap(w => [
+      document.fonts.load(`${w} 20px "Noto Sans Devanagari"`, 'नमस्ते'),
+      document.fonts.load(`${w} 20px "Open Sans"`, 'Aa')
+    ]));
+  } catch (_) {}
+}
+
+// The small part of jsPDF's drawing API that the report card uses, drawn on a canvas in millimetres.
+class CanvasReportDoc {
+  constructor(images) {
+    this.S = 8; // pixels per millimetre (about 200 dpi)
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = Math.round(210 * this.S);
+    this.canvas.height = Math.round(297 * this.S);
+    this.ctx = this.canvas.getContext('2d');
+    this.ctx.fillStyle = '#FFFFFF';
+    this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    this.ctx.textBaseline = 'alphabetic';
+    this.images = images || {};
+    this.size = 10; this.style = 'normal'; this.lhf = 1.25; this.lw = 0.2;
+    this.fill = '#000'; this.stroke = '#000'; this.textColor = '#000';
+    this.internal = { pageSize: { getWidth: () => 210, getHeight: () => 297 } };
+  }
+  setProperties() {}
+  setLineHeightFactor(f) { this.lhf = f; }
+  setFont(_, style) { this.style = style || 'normal'; }
+  setFontSize(pt) { this.size = pt; }
+  setTextColor(r, g, b) { this.textColor = `rgb(${r},${g},${b})`; }
+  setFillColor(r, g, b) { this.fill = `rgb(${r},${g},${b})`; }
+  setDrawColor(r, g, b) { this.stroke = `rgb(${r},${g},${b})`; }
+  setLineWidth(w) { this.lw = w; }
+  setLineCap(c) { this.ctx.lineCap = c === 'round' ? 'round' : 'butt'; }
+  _font() {
+    const px = this.size * 0.3528 * this.S;
+    const weight = /bold/.test(this.style) ? 700 : 400;
+    const italic = /italic/.test(this.style) ? 'italic ' : '';
+    this.ctx.font = `${italic}${weight} ${px}px "Open Sans", "Noto Sans Devanagari", Arial, sans-serif`;
+  }
+  getTextWidth(t) { this._font(); return this.ctx.measureText(String(t)).width / this.S; }
+  splitTextToSize(text, w) {
+    const out = [];
+    String(text).split('\n').forEach(par => {
+      let line = '';
+      par.split(/\s+/).forEach(word => {
+        const tryLine = line ? `${line} ${word}` : word;
+        if (line && this.getTextWidth(tryLine) > w) { out.push(line); line = word; } else line = tryLine;
+      });
+      out.push(line);
+    });
+    return out;
+  }
+  text(txt, x, y, opts = {}) {
+    const lines = Array.isArray(txt) ? txt : [txt];
+    this._font();
+    const ctx = this.ctx;
+    ctx.fillStyle = this.textColor;
+    const lh = this.size * 0.3528 * this.lhf;
+    lines.forEach((ln, i) => {
+      const str = String(ln);
+      const w = ctx.measureText(str).width / this.S;
+      let xx = x;
+      if (opts.align === 'right') xx = x - w;
+      else if (opts.align === 'center') xx = x - w / 2;
+      ctx.fillText(str, xx * this.S, (y + i * lh) * this.S);
+    });
+  }
+  _path(style) {
+    const ctx = this.ctx;
+    if (style === 'F' || style === 'FD' || style === 'DF') { ctx.fillStyle = this.fill; ctx.fill(); }
+    if (!style || style === 'S' || style === 'FD' || style === 'DF') { ctx.strokeStyle = this.stroke; ctx.lineWidth = this.lw * this.S; ctx.stroke(); }
+  }
+  roundedRect(x, y, w, h, rx, ry, style) {
+    const S = this.S, ctx = this.ctx;
+    ctx.beginPath();
+    ctx.roundRect(x * S, y * S, w * S, h * S, Math.min(rx, w / 2, h / 2) * S);
+    this._path(style);
+  }
+  rect(x, y, w, h, style) { const S = this.S; this.ctx.beginPath(); this.ctx.rect(x * S, y * S, w * S, h * S); this._path(style); }
+  circle(x, y, r, style) { const S = this.S; this.ctx.beginPath(); this.ctx.arc(x * S, y * S, r * S, 0, Math.PI * 2); this._path(style); }
+  line(x1, y1, x2, y2) { const S = this.S; this.ctx.beginPath(); this.ctx.moveTo(x1 * S, y1 * S); this.ctx.lineTo(x2 * S, y2 * S); this.ctx.strokeStyle = this.stroke; this.ctx.lineWidth = this.lw * this.S; this.ctx.stroke(); }
+  addImage(src, _type, x, y, w, h) { const im = this.images[src]; if (im) this.ctx.drawImage(im, x * this.S, y * this.S, w * this.S, h * this.S); }
+}
+
+async function renderOnePageReport(JsPdf, R, logoPng) {
+  // Marathi and Hindi (and names typed in Devanagari) are drawn on a page-sized canvas, where the
+  // browser shapes the script correctly; the page then goes into the PDF as one image.
+  const lang = (window.sowI18n && window.sowI18n.lang) || 'en';
+  if (lang !== 'en') R = translateReport(R);
+  const needsCanvas = lang !== 'en' || /[^\x00-\u024F\u2010-\u2026\u2192\u00D7\u2212\u03A3]/.test(JSON.stringify(R));
+  const L = s => (lang === 'en' || !window.sowI18n) ? s : window.sowI18n.t(s);
+  const safe = needsCanvas ? (v => String(v ?? '').replace(/[ \t]+/g, ' ').trim()) : pdfSafeText;
+  const images = {};
+  if (needsCanvas) {
+    await loadReportFonts();
+    for (const src of [logoPng, R.mapImg && R.mapImg.dataUrl].filter(Boolean)) images[src] = await loadImageEl(src);
+  }
+  const doc = needsCanvas ? new CanvasReportDoc(images) : new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   try { doc.setProperties({ title: R.docTitle, subject: R.subject, author: 'Walking Project', creator: 'Mumbai State of Walking' }); doc.setLineHeightFactor(1.25); } catch (_) {}
   const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight();
   const M = 12, CW = PW - 2 * M, BOTTOM = PH - 13;
@@ -4814,8 +4938,8 @@ function renderOnePageReport(JsPdf, R, logoPng) {
   const font = (size, style, rgb) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); doc.setTextColor(rgb[0], rgb[1], rgb[2]); };
   const T = (txt, x, yy, size, style, rgb, opts) => { font(size, style, rgb); doc.text(txt, x, yy, opts); };
   const width = (txt, size, style) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); return doc.getTextWidth(txt); };
-  const fit = (txt, w, size, style) => { let s = pdfSafeText(txt); if (width(s, size, style) <= w) return s; while (s.length > 1 && width(s + '...', size, style) > w) s = s.slice(0, -1); return s.trimEnd() + '...'; };
-  const wrap = (txt, w, size, style) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); return doc.splitTextToSize(pdfSafeText(txt), w); };
+  const fit = (txt, w, size, style) => { let s = safe(txt); if (width(s, size, style) <= w) return s; while (s.length > 1 && width(s + '...', size, style) > w) s = s.slice(0, -1); return s.trimEnd() + '...'; };
+  const wrap = (txt, w, size, style) => { doc.setFont('helvetica', style || 'normal'); doc.setFontSize(size); return doc.splitTextToSize(safe(txt), w); };
   const card = (x, yy, w, h) => { doc.setFillColor(...C.white); doc.setDrawColor(...C.line); doc.setLineWidth(0.3); doc.roundedRect(x, yy, w, h, 2.8, 2.8, 'FD'); doc.setLineWidth(0.2); };
   const bar = (x, yy, w, pct, rgb, h = 1.6) => { doc.setFillColor(...C.track); doc.roundedRect(x, yy, w, h, h / 2, h / 2, 'F'); if (pct > 0) { doc.setFillColor(...rgb); doc.roundedRect(x, yy, Math.max(h, w * Math.min(100, pct) / 100), h, h / 2, h / 2, 'F'); } };
   const col = v => hasRecordedScore(v) ? hexToRgbArray(scoreToColorHex(Number(v))) : C.muted;
@@ -4827,7 +4951,7 @@ function renderOnePageReport(JsPdf, R, logoPng) {
   const noteW = CW - 19 - 33;
   const notesFor = maxLines => R.params.map(p => {
     if (!p.note) return [];
-    const lines = wrap(`Note: ${p.note}`, noteW, 7.5, 'italic');
+    const lines = wrap(`${L('Note')}: ${p.note}`, noteW, 7.5, 'italic');
     if (lines.length <= maxLines) return lines;
     const keep = lines.slice(0, maxLines);
     keep[maxLines - 1] = fit(keep[maxLines - 1] + ' ' + lines.slice(maxLines).join(' '), noteW, 7.5, 'italic');
@@ -4848,7 +4972,7 @@ function renderOnePageReport(JsPdf, R, logoPng) {
       used += NOTE_LH + 0.6;
       return l;
     });
-    if (R.params.some((p, i) => p.note && wrap(`Note: ${p.note}`, noteW, 7.5, 'italic').length > 1)) notesCut = true;
+    if (R.params.some((p, i) => p.note && wrap(`${L('Note')}: ${p.note}`, noteW, 7.5, 'italic').length > 1)) notesCut = true;
   }
   const leftover = avail - notesH(noteLines) - (notesCut ? 4 : 0);
   const otherRows = R.others && R.others.rows.length > 1 ? Math.max(0, Math.min(R.others.rows.length, Math.floor((leftover - 13) / 4.6))) : 0;
@@ -4859,8 +4983,8 @@ function renderOnePageReport(JsPdf, R, logoPng) {
     if (logoPng) doc.addImage(logoPng, 'PNG', M, y, S, S); else { doc.setFillColor(...C.accent); doc.roundedRect(M, y, S, S, 2.6, 2.6, 'F'); }
     T('MUMBAI', M + S + 3, y + 4.6, 12.5, 'bold', C.ink, { charSpace: 0.45 });
     T('STATE OF WALKING', M + S + 3, y + 8.9, 7.2, 'bold', C.amber, { charSpace: 0.6 });
-    T(pdfSafeText(R.kicker), PW - M, y + 4.4, 10, 'bold', C.ink, { align: 'right' });
-    T(pdfSafeText(`${R.subject}  ·  made ${new Date().toLocaleDateString('en-IN', { dateStyle: 'medium' })}`), PW - M, y + 8.9, 7.5, 'normal', C.muted, { align: 'right' });
+    T(safe(R.kicker), PW - M, y + 4.4, 10, 'bold', C.ink, { align: 'right' });
+    T(safe(`${R.subject}  ·  ${L('made')} ${new Date().toLocaleDateString(lang === 'en' ? 'en-IN' : `${lang}-IN-u-nu-latn`, { dateStyle: 'medium' })}`), PW - M, y + 8.9, 7.5, 'normal', C.muted, { align: 'right' });
     y += S + 3;
     doc.setDrawColor(...C.line); doc.setLineWidth(0.3); doc.line(M, y, PW - M, y);
     doc.setDrawColor(...C.accent); doc.setLineWidth(0.9); doc.line(M, y, M + 20, y); doc.setLineWidth(0.2);
@@ -4887,8 +5011,8 @@ function renderOnePageReport(JsPdf, R, logoPng) {
       for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + 2 * Math.PI * pct / 100 * (i / steps); const p = { x: ringX + r * Math.cos(a), y: cy + r * Math.sin(a) }; if (prev) doc.line(prev.x, prev.y, p.x, p.y); prev = p; } }
     doc.setLineWidth(0.2); doc.setLineCap('butt');
     T(has(sc) ? Number(sc).toFixed(1) : '-', ringX, cy + 1.6, 17, 'bold', has(sc) ? rgb : C.muted, { align: 'center' });
-    T('out of 100', ringX, cy + 5.6, 6.5, 'normal', C.muted, { align: 'center' });
-    const band = getScoreBandLabel(sc); const bw = width(band, 8, 'bold') + 6;
+    T(L('out of 100'), ringX, cy + 5.6, 6.5, 'normal', C.muted, { align: 'center' });
+    const band = L(getScoreBandLabel(sc)); const bw = width(band, 8, 'bold') + 6;
     doc.setFillColor(...(has(sc) ? rgb : C.muted)); doc.roundedRect(ringX - bw / 2, cy + r + 2.2, bw, 5, 2.5, 2.5, 'F');
     T(band, ringX, cy + r + 5.8, 8, 'bold', C.white, { align: 'center' });
     y += H + 3; }
@@ -4898,13 +5022,13 @@ function renderOnePageReport(JsPdf, R, logoPng) {
     card(M, y, LW, H);
     T(R.mapTitle, M + 4, y + 5.6, 9.5, 'bold', C.ink);
     if (R.mapImg) { const iw = LW - 6, ih = Math.min(H - 16, iw * R.mapImg.height / R.mapImg.width); doc.addImage(R.mapImg.dataUrl, 'JPEG', M + 3, y + 8, iw, ih); }
-    else T('Map unavailable', M + LW / 2, y + H / 2, 9, 'normal', C.muted, { align: 'center' });
+    else T(L('Map unavailable'), M + LW / 2, y + H / 2, 9, 'normal', C.muted, { align: 'center' });
     T(fit(R.mapCaption || '', LW - 8, 7.5, 'normal'), M + 4, y + H - 2.8, 7.5, 'normal', C.text2);
     card(RX, y, RW, H);
     let ry = y + 5.6;
-    T('Details', RX + 4, ry, 9.5, 'bold', C.ink); ry += 4.6;
+    T(L('Details'), RX + 4, ry, 9.5, 'bold', C.ink); ry += 4.6;
     R.details.forEach(([k, v]) => {
-      T(pdfSafeText(k), RX + 4, ry, 7.5, 'normal', C.muted);
+      T(safe(k), RX + 4, ry, 7.5, 'normal', C.muted);
       T(fit(v, RW - 34, 7.5, 'bold'), RX + RW - 4, ry, 7.5, 'bold', C.ink, { align: 'right' });
       ry += 4.1;
     });
@@ -4915,7 +5039,7 @@ function renderOnePageReport(JsPdf, R, logoPng) {
     ry += 4.2;
     T(fit(R.median.sub, RW - 8, 7, 'normal'), RX + 4, ry, 7, 'normal', C.muted); ry += 3.6;
     (R.slots || []).forEach(s => {
-      T(pdfSafeText(s.label), RX + 4, ry + 1.3, 7, s.current ? 'bold' : 'normal', C.ink);
+      T(safe(s.label), RX + 4, ry + 1.3, 7, s.current ? 'bold' : 'normal', C.ink);
       bar(RX + 22, ry - 0.2, RW - 36, has(s.value) ? Number(s.value) : 0, col(s.value), 1.5);
       T(has(s.value) ? Number(s.value).toFixed(0) : '-', RX + RW - 4, ry + 1.3, 7, 'bold', has(s.value) ? C.ink : C.muted, { align: 'right' });
       ry += 3.7;
@@ -4924,7 +5048,7 @@ function renderOnePageReport(JsPdf, R, logoPng) {
 
   // parameters
   T(R.paramsTitle, M, y + 4, 10.5, 'bold', C.ink);
-  T('Score x weight = points; the points add up to the total out of 100.', PW - M, y + 4, 7.5, 'normal', C.muted, { align: 'right' });
+  T(L('Score x weight = points; the points add up to the total out of 100.'), PW - M, y + 4, 7.5, 'normal', C.muted, { align: 'right' });
   y += 7;
   R.params.forEach((p, i) => {
     const nl = noteLines[i];
@@ -4937,16 +5061,16 @@ function renderOnePageReport(JsPdf, R, logoPng) {
     T(fit(p.name, tw, 8.8, 'bold'), tx, y + 3.4, 8.8, 'bold', C.ink);
     T(fit(p.level || 'Not rated', tw, 7.6, 'normal'), tx, y + 7, 7.6, 'normal', C.text2);
     T(p.right || '', PW - M - 3, y + 3.4, 8.8, 'bold', C.ink, { align: 'right' });
-    T(`${p.weight}% weight`, PW - M - 3, y + 7, 7, 'normal', C.muted, { align: 'right' });
+    T(L(`${p.weight}% weight`), PW - M - 3, y + 7, 7, 'normal', C.muted, { align: 'right' });
     if (nl.length) T(nl, tx, y + 10.3, 7.5, 'italic', C.amber);
     y += H + 1.2;
   });
-  if (notesCut) { T('Some notes are shortened or left out to keep this to one page. All notes are on the website.', M + 3, y + 2.4, 7, 'italic', C.muted); y += 4; }
+  if (notesCut) { T(L('Some notes are shortened or left out to keep this to one page. All notes are on the website.'), M + 3, y + 2.4, 7, 'italic', C.muted); y += 4; }
   y += 1.5;
 
   // monsoon
   if (R.monsoon) { const H = 9; card(M, y, CW, H);
-    label('MONSOON', M + 4, y + 5.6);
+    label(L('MONSOON'), M + 4, y + 5.6);
     const ms = R.monsoon.score;
     T(has(ms) ? `${Number(ms).toFixed(0)}/100` : '-', M + 22, y + 5.7, 9, 'bold', col(ms));
     T(fit(R.monsoon.text, CW - 48, 7.5, 'normal'), M + 40, y + 5.6, 7.5, 'normal', C.text2);
@@ -4955,8 +5079,8 @@ function renderOnePageReport(JsPdf, R, logoPng) {
   // total
   { const H = 12; card(M, y, CW, H);
     doc.setFillColor(...C.accent); doc.roundedRect(M, y, 1.8, H, 0.9, 0.9, 'F');
-    label('WEIGHTED TOTAL', M + 5, y + 4.6);
-    T(pdfSafeText(`${getScoreBandLabel(R.score)} ${R.bandWord}`), M + 5, y + 9, 9.5, 'bold', C.ink);
+    label(L('WEIGHTED TOTAL'), M + 5, y + 4.6);
+    T(safe(L(`${getScoreBandLabel(R.score)} ${R.bandWord}`)), M + 5, y + 9, 9.5, 'bold', C.ink);
     T('/ 100', PW - M - 4, y + 8.2, 8.5, 'normal', C.text2, { align: 'right' });
     T(has(R.score) ? Number(R.score).toFixed(1) : '-', PW - M - 14, y + 8.6, 15, 'bold', col(R.score), { align: 'right' });
     bar(M + 62, y + 6, CW - 62 - 34, has(R.score) ? Number(R.score) : 0, col(R.score), 2);
@@ -4965,30 +5089,37 @@ function renderOnePageReport(JsPdf, R, logoPng) {
   // other ratings of the same road or junction
   if (otherRows > 0) {
     const rows = R.others.rows.slice(0, otherRows);
-    T(pdfSafeText(R.others.title), M, y + 3.6, 9.5, 'bold', C.ink);
+    T(safe(R.others.title), M, y + 3.6, 9.5, 'bold', C.ink);
     y += 6;
     const cols = [M + 2, M + 52, M + 80, M + 100];
-    label('RATING', cols[0], y + 2.6); label('DATE', cols[1], y + 2.6); label('TIME', cols[2], y + 2.6); label('REVIEWER', cols[3], y + 2.6);
-    T('SCORE', PW - M - 2, y + 2.6, 7, 'bold', C.muted, { align: 'right', charSpace: 0.35 });
+    label(L('RATING'), cols[0], y + 2.6); label(L('DATE'), cols[1], y + 2.6); label(L('TIME'), cols[2], y + 2.6); label(L('REVIEWER'), cols[3], y + 2.6);
+    T(L('SCORE'), PW - M - 2, y + 2.6, 7, 'bold', C.muted, { align: 'right', charSpace: 0.35 });
     y += 4;
     rows.forEach(r => {
       if (r.current) { doc.setFillColor(...C.accentSoft); doc.rect(M, y, CW, 4.6, 'F'); }
       const st = r.current ? 'bold' : 'normal';
-      T(pdfSafeText(r.id) + (r.current ? '  (this one)' : ''), cols[0], y + 3.3, 7.5, st, C.ink);
-      T(pdfSafeText(r.date), cols[1], y + 3.3, 7.5, st, C.ink);
-      T(pdfSafeText(r.slot), cols[2], y + 3.3, 7.5, st, C.ink);
+      T(safe(r.id) + (r.current ? `  (${L('this one')})` : ''), cols[0], y + 3.3, 7.5, st, C.ink);
+      T(safe(r.date), cols[1], y + 3.3, 7.5, st, C.ink);
+      T(safe(r.slot), cols[2], y + 3.3, 7.5, st, C.ink);
       T(fit(r.reviewer, cols[3] - cols[2] + 60, 7.5, st), cols[3], y + 3.3, 7.5, st, C.ink);
       T(has(r.score) ? Number(r.score).toFixed(1) : '-', PW - M - 2, y + 3.3, 7.5, 'bold', col(r.score), { align: 'right' });
       y += 4.6;
     });
-    if (R.others.rows.length > rows.length) { T(`+ ${R.others.rows.length - rows.length} more on the website`, cols[0], y + 3.2, 7, 'italic', C.muted); y += 4.2; }
+    if (R.others.rows.length > rows.length) { T(L(`+ ${R.others.rows.length - rows.length} more on the website`), cols[0], y + 3.2, 7, 'italic', C.muted); y += 4.2; }
     y += 2;
   }
 
   // method and footer
   const ml = wrap(R.method, CW, 7, 'normal').slice(0, 3);
   T(ml, M, Math.min(y + 2.5, BOTTOM - ml.length * 2.9 + 2.5), 7, 'normal', C.muted);
-  T('Walking Project  |  Mumbai State of Walking  |  sow.walkingproject.org', PW / 2, PH - 7, 7.5, 'normal', C.muted, { align: 'center' });
+  T(`${L('Walking Project')}  |  Mumbai State of Walking  |  sow.walkingproject.org`, PW / 2, PH - 7, 7.5, 'normal', C.muted, { align: 'center' });
+  if (needsCanvas) {
+    const pdf = new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    try { pdf.setProperties({ title: R.docTitle, subject: R.subject, author: 'Walking Project', creator: 'Mumbai State of Walking' }); } catch (_) {}
+    pdf.addImage(doc.canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, PW, PH);
+    pdf.__reportFileName = R.fileName.replace(/\.pdf$/, lang === 'en' ? '.pdf' : `_${lang}.pdf`);
+    return pdf;
+  }
   doc.__reportFileName = R.fileName;
   return doc;
 }
