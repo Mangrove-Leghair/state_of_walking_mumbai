@@ -766,6 +766,7 @@ async function performEmailPasswordSignIn(email, password) {
     await loadCurrentUserProfile();
     renderAuthUiState();
     await refreshFromCloud(false);
+    if (rateSigninReturn) { rateSigninReturn = false; switchAppMode('audit'); }
     showBanner(canModerate()
       ? `Welcome back, ${currentUserDisplayName()}. ${isAdminUser() ? 'Admin' : 'Moderator'} tools are switched on.`
       : `Welcome back, ${currentUserDisplayName()}. Your audits will count toward your dashboard.`, 'success', 4500);
@@ -2059,37 +2060,36 @@ function computeRoadParts(lines, routes, currentFlags = null) {
   return parts;
 }
 
+// Smooth a road line through its points. Centripetal Catmull-Rom: unlike the plain (uniform)
+// form, it never overshoots into a loop or hook when the points are unevenly spaced, e.g. a
+// 240 m gap followed by a 20 m one at the start of a bend.
 function buildSmoothCurve(pts, segmentsPerSpan = 14) {
   if (!Array.isArray(pts) || pts.length < 3) return Array.isArray(pts) ? pts : [];
+  const kx = Math.cos((pts[0].lat || 0) * Math.PI / 180);  // so distances are true on the ground
+  const xy = pts.map(p => ({ x: p.lng * kx, y: p.lat }));
+  const n = xy.length;
+  // Extend past each end by mirroring, so the end spans curve the same way
+  const ext = [{ x: 2 * xy[0].x - xy[1].x, y: 2 * xy[0].y - xy[1].y }, ...xy,
+               { x: 2 * xy[n - 1].x - xy[n - 2].x, y: 2 * xy[n - 1].y - xy[n - 2].y }];
+  const knot = (a, b) => Math.max(Math.sqrt(Math.hypot(b.x - a.x, b.y - a.y)), 1e-9);
+  const lerp = (a, b, ta, tb, t) => {
+    const w = tb - ta < 1e-12 ? 0 : (t - ta) / (tb - ta);
+    return { x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w };
+  };
   const curved = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[Math.max(0, i - 1)];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+  for (let i = 0; i < n - 1; i++) {
+    const P0 = ext[i], P1 = ext[i + 1], P2 = ext[i + 2], P3 = ext[i + 3];
+    const t0 = 0, t1 = t0 + knot(P0, P1), t2 = t1 + knot(P1, P2), t3 = t2 + knot(P2, P3);
     for (let step = 0; step < segmentsPerSpan; step++) {
-      const t = step / segmentsPerSpan;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const lat = 0.5 * (
-        (2 * p1.lat) +
-        (-p0.lat + p2.lat) * t +
-        (2 * p0.lat - 5 * p1.lat + 4 * p2.lat - p3.lat) * t2 +
-        (-p0.lat + 3 * p1.lat - 3 * p2.lat + p3.lat) * t3
-      );
-      const lng = 0.5 * (
-        (2 * p1.lng) +
-        (-p0.lng + p2.lng) * t +
-        (2 * p0.lng - 5 * p1.lng + 4 * p2.lng - p3.lng) * t2 +
-        (-p0.lng + 3 * p1.lng - 3 * p2.lng + p3.lng) * t3
-      );
-      curved.push({
-        lat: Math.round(lat * 1000000) / 1000000,
-        lng: Math.round(lng * 1000000) / 1000000
-      });
+      if (step === 0) { curved.push(pts[i]); continue; }
+      const t = t1 + (t2 - t1) * step / segmentsPerSpan;
+      const A1 = lerp(P0, P1, t0, t1, t), A2 = lerp(P1, P2, t1, t2, t), A3 = lerp(P2, P3, t2, t3, t);
+      const B1 = lerp(A1, A2, t0, t2, t), B2 = lerp(A2, A3, t1, t3, t);
+      const C = lerp(B1, B2, t1, t2, t);
+      curved.push({ lat: Math.round(C.y * 1e6) / 1e6, lng: Math.round(C.x / kx * 1e6) / 1e6 });
     }
   }
-  curved.push(pts[pts.length - 1]);
+  curved.push(pts[n - 1]);
   return curved;
 }
 
@@ -7915,8 +7915,70 @@ function renderReviewerCard() {
   `;
 }
 
+// Top of the Rate tab: why to sign in, before someone starts filling in the form.
+let rateSigninReturn = false;   // came from this banner: go back to the form after signing in
+let rateSigninCollapsed = false; // "Not now" shrinks it to one line for this visit
+function goSignInFromRate(tab) {
+  rateSigninReturn = true;
+  switchView('account');
+  setTimeout(() => { try { setAccountAuthTab(tab); } catch (_) {} }, 0);
+}
+function collapseRateSignin() { rateSigninCollapsed = true; renderRateSigninBanner(); }
+function renderRateSigninBanner() {
+  const el = byId('rate-signin-banner');
+  if (!el) return;
+  if (isSignedIn() || currentSession?.isEditingSavedEntry) { el.innerHTML = ''; el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  if (rateSigninCollapsed) {
+    el.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-audit-line bg-white px-4 py-2.5 text-xs text-audit-slate shadow-xs">
+        <span>Rating without an account. It won't count toward a dashboard or the leaderboard.</span>
+        <button type="button" onclick="goSignInFromRate('signin')" class="font-extrabold text-audit-ink underline">Sign in</button>
+      </div>`;
+    return;
+  }
+  const ICONS = {
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path>',
+    trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"></path><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"></path>',
+    medal: '<circle cx="12" cy="15" r="5"></circle><path d="M8.5 11 6 3h4l2 5 2-5h4l-2.5 8"></path><path d="m12 13 .9 1.6 1.8.3-1.3 1.2.3 1.8-1.7-.9-1.7.9.3-1.8-1.3-1.2 1.8-.3z" fill="currentColor" stroke="none"></path>'
+  };
+  const perk = (icon, title, sub) => `
+    <li class="flex items-center gap-3 rounded-xl bg-white/[0.06] border border-white/10 px-3 py-2.5 sm:py-3">
+      <span class="w-9 h-9 rounded-full bg-audit-accent text-audit-ink flex items-center justify-center shrink-0" aria-hidden="true">
+        <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg>
+      </span>
+      <span class="min-w-0">
+        <span class="block text-sm font-extrabold leading-tight">${title}</span>
+        <span class="block text-[11px] text-gray-300 leading-snug mt-0.5">${sub}</span>
+      </span>
+    </li>`;
+  el.innerHTML = `
+    <section class="relative bg-audit-ink text-white rounded-2xl p-4 sm:p-5" aria-labelledby="rate-signin-title">
+      <button type="button" onclick="collapseRateSignin()" aria-label="Continue without an account" title="Continue without an account"
+        class="absolute top-3 right-3 w-8 h-8 rounded-full border border-white/30 bg-white/10 text-white flex items-center justify-center hover:bg-white hover:text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"></path></svg>
+      </button>
+      <h2 id="rate-signin-title" class="text-base sm:text-lg font-extrabold pr-10 mb-3">Benefits of signing in</h2>
+      <div class="flex flex-col lg:flex-row lg:items-stretch gap-3 lg:gap-5">
+        <ul class="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+          ${perk('chart', 'Track your contributions', 'Roads, junctions and kilometres you have rated')}
+          ${perk('trophy', 'Climb the leaderboard', 'See where you rank among contributors')}
+          ${perk('medal', 'Earn milestones and certificates', 'Badges as you go, and a certificate to share')}
+        </ul>
+        <div class="flex flex-col justify-center gap-2 lg:w-52 shrink-0">
+          <div class="grid grid-cols-2 lg:grid-cols-1 gap-2">
+            <button type="button" onclick="goSignInFromRate('signin')" class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:brightness-95 transition">Sign in</button>
+            <button type="button" onclick="goSignInFromRate('signup')" class="px-4 py-2.5 rounded-xl text-sm font-extrabold bg-white/10 text-white border border-white/25 hover:bg-white/20 transition">Create account</button>
+          </div>
+          <button type="button" onclick="collapseRateSignin()" class="text-xs font-bold text-gray-300 underline hover:text-white">Continue without an account</button>
+        </div>
+      </div>
+    </section>`;
+}
+
 // Small note under the reviewer name: signed in -> counts toward dashboard; signed out -> optional nudge.
 function renderReviewerAccountNudge() {
+  renderRateSigninBanner();
   const el = byId('reviewer-account-nudge');
   if (!el) return;
   if (currentSession?.isEditingSavedEntry) {
@@ -11750,6 +11812,7 @@ function initApp() {
             adminUsersState = 'idle';
           }
           renderAuthUiState();
+          renderRateSigninBanner();
           if (event === 'SIGNED_IN' && prevUser !== currentUserId() && /access_token|code=/.test(window.location.href)) {
             // Arrived from an email confirmation link: tidy the URL and say hello.
             pendingConfirmEmail = '';
