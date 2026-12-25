@@ -2787,6 +2787,7 @@ function withTimeout(promise, ms, label) {
 
 function markDataLoaded(failed = false, reason = '') {
   isInitialDataLoading = false;
+  setTimeout(refreshLocalNames, 300);
   const overlay = byId('map-loading-overlay');
   if (!overlay) return;
   if (failed) {
@@ -4239,6 +4240,7 @@ function renderInspectorForSegment(segId, slotFilter) {
   if (!seg || !contentEl) return;
 
   if (titleEl) titleEl.textContent = seg.roadName;
+  setEnglishSubtitle(seg.roadName);
 
   const activeScore = getActiveScoreForSegment(seg, slotFilter);
   const barColor = scoreToColorHex(activeScore);
@@ -12149,6 +12151,7 @@ function renderInspectorForJunction(junctionId) {
   const contentEl = byId('inspector-content');
   if (!j || !contentEl) return;
   if (titleEl) titleEl.textContent = j.name;
+  setEnglishSubtitle(j.name);
   const kick = byId('inspector-kicker'); if (kick) kick.textContent = 'Junction Inspector';
   const type = (JUNCTION_TYPES.find(t => t.id === j.junctionType) || {}).label;
   const arms = (JUNCTION_ARMS.find(a => a.id === j.arms) || {}).label;
@@ -13914,3 +13917,125 @@ document.addEventListener('click', e => {
   if (!e.target.closest('#header-menu')) closeHeaderMenu();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !byId('header-menu')?.classList.contains('hidden')) { closeHeaderMenu(); byId('header-menu-btn')?.focus(); } });
+
+// ---- Road, junction and neighbourhood names in Marathi and Hindi ----
+// Names come from OpenStreetMap's name:mr and name:hi tags, looked up once per name and kept in
+// this browser for 30 days. A name OpenStreetMap doesn't have stays in English unless it is made
+// only of common words (Road, Marg, Nagar…), or the translation files list it.
+const NAME_CACHE_KEY = 'sow_osm_names_v1';
+const NAME_CACHE_DAYS = 30;
+const NAME_WORDS = {
+  mr: { road: 'रोड', rd: 'रोड', marg: 'मार्ग', street: 'स्ट्रीट', st: 'स्ट्रीट', lane: 'लेन', gali: 'गल्ली', nagar: 'नगर', chowk: 'चौक', station: 'स्टेशन', junction: 'जंक्शन', west: 'पश्चिम', east: 'पूर्व', north: 'उत्तर', south: 'दक्षिण', bridge: 'पूल', flyover: 'उड्डाणपूल', highway: 'महामार्ग', expressway: 'द्रुतगती मार्ग', link: 'लिंक', cross: 'क्रॉस', main: 'मुख्य', new: 'नवीन', old: 'जुना', market: 'मार्केट', circle: 'सर्कल', gate: 'गेट', park: 'पार्क', colony: 'कॉलनी', sector: 'सेक्टर', and: 'आणि', near: 'जवळ', to: 'ते', service: 'सर्व्हिस', path: 'पथ', maidan: 'मैदान', galli: 'गल्ली' },
+  hi: { road: 'रोड', rd: 'रोड', marg: 'मार्ग', street: 'स्ट्रीट', st: 'स्ट्रीट', lane: 'लेन', gali: 'गली', nagar: 'नगर', chowk: 'चौक', station: 'स्टेशन', junction: 'जंक्शन', west: 'पश्चिम', east: 'पूर्व', north: 'उत्तर', south: 'दक्षिण', bridge: 'पुल', flyover: 'फ्लाईओवर', highway: 'हाईवे', expressway: 'एक्सप्रेसवे', link: 'लिंक', cross: 'क्रॉस', main: 'मुख्य', new: 'नया', old: 'पुराना', market: 'मार्केट', circle: 'सर्कल', gate: 'गेट', park: 'पार्क', colony: 'कॉलोनी', sector: 'सेक्टर', and: 'और', near: 'के पास', to: 'से', service: 'सर्विस', path: 'पथ', maidan: 'मैदान', galli: 'गली' }
+};
+const LETTERS = { A: 'ए', B: 'बी', C: 'सी', D: 'डी', E: 'ई', F: 'एफ', G: 'जी', H: 'एच', I: 'आय', J: 'जे', K: 'के', L: 'एल', M: 'एम', N: 'एन', O: 'ओ', P: 'पी', Q: 'क्यू', R: 'आर', S: 'एस', T: 'टी', U: 'यू', V: 'व्ही', W: 'डब्ल्यू', X: 'एक्स', Y: 'वाय', Z: 'झेड' };
+
+function setEnglishSubtitle(name) {
+  const el = byId('inspector-title-en');
+  if (!el) return;
+  el.dataset.enName = name || '';
+  el.textContent = name || '';
+  if (window.sowI18n && window.sowI18n.refreshEnglishNames) window.sowI18n.refreshEnglishNames();
+}
+
+function readNameCache() { try { return JSON.parse(localStorage.getItem(NAME_CACHE_KEY) || '{}'); } catch (_) { return {}; } }
+function writeNameCache(c) { try { localStorage.setItem(NAME_CACHE_KEY, JSON.stringify(c)); } catch (_) {} }
+
+// "SV Road" -> "एस. व्ही. रोड": only when every word is a known word or an abbreviation
+function nameFromWords(name, lang) {
+  const words = NAME_WORDS[lang];
+  const out = [];
+  for (const raw of String(name).split(/\s+/)) {
+    const w = raw.replace(/[(),.]/g, '');
+    if (!w) continue;
+    const lw = w.toLowerCase();
+    if (words[lw]) out.push(raw.replace(w, words[lw]));
+    else if (/^[A-Z]{1,4}$/.test(w)) out.push(raw.replace(w, w.split('').map(c => LETTERS[c]).join('. ') + '.'));
+    else if (/^\d+$/.test(w)) out.push(raw);
+    else return null;
+  }
+  return out.join(' ');
+}
+
+const localityKey = n => String(n || '').replace(/\s*\((West|East|North|South)\)/i, ' $1').replace(/\s+/g, ' ').trim();
+
+let namesBusy = false;
+async function refreshLocalNames() {
+  const lang = window.sowI18n && window.sowI18n.lang;
+  if (!lang || lang === 'en' || namesBusy) return;
+  namesBusy = true;
+  try {
+    const cache = readNameCache();
+    const fresh = e => e && (Date.now() - (e.t || 0)) < NAME_CACHE_DAYS * 86400000;
+    const roads = [], places = [];
+    const seen = new Set();
+    (allSegments || []).forEach(seg => {
+      const n = String(seg.roadName || '').trim();
+      const pts = Array.isArray(seg.pathCoords) ? seg.pathCoords : [];
+      if (n && !seen.has(n) && !fresh(cache[n]) && pts.length) {
+        seen.add(n);
+        const mid = pts[Math.floor(pts.length / 2)];
+        const lat = Array.isArray(mid) ? mid[0] : mid.lat, lng = Array.isArray(mid) ? mid[1] : mid.lng;
+        roads.push({ name: n, lat: Number(lat), lng: Number(lng) });
+      }
+      const loc = localityKey(seg.locality);
+      if (loc && !seen.has(loc) && !fresh(cache[loc])) { seen.add(loc); places.push(loc); }
+    });
+    (allJunctions || []).forEach(j => String(j.name || '').split(/\s+(?:and|&)\s+/i).forEach(part => {
+      const n = part.trim();
+      if (n && !seen.has(n) && !fresh(cache[n]) && j.point) { seen.add(n); roads.push({ name: n, lat: Number(j.point.lat), lng: Number(j.point.lng) }); }
+    }));
+    const esc = n => n.replace(/[\\"]/g, '\\$&').replace(/[.*+?^${}()|[\]]/g, '\\\\$&');
+    for (let i = 0; i < roads.length + places.length; i += 40) {
+      const r = roads.slice(i, i + 40), pl = i === 0 ? places.slice(0, 60) : [];
+      if (!r.length && !pl.length) break;
+      const q = '[out:json][timeout:25];(' +
+        r.map(x => `way["highway"]["name"~"^${esc(x.name)}$",i](around:400,${x.lat.toFixed(5)},${x.lng.toFixed(5)});`).join('') +
+        pl.map(n => `nwr["place"]["name"~"^${esc(n).replace(/ (West|East|North|South)$/i, ' \\\\(?$1\\\\)?')}$",i](18.85,72.75,19.50,73.25);`).join('') +
+        ');out tags;';
+      let els = null;
+      // The main Overpass server, then a public mirror if it is busy
+      for (const url of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+        try {
+          const ctl = new AbortController();
+          const timer = setTimeout(() => ctl.abort(), 30000);
+          const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
+          clearTimeout(timer);
+          if (res.ok) { els = (await res.json()).elements || []; break; }
+        } catch (_) {}
+      }
+      if (els === null) continue; // both failed: try again on a later visit instead of caching "no name"
+      const now = Date.now();
+      [...r.map(x => x.name), ...pl].forEach(n => {
+        const key = n.toLowerCase().replace(/[()]/g, '');
+        const hit = els.find(e => e.tags && String(e.tags.name || '').toLowerCase().replace(/[()]/g, '') === key && (e.tags['name:mr'] || e.tags['name:hi']));
+        cache[n] = { mr: hit ? hit.tags['name:mr'] || null : null, hi: hit ? hit.tags['name:hi'] || null : null, t: now };
+      });
+    }
+    writeNameCache(cache);
+    applyLocalNames(cache);
+  } finally { namesBusy = false; }
+}
+
+function applyLocalNames(cache) {
+  if (!window.sowI18n || !window.sowI18n.addNames) return;
+  cache = cache || readNameCache();
+  const out = { mr: {}, hi: {} };
+  const all = new Set();
+  (allSegments || []).forEach(seg => { if (seg.roadName) all.add(String(seg.roadName).trim()); if (seg.locality) all.add(String(seg.locality).trim()); });
+  (allJunctions || []).forEach(j => { if (j.name) all.add(String(j.name).trim()); });
+  ['mr', 'hi'].forEach(lang => {
+    const one = n => (cache[n] && cache[n][lang]) || (cache[localityKey(n)] && cache[localityKey(n)][lang]) || nameFromWords(n, lang);
+    all.forEach(n => {
+      let v = one(n);
+      // "Hill Road and Waterfield Road": translate each road
+      if (!v && /\s(?:and|&)\s/i.test(n)) {
+        const parts = n.split(/\s+(?:and|&)\s+/i).map(p => one(p.trim()) || p.trim());
+        if (parts.some((p, i) => p !== n.split(/\s+(?:and|&)\s+/i)[i].trim())) v = parts.join(lang === 'mr' ? ' आणि ' : ' और ');
+      }
+      if (v) out[lang][n] = v;
+    });
+  });
+  window.sowI18n.addNames(out);
+}
+window.addEventListener('sow:lang', () => { applyLocalNames(); refreshLocalNames(); });

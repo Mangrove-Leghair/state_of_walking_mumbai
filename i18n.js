@@ -31,12 +31,14 @@
   }
   const ATTRS = ['placeholder', 'aria-label', 'title', 'data-hint', 'data-zhint', 'aria-description'];
   // Admin screens stay in English; so do the map's attribution and anything marked data-no-i18n.
-  const SKIP = 'script,style,textarea,code,pre,svg,[data-no-i18n],.manage-keep,#manage-panel,.leaflet-control-attribution';
+  const SKIP = 'script,style,textarea,code,pre,svg,[data-no-i18n],.manage-keep,#manage-panel,#admin-panel-slot,#admin-flags-slot,#admin-overlaps-slot,.leaflet-control-attribution';
 
   let lang = 'en';
   try { lang = localStorage.getItem('sow_lang') || 'en'; } catch (_) {}
   if (!LANGS.some(l => l.id === lang)) lang = 'en';
 
+  const NAMES = { mr: {}, hi: {} };   // road and place names, added by the site after it loads
+  const missed = new Map();         // English text shown without a translation (for checking)
   const origText = new WeakMap();   // text node -> its English
   const origAttr = new WeakMap();   // element -> { attribute: English }
   // Numbers and month names are "slots": a key holds {0}, {1}… in their place.
@@ -59,6 +61,7 @@
     const dict = DATA[lang];
     if (!dict || !key) return null;
     if (has(dict, key)) return dict[key];
+    if (NAMES[lang] && has(NAMES[lang], key)) return NAMES[lang][key];
     const slots = key.match(SLOT);
     if (slots) {
       let i = 0;
@@ -69,6 +72,34 @@
     if (/^[A-Z][A-Z\s&'-]+$/.test(key)) {
       const tc = key.charAt(0) + key.slice(1).toLowerCase();
       if (has(dict, tc)) return dict[tc];
+    }
+    return null;
+  }
+
+  // Keys with {0}… where the slot holds a name rather than a number, e.g. "Signed in as {0}."
+  const wildCache = {};
+  function wildList() {
+    if (wildCache[lang]) return wildCache[lang];
+    const list = [];
+    Object.keys(DATA[lang] || {}).forEach(k => {
+      if (!/\{\d+\}/.test(k)) return;
+      const lit = k.replace(/\{\d+\}/g, '');
+      if (lit.replace(/[^A-Za-z]/g, '').length < 6) return; // too little fixed text to be sure
+      const order = [];
+      const re = new RegExp('^' + k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\\?\{(\d+)\\?\}/g, (m, n) => { order.push(Number(n)); return '(.+?)'; }) + '$');
+      list.push({ k, re, order, len: lit.length });
+    });
+    list.sort((a, b) => b.len - a.len);
+    return (wildCache[lang] = list);
+  }
+  function wildcard(key) {
+    if (!/[A-Za-z]{4}/.test(key)) return null;
+    for (const w of wildList()) {
+      const m = key.match(w.re);
+      if (!m) continue;
+      const vals = {};
+      w.order.forEach((n, i) => { const v = m[i + 1]; vals[n] = exact(v.trim()) ?? (v.includes(', ') ? v.split(', ').map(x => exact(x.trim()) ?? x).join(', ') : slotValue(v)); });
+      return DATA[lang][w.k].replace(/\{(\d+)\}/g, (x, n) => vals[n] !== undefined ? vals[n] : x);
     }
     return null;
   }
@@ -84,6 +115,8 @@
     if (m && exact(m[1]) !== null) return `${exact(m[1])} ${lang === 'mr' ? 'टीप' : 'नोट'}`;
     m = key.match(/^(.+) \((Low|Medium|High) Density\)$/);
     if (m && exact(m[1]) !== null) return `${exact(m[1])} (${exact(m[2] + ' Density') ?? m[2]})`;
+    const wild = wildcard(key);
+    if (wild !== null) return wild;
     const parts = key.split(/( · | \| |: )/);
     if (parts.length > 1) {
       let changed = false;
@@ -114,6 +147,9 @@
       if (tr !== null) {
         const lead = en.match(/^\s*/)[0], trail = en.match(/\s*$/)[0];
         out = lead + tr + trail;
+      } else if (/[A-Za-z]{3}/.test(en)) {
+        const k = tidy(en);
+        if (!missed.has(k)) missed.set(k, node.parentElement ? node.parentElement.closest('[id]')?.id || node.parentElement.tagName.toLowerCase() : '');
       }
     }
     node.__sowShown = out;
@@ -164,6 +200,20 @@
     flush();
   });
 
+  // Under a translated road or junction name, the English name it was given (for signboards)
+  function refreshEnglishNames() {
+    document.querySelectorAll('[data-en-name]').forEach(el => {
+      const n = el.dataset.enName || '';
+      el.textContent = n;
+      el.classList.toggle('hidden', !n || lang === 'en' || lookup(n) === null);
+    });
+  }
+  function addNames(map) {
+    ['mr', 'hi'].forEach(l => Object.assign(NAMES[l], (map && map[l]) || {}));
+    if (lang !== 'en') { busy = true; try { walk(document.body); } finally { busy = false; } }
+    refreshEnglishNames();
+  }
+
   async function setLang(id) {
     if (!LANGS.some(l => l.id === id)) return;
     await ensureDict(id);
@@ -171,8 +221,10 @@
     try { localStorage.setItem('sow_lang', id); } catch (_) {}
     document.documentElement.lang = id;
     document.documentElement.dataset.lang = id;
+    missed.clear();
     busy = true;
     try { walk(document.body); } finally { busy = false; }
+    refreshEnglishNames();
     renderSwitcher();
     try { window.dispatchEvent(new CustomEvent('sow:lang', { detail: id })); } catch (_) {}
   }
@@ -203,6 +255,8 @@
     ensureDict(want).then(() => { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setLang(want)); else setLang(want); });
   }
 
-  window.sowI18n = { t, setLang, get lang() { return lang; }, LANGS, lookup };
+  // In the browser console: sowI18n.missing() lists English text shown without a translation
+  const missing = () => [...missed].map(([text, where]) => ({ text, where }));
+  window.sowI18n = { t, setLang, get lang() { return lang; }, LANGS, lookup, addNames, refreshEnglishNames, missing };
   window.t = t;
 })();

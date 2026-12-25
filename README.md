@@ -62,7 +62,9 @@ The globe button in the header switches between English, Marathi and Hindi; the 
 
 - **To correct a translation:** open `i18n-mr.js` or `i18n-hi.js`, find the English sentence on the left and change the text on the right. Keep every `{0}`, `{1}`…: they stand for numbers and month names.
 - **New text in the site:** add the English sentence and its translation to both files. Text with no entry stays in English, so nothing breaks.
-- **What stays in English:** names people type (roads, neighbourhoods, reviewers, notes), and the admin Manage tab and admin tools. Report cards follow the chosen language.
+- **Road, junction and neighbourhood names:** looked up from OpenStreetMap's `name:mr` and `name:hi` tags (Overpass API) and kept in the browser for 30 days. Names made only of common words and initials (SV Road, LBS Marg) are written in Devanagari automatically. Anything else stays in English; to add a name, put it in `i18n-mr.js` / `i18n-hi.js` like any other entry (for example `"Carter Road": "कार्टर रोड"`). The road and junction sidebars show the English name under a translated one, to match signboards.
+- **Finding untranslated text:** switch to Marathi or Hindi, use the site, then type `sowI18n.missing()` in the browser console. It lists every piece of English text that was shown without a translation, and where.
+- **What stays in English:** reviewer names and notes people type, and the admin Manage tab and admin tools. Report cards follow the chosen language.
 - The current translations are a first draft and should be checked by native speakers.
 
 ## Development
