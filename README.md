@@ -13,7 +13,7 @@ An interactive map and audit tool for rating how walkable Mumbai's streets are. 
 - **Manage (admins and moderators):** a tab in Submissions with one table of street and junction ratings: search, date range and filters (area, account, score band, side, monsoon, problems), sortable columns, a problem finder (possible duplicates, odd routes, odd dates, ratings far from the road's other ratings, flagged), per-row Edit, Map, PDF, Rename reviewer and flags, and bulk Export CSV, Download PDFs and Delete. Moderators get everything except deleting.
 - **Analysis:** road, time-of-day and season medians (monsoon 1 Jun–15 Oct, winter 16 Oct–15 Mar, summer 16 Mar–31 May), score spreads, temporal personal safety, junctions, and change over time on the same stretch.
 - **Accounts (optional):** username, email and password, confirmed by an emailed link (see *Accounts and email* below). Sign-up and password reset offer **Suggest a strong password** (16 random characters without look-alikes, with Copy) and Show password. Contributors get a dashboard of roads and kilometres reviewed, rank and milestones, plus a shareable 1080 × 1350 certificate (PNG or JPEG).
-- **Header menu (☰, top right):** Leaderboard, About and the language choice (English, मराठी, हिन्दी).
+- **Header:** a language switch (English · मराठी · हिन्दी, shortened to EN · मरा · हिं on small screens), and the ☰ menu with Leaderboard and About. First-time visitors can also pick the language in the welcome popup.
 - **Leaderboard:** its own page (from the ☰ menu), ranking by roads, kilometres, audits or junctions. Tap a name to see a map of everything that person has rated. Shows usernames only; people can opt out on their Account page.
 - **Flags:** anyone can flag an audit as wrong; admins review open flags under Account > Admin tools.
 - **Overlapping roads:** a warning appears when a new route runs along a road that is already rated; admins can merge overlapping roads or keep both under Account > Admin tools.
@@ -58,7 +58,7 @@ After changing `app.js` or `tailwind.css`, bump the `?v=` number where `index.ht
 
 ## Languages
 
-The globe button in the header switches between English, Marathi and Hindi; the choice is remembered in the browser. The site is written in English and `i18n.js` swaps each English sentence for its translation as the page draws it. Each translation file is loaded only when someone picks that language.
+The switch in the header (and in the welcome popup) changes between English, Marathi and Hindi; the choice is remembered in the browser. The site is written in English and `i18n.js` swaps each English sentence for its translation as the page draws it. Each translation file is loaded only when someone picks that language.
 
 - **To correct a translation:** open `i18n-mr.js` or `i18n-hi.js`, find the English sentence on the left and change the text on the right. Keep every `{0}`, `{1}`…: they stand for numbers and month names.
 - **New text in the site:** add the English sentence and its translation to both files. Text with no entry stays in English, so nothing breaks.
