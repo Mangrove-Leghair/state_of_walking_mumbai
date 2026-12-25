@@ -97,6 +97,8 @@
     for (const w of wildList()) {
       const m = key.match(w.re);
       if (!m) continue;
+      // A name in a slot never spans pieces joined by " · " or " | ": leave those to the piece-by-piece pass
+      if (m.slice(1).some(v => / · | \| /.test(v))) continue;
       const vals = {};
       w.order.forEach((n, i) => { const v = m[i + 1]; vals[n] = exact(v.trim()) ?? (v.includes(', ') ? v.split(', ').map(x => exact(x.trim()) ?? x).join(', ') : slotValue(v)); });
       return DATA[lang][w.k].replace(/\{(\d+)\}/g, (x, n) => vals[n] !== undefined ? vals[n] : x);

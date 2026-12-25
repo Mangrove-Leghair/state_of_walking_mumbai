@@ -1326,20 +1326,22 @@ const PARAMETERS = [
     id: 'intersection',
     name: 'Crossing Safety',
     weight: 13,
+    hint: 'Two parts: crossing this road, and crossing the side streets and entrances you meet while walking along it.',
     textFieldLabel: 'Crossing Safety Notes',
-    textFieldPlaceholder: 'Describe zebra markings, signals, refuge islands, sightlines, and driver yielding...',
+    textFieldPlaceholder: 'Describe zebra or mid-block crossings, signals, refuge islands, divider gaps, sightlines, and driver yielding...',
     levels: [
       { score: 100, title: '100 · Signalled, refuge island, drivers stop', criteria: 'Clear crossings with signals or traffic calming, a refuge island on wide roads, and drivers who stop for walkers.' },
       { score: 75, title: '75 · Marked crossing, refuge, traffic slows', criteria: 'Visible crossings, with a refuge island where needed; vehicles generally slow down for walkers.' },
       { score: 50, title: '50 · Marked but un-enforced', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded or there is no refuge island.' },
-      { score: 25, title: '25 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast turning traffic, or tight sightlines.' },
-      { score: 0, title: '0 · Unsafe crossings', criteria: 'High-risk junctions with no safe way to cross, no refuge, and heavy conflict with traffic.' }
+      { score: 25, title: '25 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast or turning traffic, or tight sightlines.' },
+      { score: 0, title: '0 · Unsafe crossings', criteria: 'No safe way to cross, at a junction or mid-block: no crossing, no refuge, and heavy conflict with traffic.' }
     ]
   },
   {
     id: 'shade',
     name: 'Shade & Seating',
     weight: 10,
+    hint: 'Two parts: shade along the walk, and places to sit or rest.',
     textFieldLabel: 'Shade & Seating Notes',
     textFieldPlaceholder: 'Describe tree canopy, building/awning shade, benches, or resting spots along the street...',
     levels: [
@@ -1398,9 +1400,9 @@ const PARAMETERS = [
     id: 'accessibility',
     name: 'Accessibility',
     weight: 10,
-    hint: 'Think: wheelchair, pram, walking stick, visually impaired.',
+    hint: 'Two parts: getting along on wheels or with a walking aid, and getting around with little or no sight.',
     textFieldLabel: 'Accessibility Notes',
-    textFieldPlaceholder: 'e.g. no ramp at corner, 3 steps near station, no tactile paving...',
+    textFieldPlaceholder: 'e.g. bollards too close for a wheelchair, open drain cover near the bus stop, tactile paving runs into a pole...',
     levels: [
       { score: 100, title: '100 · Works for everyone', criteria: 'No steps, ramps, wide path; tactile paving and beeping signals for the visually impaired.' },
       { score: 80, title: '80 · Wheelchair & pram friendly', criteria: 'Step-free and wide, but no tactile paving or signals for the visually impaired.' },
@@ -1450,6 +1452,127 @@ function normalizeSafetyDetail(raw, legacyScore) {
     d.lighting = 'na';
   }
   return d;
+}
+
+// Crossing Safety has two halves, like Personal Safety: crossing the road (across) and crossing the
+// side streets, lanes and entrances met while walking along it (along). The score is their average.
+const CROSSING_ALONG_OPTIONS = [
+  { id: 'continuous', score: 100, label: 'Footpath carries on across, drivers give way',
+    criteria: 'Side streets and entrances are crossed at footpath level (raised or continuous footpath), with tight corners so turning drivers slow down and give way.' },
+  { id: 'ramped', score: 75, label: 'Short crossings, turning traffic slows',
+    criteria: 'You step down to cross side streets, but the crossings are short and turning drivers generally slow down.' },
+  { id: 'kerbs', score: 50, label: 'Wide openings, drivers rarely give way',
+    criteria: 'Some side streets or entrances are wide open, and drivers rarely give way to walkers.' },
+  { id: 'fast', score: 25, label: 'Wide corners, fast turning traffic',
+    criteria: 'Wide, sweeping corners let vehicles turn fast, and you have to watch for cars at most side streets.' },
+  { id: 'unsafe', score: 0, label: 'Dangerous at every side street',
+    criteria: 'Fast turning traffic and long, open crossings at side streets and entrances; you have to dash across.' },
+  { id: 'none', score: null, label: 'No side streets or entrances on this stretch',
+    criteria: 'Nothing to cross while walking along this stretch, so only crossing the road counts.' }
+];
+// Shade & Seating has two halves: shade along the walk, and places to sit or rest. Score = average.
+const SHADE_PART_OPTIONS = [
+  { id: 's100', score: 100, label: 'Shaded almost all the way', criteria: 'Trees, buildings or awnings shade nearly the whole walk.' },
+  { id: 's75', score: 75, label: 'Mostly shaded', criteria: 'Shade over most of the walk, with a few sunny gaps.' },
+  { id: 's50', score: 50, label: 'Patchy shade', criteria: 'Shade comes and goes; about half the walk is in the sun.' },
+  { id: 's25', score: 25, label: 'Little shade', criteria: 'Only a few shady spots; most of the walk is exposed.' },
+  { id: 's0', score: 0, label: 'No shade', criteria: 'Fully exposed to sun and rain the whole way.' }
+];
+const REST_PART_OPTIONS = [
+  { id: 'r100', score: 100, label: 'Seating every few minutes', criteria: 'Benches or proper seats at regular intervals along the walk.' },
+  { id: 'r75', score: 75, label: 'Seating now and then', criteria: 'A few benches or seats, but long gaps between them.' },
+  { id: 'r50', score: 50, label: 'Only informal spots', criteria: 'No proper seats, but ledges, steps or low walls where you can sit.' },
+  { id: 'r25', score: 25, label: 'Hardly anywhere to rest', criteria: 'One or two places at most, and not comfortable.' },
+  { id: 'r0', score: 0, label: 'Nowhere to rest', criteria: 'Nowhere at all to sit or rest along the stretch.' }
+];
+function normalizeShadeDetail(raw, legacyScore) {
+  const d = { shade: null, rest: null };
+  if (raw && typeof raw === 'object') {
+    if (SHADE_PART_OPTIONS.some(o => o.id === raw.shade)) d.shade = raw.shade;
+    if (raw.rest === 'na' || REST_PART_OPTIONS.some(o => o.id === raw.rest)) d.rest = raw.rest;
+    if (raw.legacy !== undefined && Number.isFinite(Number(raw.legacy))) d.legacy = Number(raw.legacy);
+  } else if (legacyScore !== null && legacyScore !== undefined && legacyScore !== '' && Number.isFinite(Number(legacyScore))) {
+    // Rated before the two halves: keep the single combined score
+    d.legacy = Number(legacyScore);
+  }
+  return d;
+}
+function computeShadeScore(d) {
+  if (!d) return null;
+  const sh = SHADE_PART_OPTIONS.find(o => o.id === d.shade), re = REST_PART_OPTIONS.find(o => o.id === d.rest);
+  if (sh && re) return Math.round((sh.score + re.score) / 2);
+  if (!d.shade && !d.rest && d.legacy !== undefined) return d.legacy;
+  return null;
+}
+
+// Accessibility has two halves: on wheels or with a walking aid, and with little or no sight.
+const ACCESS_MOVE_OPTIONS = [
+  { id: 'm100', score: 100, label: 'Step-free and wide all the way', criteria: 'No steps, gentle ramps with no lip at the bottom, and wide enough for a wheelchair everywhere.' },
+  { id: 'm75', score: 75, label: 'Mostly step-free', criteria: 'One or two awkward spots, such as a steep ramp or a narrow gap between bollards, but passable.' },
+  { id: 'm50', score: 50, label: 'Doable with help', criteria: 'Several steps, steep or broken ramps, or narrow spots; a wheelchair user would need help.' },
+  { id: 'm25', score: 25, label: 'Pushed onto the road', criteria: 'Repeated steps, high kerbs or blocked ramps push wheelchairs and prams onto the road.' },
+  { id: 'm0', score: 0, label: 'Not usable on wheels', criteria: 'No usable step-free path at all.' }
+];
+const ACCESS_SIGHT_OPTIONS = [
+  { id: 'v100', score: 100, label: 'Tactile paving and audio signals', criteria: 'Continuous, correctly laid tactile paving, audio signals at crossings, and a clear edge to follow.' },
+  { id: 'v75', score: 75, label: 'Clear edges, some tactile paving', criteria: 'An unbroken edge to follow by touch or cane and nothing at head height; tactile paving in places.' },
+  { id: 'v50', score: 50, label: 'Some hazards', criteria: 'The edge comes and goes, with a few hazards such as poles, low signboards or uneven covers.' },
+  { id: 'v25', score: 25, label: 'Many hazards', criteria: 'Tactile paving missing or leading into poles or walls, and frequent hazards along the way.' },
+  { id: 'v0', score: 0, label: 'Unsafe without sight', criteria: 'Open drains, broken covers and obstacles everywhere; unsafe for blind and low-vision walkers.' }
+];
+const ACCESS_WATCH = [
+  'Bollards set too close together for a wheelchair or pram',
+  'Open, broken or rocking drain covers',
+  'Tactile paving that leads into a pole, a wall or a parked vehicle',
+  'Ramps blocked by parked bikes or vendors, or with a lip at the bottom',
+  'Signboards, branches or awnings at head height'
+];
+const ACCESS_CHECKED = [
+  { id: 'wheelchair', label: 'Wheelchair' },
+  { id: 'pram', label: 'Pram' },
+  { id: 'stick', label: 'Walking stick' },
+  { id: 'sight', label: 'Visually impaired' }
+];
+function normalizeAccessDetail(raw, legacyScore) {
+  const d = { move: null, sight: null };
+  if (raw && typeof raw === 'object') {
+    if (ACCESS_MOVE_OPTIONS.some(o => o.id === raw.move)) d.move = raw.move;
+    if (ACCESS_SIGHT_OPTIONS.some(o => o.id === raw.sight)) d.sight = raw.sight;
+    if (raw.legacy !== undefined && Number.isFinite(Number(raw.legacy))) d.legacy = Number(raw.legacy);
+  } else if (legacyScore !== null && legacyScore !== undefined && legacyScore !== '' && Number.isFinite(Number(legacyScore))) {
+    d.legacy = Number(legacyScore);  // rated before the two halves
+  }
+  return d;
+}
+function computeAccessScore(d) {
+  if (!d) return null;
+  const a = ACCESS_MOVE_OPTIONS.find(o => o.id === d.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === d.sight);
+  if (a && b) return Math.round((a.score + b.score) / 2);
+  if (!d.move && !d.sight && d.legacy !== undefined) return d.legacy;
+  return null;
+}
+function normalizeAccessChecked(v) { return Array.isArray(v) ? ACCESS_CHECKED.map(o => o.id).filter(id => v.includes(id)) : []; }
+
+function normalizeCrossingDetail(raw, legacyScore) {
+  const d = { across: null, along: null };
+  const acrossLevels = (PARAMETERS.find(p => p.id === 'intersection')?.levels || []).map(l => l.score);
+  if (raw && typeof raw === 'object') {
+    const a = raw.across;
+    if (a !== null && a !== undefined && a !== '' && acrossLevels.includes(Number(a))) d.across = Number(a);
+    if (raw.along === 'na' || CROSSING_ALONG_OPTIONS.some(o => o.id === raw.along)) d.along = raw.along;
+  } else if (legacyScore !== null && legacyScore !== undefined && legacyScore !== '' && Number.isFinite(Number(legacyScore))) {
+    // Rated before the two halves: the single score was about crossing the road
+    d.across = Number(legacyScore);
+    d.along = 'na';
+  }
+  return d;
+}
+function computeCrossingScore(d) {
+  if (!d || d.across === null || d.across === undefined) return null;
+  if (d.along === 'na' || d.along === 'none') return Number(d.across);
+  const opt = CROSSING_ALONG_OPTIONS.find(o => o.id === d.along);
+  if (!opt || opt.score === null) return null;
+  return Math.round((Number(d.across) + opt.score) / 2);
 }
 
 function computeSafetyScore(d) {
@@ -2224,6 +2347,18 @@ function createBlankSession(options = {}) {
     ? normalizeSafetyDetail(opts.safetyDetail)
     : normalizeSafetyDetail(null, hasRecordedScore(opts.scores?.personal_safety) ? opts.scores.personal_safety : null);
   if (safetyDetail.eyes !== null) mergedScores.personal_safety = computeSafetyScore(safetyDetail);
+  const crossingDetail = opts.crossingDetail && typeof opts.crossingDetail === 'object'
+    ? normalizeCrossingDetail(opts.crossingDetail)
+    : normalizeCrossingDetail(null, hasRecordedScore(opts.scores?.intersection) ? opts.scores.intersection : null);
+  if (crossingDetail.across !== null) mergedScores.intersection = computeCrossingScore(crossingDetail);
+  const shadeDetail = opts.shadeDetail && typeof opts.shadeDetail === 'object'
+    ? normalizeShadeDetail(opts.shadeDetail)
+    : normalizeShadeDetail(null, hasRecordedScore(opts.scores?.shade) ? opts.scores.shade : null);
+  if (hasRecordedScore(computeShadeScore(shadeDetail))) mergedScores.shade = computeShadeScore(shadeDetail);
+  const accessDetail = opts.accessDetail && typeof opts.accessDetail === 'object'
+    ? normalizeAccessDetail(opts.accessDetail)
+    : normalizeAccessDetail(null, hasRecordedScore(opts.scores?.accessibility) ? opts.scores.accessibility : null);
+  if (hasRecordedScore(computeAccessScore(accessDetail))) mergedScores.accessibility = computeAccessScore(accessDetail);
 
   return {
     submissionId: primaryId,
@@ -2255,6 +2390,8 @@ function createBlankSession(options = {}) {
     // Existing roads keep their road size, unless they never had one
     roadSizeFromRoad: Boolean(opts.isExistingRoad && ROAD_SIZE_IDS.includes(opts.roadSize)),
     pedestrianStreet: opts.roadSize === 'pedestrian' || opts.widthBandCode === 'pedestrian',
+    crossingWhere: ['junction', 'midblock', 'both', 'none'].includes(opts.crossingWhere) ? opts.crossingWhere : null,
+    accessChecked: normalizeAccessChecked(opts.accessChecked),
     pathCoords,
     startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
     stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
@@ -2263,6 +2400,9 @@ function createBlankSession(options = {}) {
     userId: typeof opts.userId === 'string' && opts.userId ? opts.userId : null,
     scores: mergedScores,
     safetyDetail,
+    crossingDetail,
+    shadeDetail,
+    accessDetail,
     notes: mergedNotes,
     createdAt: new Date().toISOString()
   };
@@ -2318,6 +2458,9 @@ function normalizeSubmission(raw) {
   const scores = {};
   const notes = {};
   let safetyDetail = { eyes: null, lighting: null };
+  let crossingDetail = { across: null, along: null };
+  let shadeDetail = { shade: null, rest: null };
+  let accessDetail = { move: null, sight: null };
   PARAMETERS.forEach(p => {
     if (p.id === 'footpath') {
       scores.footpath = inferredBand ? computeMatrixWidthScore(inferredBand, density) : null;
@@ -2327,6 +2470,24 @@ function normalizeSubmission(raw) {
         ? normalizeSafetyDetail(raw.safetyDetail)
         : normalizeSafetyDetail(null, legacyRaw);
       scores.personal_safety = computeSafetyScore(safetyDetail);
+    } else if (p.id === 'intersection') {
+      const legacyRaw = raw.scores?.intersection ?? raw.params?.intersection?.score;
+      crossingDetail = raw.crossingDetail && typeof raw.crossingDetail === 'object'
+        ? normalizeCrossingDetail(raw.crossingDetail)
+        : normalizeCrossingDetail(null, legacyRaw);
+      scores.intersection = computeCrossingScore(crossingDetail);
+    } else if (p.id === 'shade') {
+      const legacyRaw = raw.scores?.shade ?? raw.params?.shade?.score;
+      shadeDetail = raw.shadeDetail && typeof raw.shadeDetail === 'object'
+        ? normalizeShadeDetail(raw.shadeDetail)
+        : normalizeShadeDetail(null, legacyRaw);
+      scores.shade = computeShadeScore(shadeDetail);
+    } else if (p.id === 'accessibility') {
+      const legacyRaw = raw.scores?.accessibility ?? raw.params?.accessibility?.score;
+      accessDetail = raw.accessDetail && typeof raw.accessDetail === 'object'
+        ? normalizeAccessDetail(raw.accessDetail)
+        : normalizeAccessDetail(null, legacyRaw);
+      scores.accessibility = computeAccessScore(accessDetail);
     } else {
       const validScores = getParameterLevels(p, density).map(l => l.score);
       const rawScore = raw.scores?.[p.id] ?? raw.params?.[p.id]?.score;
@@ -2362,6 +2523,8 @@ function normalizeSubmission(raw) {
     noFootpath: inferredBand === 'none',
     roadSize: normRoadSize,
     pedestrianStreet: normRoadSize === 'pedestrian',
+    crossingWhere: ['junction', 'midblock', 'both', 'none'].includes(raw.crossingWhere) ? raw.crossingWhere : null,
+    accessChecked: normalizeAccessChecked(raw.accessChecked),
     sideMode: raw.sideMode === 'one' ? 'one' : 'both',
     side: raw.sideMode === 'one' && ['N', 'S', 'E', 'W'].includes(raw.side) ? raw.side : null,
     sideRole: raw.sideMode === 'one' ? (raw.sideRole === 'other' ? 'other' : 'worse') : null,
@@ -2380,6 +2543,9 @@ function normalizeSubmission(raw) {
     userId: typeof raw.userId === 'string' && raw.userId.trim() ? raw.userId.trim() : null,
     scores,
     safetyDetail,
+    crossingDetail,
+    shadeDetail,
+    accessDetail,
     notes,
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt
       ? raw.createdAt
@@ -6178,6 +6344,10 @@ function clearSideRatings(session) {
   session.scores = scores;
   session.notes = notes;
   session.safetyDetail = normalizeSafetyDetail(null);
+  session.crossingDetail = normalizeCrossingDetail(null);
+  session.shadeDetail = normalizeShadeDetail(null);
+  session.accessDetail = normalizeAccessDetail(null);
+  session.accessChecked = [];
   session.monsoon = {};
   if (session.pedestrianStreet) {
     session.widthBandCode = 'pedestrian';
@@ -6270,6 +6440,21 @@ function renderReviewSummary() {
       const lo = SAFETY_LIGHTING_OPTIONS.find(o => o.id === s.safetyDetail.lighting);
       detail = `Lighting: <span class="text-audit-slate font-semibold">${escapeHtml(lo ? lo.label : 'Not picked')}</span>
         <span class="text-gray-300 mx-1">·</span>Eyes on street: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span>`;
+    } else if (p.id === 'accessibility' && s.accessDetail && (s.accessDetail.move || s.accessDetail.sight)) {
+      const a = ACCESS_MOVE_OPTIONS.find(o => o.id === s.accessDetail.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === s.accessDetail.sight);
+      const who = (s.accessChecked || []).map(id => (ACCESS_CHECKED.find(o => o.id === id) || {}).label).filter(Boolean);
+      detail = `On wheels: <span class="text-audit-slate font-semibold">${escapeHtml(a ? a.label : 'Not picked')}</span>
+        <span class="text-gray-300 mx-1">·</span>Low or no sight: <span class="text-audit-slate font-semibold">${escapeHtml(b ? b.label : 'Not picked')}</span>
+        ${who.length ? `<span class="text-gray-300 mx-1">·</span>Checked for: <span class="text-audit-slate font-semibold">${escapeHtml(who.join(', '))}</span>` : ''}`;
+    } else if (p.id === 'shade' && s.shadeDetail && (s.shadeDetail.shade || s.shadeDetail.rest)) {
+      const sh = SHADE_PART_OPTIONS.find(o => o.id === s.shadeDetail.shade), re = REST_PART_OPTIONS.find(o => o.id === s.shadeDetail.rest);
+      detail = `Shade: <span class="text-audit-slate font-semibold">${escapeHtml(sh ? sh.label : 'Not picked')}</span>
+        <span class="text-gray-300 mx-1">·</span>Places to rest: <span class="text-audit-slate font-semibold">${escapeHtml(re ? re.label : 'Not picked')}</span>`;
+    } else if (p.id === 'intersection' && s.crossingDetail) {
+      const lv = (p.levels || []).find(l => l.score === s.crossingDetail.across);
+      const lo = CROSSING_ALONG_OPTIONS.find(o => o.id === s.crossingDetail.along);
+      detail = `Across the road: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span>
+        <span class="text-gray-300 mx-1">·</span>Along the way: <span class="text-audit-slate font-semibold">${escapeHtml(lo ? lo.label : (s.crossingDetail.along === 'na' ? 'Not asked' : 'Not picked'))}</span>`;
     } else {
       const label = has ? String(getParamLevelLabel(p, v, s.density, s.safetyDetail, s) || '').replace(/^Width Band:\s*/, '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : 'Not rated';
       detail = escapeHtml(label);
@@ -6976,6 +7161,10 @@ function switchToOverlappingRoad(segId) {
   session.scores = { ...prev.scores };
   session.notes = { ...prev.notes };
   session.safetyDetail = prev.safetyDetail ? { ...prev.safetyDetail } : session.safetyDetail;
+  session.crossingDetail = prev.crossingDetail ? { ...prev.crossingDetail } : session.crossingDetail;
+  session.shadeDetail = prev.shadeDetail ? { ...prev.shadeDetail } : session.shadeDetail;
+  session.accessDetail = prev.accessDetail ? { ...prev.accessDetail } : session.accessDetail;
+  session.accessChecked = Array.isArray(prev.accessChecked) ? prev.accessChecked.slice() : [];
   session.timingSlot = prev.timingSlot;
   session.auditDate = prev.auditDate || session.auditDate;
   session.reviewerName = prev.reviewerName;
@@ -7642,6 +7831,58 @@ function updateSafetyDetail(field, value) {
   renderParameterCards();
 }
 
+function updateCrossingDetail(field, value) {
+  if (isSessionReadOnly() || !currentSession) return;
+  markAuditFormDirty();
+  if (!currentSession.crossingDetail) currentSession.crossingDetail = { across: null, along: null };
+  const d = currentSession.crossingDetail;
+  if (field === 'across') {
+    const n = Number(value);
+    const valid = (PARAMETERS.find(p => p.id === 'intersection')?.levels || []).map(l => l.score);
+    d.across = value !== '' && value !== null && valid.includes(n) ? n : null;
+  } else if (field === 'along') {
+    d.along = CROSSING_ALONG_OPTIONS.some(o => o.id === value) ? value : null;
+  }
+  currentSession.scores.intersection = computeCrossingScore(d);
+  renderLiveScoreSummary();
+}
+
+function pickShadePart(field, id) {
+  if (isSessionReadOnly() || !currentSession) return;
+  markAuditFormDirty();
+  if (!currentSession.shadeDetail) currentSession.shadeDetail = { shade: null, rest: null };
+  const d = currentSession.shadeDetail;
+  const list = field === 'shade' ? SHADE_PART_OPTIONS : REST_PART_OPTIONS;
+  d[field] = list.some(o => o.id === id) ? id : null;
+  delete d.legacy;  // re-rated in two parts
+  currentSession.scores.shade = computeShadeScore(d);
+  renderLiveScoreSummary();
+  if (isParamDone('shade')) paramExpanded.delete('shade');
+  renderParameterCards();
+}
+
+function pickAccessPart(field, id) {
+  if (isSessionReadOnly() || !currentSession) return;
+  markAuditFormDirty();
+  if (!currentSession.accessDetail) currentSession.accessDetail = { move: null, sight: null };
+  const d = currentSession.accessDetail;
+  const list = field === 'move' ? ACCESS_MOVE_OPTIONS : ACCESS_SIGHT_OPTIONS;
+  d[field] = list.some(o => o.id === id) ? id : null;
+  delete d.legacy;
+  currentSession.scores.accessibility = computeAccessScore(d);
+  renderLiveScoreSummary();
+  if (isParamDone('accessibility')) paramExpanded.delete('accessibility');
+  renderParameterCards();
+}
+function toggleAccessChecked(id) {
+  if (isSessionReadOnly() || !currentSession) return;
+  const cur = new Set(currentSession.accessChecked || []);
+  if (cur.has(id)) cur.delete(id); else cur.add(id);
+  currentSession.accessChecked = normalizeAccessChecked([...cur]);
+  markAuditFormDirty();
+  renderParameterCards();
+}
+
 function updateParameterScore(paramId, rawVal) {
   if (isSessionReadOnly() || !currentSession) return;
   const paramDef = PARAMETERS.find(p => p.id === paramId);
@@ -8111,6 +8352,7 @@ function stripLevelNumber(title) { return String(title || '').replace(/^\s*\d+(\
 function pickParamLevel(paramId, value) {
   if (isSessionReadOnly() || !currentSession) return;
   if (paramId === 'personal_safety') updateSafetyDetail('eyes', value);
+  else if (paramId === 'intersection') updateCrossingDetail('across', value);
   else updateParameterScore(paramId, value);
   if (isParamDone(paramId)) paramExpanded.delete(paramId);
   renderParameterCards();
@@ -8118,6 +8360,11 @@ function pickParamLevel(paramId, value) {
 function pickSafetyLighting(id) {
   updateSafetyDetail('lighting', id);
   if (isParamDone('personal_safety')) { paramExpanded.delete('personal_safety'); renderParameterCards(); }
+}
+function pickCrossingAlong(id) {
+  updateCrossingDetail('along', id);
+  if (isParamDone('intersection')) paramExpanded.delete('intersection');
+  renderParameterCards();
 }
 function expandParam(paramId) {
   paramExpanded.add(paramId);
@@ -8136,7 +8383,53 @@ function isParamDone(paramId) {
     const d = currentSession.safetyDetail || {};
     return d.eyes !== null && d.eyes !== undefined && d.lighting !== null && d.lighting !== undefined;
   }
+  if (paramId === 'accessibility') {
+    const d = currentSession.accessDetail || {};
+    if (d.legacy !== undefined && !d.move && !d.sight) return hasRecordedScore(d.legacy);
+    return Boolean(d.move && d.sight);
+  }
+  if (paramId === 'shade') {
+    const d = currentSession.shadeDetail || {};
+    if (d.legacy !== undefined && !d.shade && !d.rest) return hasRecordedScore(d.legacy);
+    return Boolean(d.shade && d.rest);
+  }
+  if (paramId === 'intersection') {
+    const d = currentSession.crossingDetail || {};
+    return d.across !== null && d.across !== undefined && d.along !== null && d.along !== undefined;
+  }
   return hasRecordedScore(currentSession.scores?.[paramId]);
+}
+
+// Where people cross on the rated stretch. Optional; tells the reviewer what to look at when the
+// stretch has no junction, and is saved with the rating for later analysis.
+const CROSSING_WHERE = [
+  { id: 'junction', label: 'At a junction',
+    tip: 'Rate the crossings at the junction(s) on this stretch, including turning traffic.' },
+  { id: 'midblock', label: 'Mid-block, between junctions',
+    tip: 'No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a refuge in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.' },
+  { id: 'both', label: 'Both',
+    tip: 'Rate the junction crossings and the mid-block ones together. If one is much worse, lean towards the worse one.' },
+  { id: 'none', label: 'No crossing on this stretch',
+    tip: 'No marked crossing anywhere on this stretch: people cross through traffic or walk far to the next junction. This usually scores 0 or 25.' }
+];
+function crossingWhereLabel(id) { return (CROSSING_WHERE.find(o => o.id === id) || {}).label || ''; }
+function pickCrossingWhere(id) {
+  if (!currentSession || isSessionReadOnly()) return;
+  currentSession.crossingWhere = currentSession.crossingWhere === id ? null : id;
+  markAuditFormDirty();
+  renderParameterCards();
+}
+function crossingWhereHtml() {
+  const cur = currentSession?.crossingWhere || null;
+  const opt = CROSSING_WHERE.find(o => o.id === cur);
+  return `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 mb-3">
+      <div class="text-xs font-extrabold text-audit-ink mb-2">Where do people cross on this stretch? <span class="font-medium text-audit-muted">(optional)</span></div>
+      <div role="radiogroup" aria-label="Where do people cross on this stretch?" class="flex flex-wrap gap-1.5">
+        ${CROSSING_WHERE.map(o => `<button type="button" role="radio" aria-checked="${o.id === cur}" onclick="pickCrossingWhere('${o.id}')"
+          class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${o.id === cur ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300 hover:border-audit-ink'}">${escapeHtml(o.label)}</button>`).join('')}
+      </div>
+      ${opt ? `<p class="text-[11px] leading-relaxed text-audit-slate mt-2">${escapeHtml(opt.tip)}</p>` : ''}
+    </div>`;
 }
 
 function renderParameterCards() {
@@ -8182,6 +8475,22 @@ function renderParameterCards() {
       const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
       chosen = `Lighting: ${light ? light.label : '—'} · Eyes on street: ${eyes ? stripLevelNumber(eyes.title) : '—'}`;
     } else if (hasScore) chosen = stripLevelNumber((levels.find(l => l.score === Number(rawScore)) || {}).title || '');
+    if (id === 'accessibility' && done) {
+      const ad = currentSession.accessDetail || {};
+      const a = ACCESS_MOVE_OPTIONS.find(o => o.id === ad.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === ad.sight);
+      if (a && b) chosen = `On wheels: ${a.label} · Low or no sight: ${b.label}`;
+    }
+    if (id === 'shade' && done) {
+      const sd = currentSession.shadeDetail || {};
+      const sh = SHADE_PART_OPTIONS.find(o => o.id === sd.shade), re = REST_PART_OPTIONS.find(o => o.id === sd.rest);
+      if (sh && re) chosen = `Shade: ${sh.label} · Places to rest: ${re.label}`;
+    }
+    if (id === 'intersection' && done) {
+      const cd = currentSession.crossingDetail || {};
+      const ac = levels.find(l => l.score === cd.across);
+      const al = CROSSING_ALONG_OPTIONS.find(o => o.id === cd.along);
+      chosen = `Across: ${ac ? stripLevelNumber(ac.title) : '—'} · Along: ${al ? al.label : '—'}${currentSession.crossingWhere ? ` · ${crossingWhereLabel(currentSession.crossingWhere)}` : ''}`;
+    }
 
     const noteBlock = (() => {
       if (readOnly) return noteVal ? `<p class="text-xs text-audit-slate bg-gray-50 rounded-lg px-3 py-2 mt-2"><span class="font-bold">Note:</span> ${escapeHtml(noteVal)}</p>` : '';
@@ -8222,7 +8531,114 @@ function renderParameterCards() {
 
     let optionsHtml = '';
     let explain = '';
-    if (isWidthParam) {
+    const isCrossingParam = id === 'intersection';
+    const crossingDetail = isCrossingParam ? (currentSession.crossingDetail || { across: null, along: null }) : null;
+    const crossingPrefix = '';
+    if (id === 'accessibility') {
+      const ad = currentSession.accessDetail || { move: null, sight: null };
+      const legacyOnly = ad.legacy !== undefined && !ad.move && !ad.sight;
+      const needSight = !!ad.move && !ad.sight, needMove = !!ad.sight && !ad.move;
+      const head = (num, label, sub, done, needed) => `<div class="mb-2">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${done ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${done ? '✓' : num}</span>
+            <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${label}</span>
+            ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
+          </div>
+          <p class="text-[11px] text-audit-muted mt-1 ml-7">${sub}</p>
+        </div>`;
+      const group = (field, list, cur, label) => `<div role="radiogroup" aria-label="${label}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${list.map(o => paramOptionButton({
+          on: cur === o.id, disabled: false, onclick: `pickAccessPart('${field}', '${o.id}')`, score: o.score, title: o.label })).join('')}</div>`;
+      const aSel = ACCESS_MOVE_OPTIONS.find(o => o.id === ad.move), bSel = ACCESS_SIGHT_OPTIONS.find(o => o.id === ad.sight);
+      const checked = new Set(currentSession.accessChecked || []);
+      optionsHtml = `
+        ${legacyOnly ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">Rated before accessibility was split into two parts (score ${ad.legacy}). Pick both parts to re-rate.</p>` : ''}
+        <details class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 mb-3">
+          <summary class="cursor-pointer text-xs font-extrabold text-audit-ink">What to look for</summary>
+          <ul class="mt-2 space-y-1 text-[11px] text-audit-slate list-disc pl-4">${ACCESS_WATCH.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
+          <p class="mt-2 text-[11px] text-audit-muted">Continuity asks whether there are kerb ramps. Here, rate whether they can actually be used: a gentle slope, no lip at the bottom, nothing parked on them.</p>
+        </details>
+        <div class="rounded-xl border ${needMove ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
+          ${head('1', 'On wheels or with a walking aid', 'Wheelchairs, prams, walkers and walking sticks.', !!ad.move, needMove)}
+          ${group('move', ACCESS_MOVE_OPTIONS, ad.move, 'On wheels or with a walking aid')}
+          ${aSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(aSel.criteria)}</p>` : ''}
+        </div>
+        <div class="rounded-xl border ${needSight ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
+          ${head('2', 'With little or no sight', 'Blind and low-vision walkers, with or without a cane.', !!ad.sight, needSight)}
+          ${group('sight', ACCESS_SIGHT_OPTIONS, ad.sight, 'With little or no sight')}
+          ${bSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(bSel.criteria)}</p>` : ''}
+        </div>
+        <div class="rounded-xl border border-gray-200 bg-gray-50 p-3">
+          <div class="text-xs font-extrabold text-audit-ink mb-2">Who did you check for? <span class="font-medium text-audit-muted">(optional, pick any)</span></div>
+          <div role="group" aria-label="Who did you check for?" class="flex flex-wrap gap-1.5">
+            ${ACCESS_CHECKED.map(o => `<button type="button" aria-pressed="${checked.has(o.id)}" onclick="toggleAccessChecked('${o.id}')"
+              class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${checked.has(o.id) ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300 hover:border-audit-ink'}">${checked.has(o.id) ? '✓ ' : ''}${escapeHtml(o.label)}</button>`).join('')}
+          </div>
+          <p class="text-[11px] text-audit-muted mt-2">This doesn't change the score. It shows which kinds of access have been checked.</p>
+        </div>`;
+      if (!ad.move && !ad.sight) explain = legacyOnly ? '' : 'Pick both. The score is the average of the two.';
+      else if (!ad.move) explain = 'Now pick on wheels or with a walking aid, at the top of this card.';
+      else if (!ad.sight) explain = 'Now pick with little or no sight.';
+    } else if (id === 'shade') {
+      const sd = currentSession.shadeDetail || { shade: null, rest: null };
+      const legacyOnly = sd.legacy !== undefined && !sd.shade && !sd.rest;
+      const needRest = !!sd.shade && !sd.rest, needShade = !!sd.rest && !sd.shade;
+      const head = (num, label, done, needed) => `<div class="flex items-center gap-2 mb-2">
+          <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${done ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${done ? '✓' : num}</span>
+          <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${label}</span>
+          ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
+        </div>`;
+      const group = (field, list, cur, label) => `<div role="radiogroup" aria-label="${label}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${list.map(o => paramOptionButton({
+          on: cur === o.id, disabled: false, onclick: `pickShadePart('${field}', '${o.id}')`, score: o.score, title: o.label })).join('')}</div>`;
+      const shSel = SHADE_PART_OPTIONS.find(o => o.id === sd.shade), reSel = REST_PART_OPTIONS.find(o => o.id === sd.rest);
+      optionsHtml = `
+        ${legacyOnly ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">Rated before shade and seating were split (score ${sd.legacy}). Pick both parts to re-rate.</p>` : ''}
+        <div class="rounded-xl border ${needShade ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
+          ${head('1', 'Shade', !!sd.shade, needShade)}
+          ${group('shade', SHADE_PART_OPTIONS, sd.shade, 'Shade')}
+          ${shSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(shSel.criteria)}</p>` : ''}
+        </div>
+        <div class="rounded-xl border ${needRest ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
+          ${head('2', 'Places to rest', !!sd.rest, needRest)}
+          ${group('rest', REST_PART_OPTIONS, sd.rest, 'Places to rest')}
+          ${reSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(reSel.criteria)}</p>` : ''}
+        </div>`;
+      if (!sd.shade && !sd.rest) explain = legacyOnly ? '' : 'Pick both. The score is the average of the two.';
+      else if (!sd.shade) explain = 'Now pick shade, at the top of this card.';
+      else if (!sd.rest) explain = 'Now pick places to rest.';
+    } else if (isCrossingParam) {
+      const needAlong = crossingDetail.across !== null && !crossingDetail.along;
+      const needAcross = !!crossingDetail.along && crossingDetail.across === null;
+      const subHead = (num, label, sub, done, needed) => `<div class="mb-2">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${done ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${done ? '✓' : num}</span>
+            <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${label}</span>
+            ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
+          </div>
+          <p class="text-[11px] text-audit-muted mt-1 ml-7">${sub}</p>
+        </div>`;
+      const alongSel = CROSSING_ALONG_OPTIONS.find(o => o.id === crossingDetail.along);
+      const acrossSel = levels.find(l => l.score === crossingDetail.across);
+      optionsHtml = `
+        <div class="rounded-xl border ${needAcross ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
+          ${subHead('1', 'Across the road', 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
+          ${pedestrianStreet ? '' : crossingWhereHtml()}
+          <div role="radiogroup" aria-label="Across the road" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
+            on: crossingDetail.across === l.score, disabled: false, onclick: `pickParamLevel('intersection', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
+          })).join('')}</div>
+          ${acrossSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(acrossSel.criteria)}</p>` : ''}
+        </div>
+        <div class="rounded-xl border ${needAlong ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
+          ${subHead('2', 'Along the way', 'Side streets, lanes and building entrances you cross while walking along this road. Kerb ramps are rated under Continuity.', !!crossingDetail.along, needAlong)}
+          <div role="radiogroup" aria-label="Along the way" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${CROSSING_ALONG_OPTIONS.map(o => paramOptionButton({
+            on: crossingDetail.along === o.id, disabled: false, onclick: `pickCrossingAlong('${o.id}')`, score: o.score, title: o.label
+          })).join('')}</div>
+          ${alongSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(alongSel.criteria)}</p>` : ''}
+        </div>`;
+      if (crossingDetail.across === null && !crossingDetail.along) explain = 'Pick both. The score is the average of the two.';
+      else if (crossingDetail.across === null) explain = 'Now pick across the road, at the top of this card.';
+      else if (!crossingDetail.along) explain = 'Now pick along the way.';
+      else explain = '';
+    } else if (isWidthParam) {
       if (!hasDensityChoice) {
         optionsHtml = `<p class="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Choose the density in step 2 first: footpath width is scored against how busy the street is. <button type="button" onclick="wizardGoTo(2)" class="underline font-bold">Go to step 2</button></p>`;
       } else {
@@ -8277,6 +8693,7 @@ function renderParameterCards() {
           <span id="param-active-score-${id}" class="text-base font-extrabold tabular-nums shrink-0" style="color:${col}">${hasScore ? Number(rawScore) : ''}</span>
         </div>
         ${contextNote}
+        ${crossingPrefix}
         ${optionsHtml}
         ${explain ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(explain)}</p>` : ''}
         ${noteBlock}
@@ -8291,6 +8708,9 @@ function getMissingParameters() {
     if (!hasRecordedScore(currentSession?.scores?.[param.id])) return true;
     // Personal safety needs both halves: eyes on street and lighting
     if (param.id === 'personal_safety') { const d = currentSession?.safetyDetail; return !!d && (d.lighting === null || d.lighting === undefined); }
+    if (param.id === 'intersection') { const d = currentSession?.crossingDetail; return !!d && (d.along === null || d.along === undefined); }
+    if (param.id === 'shade') return !isParamDone('shade');
+    if (param.id === 'accessibility') return !isParamDone('accessibility');
     return false;
   });
 }
@@ -10955,6 +11375,20 @@ function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safe
     const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
     const lightTxt = !light || light.id === 'na' ? 'not assessed' : `${light.label} (${light.score})`;
     return `Eyes on street: ${eyesLvl ? eyesLvl.title : safetyDetail.eyes} | Lighting: ${lightTxt}`;
+  }
+  if (paramDef.id === 'accessibility' && sub && sub.accessDetail && sub.accessDetail.move && sub.accessDetail.sight) {
+    const a = ACCESS_MOVE_OPTIONS.find(o => o.id === sub.accessDetail.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === sub.accessDetail.sight);
+    return `On wheels: ${a ? `${a.label} (${a.score})` : '-'} | Low or no sight: ${b ? `${b.label} (${b.score})` : '-'}`;
+  }
+  if (paramDef.id === 'shade' && sub && sub.shadeDetail && sub.shadeDetail.shade && sub.shadeDetail.rest) {
+    const sh = SHADE_PART_OPTIONS.find(o => o.id === sub.shadeDetail.shade), re = REST_PART_OPTIONS.find(o => o.id === sub.shadeDetail.rest);
+    return `Shade: ${sh ? `${sh.label} (${sh.score})` : '-'} | Places to rest: ${re ? `${re.label} (${re.score})` : '-'}`;
+  }
+  if (paramDef.id === 'intersection' && sub && sub.crossingDetail && hasRecordedScore(sub.crossingDetail.across)) {
+    const acrossLvl = paramDef.levels.find(l => Number(l.score) === Number(sub.crossingDetail.across));
+    const along = CROSSING_ALONG_OPTIONS.find(o => o.id === sub.crossingDetail.along);
+    const alongTxt = !along ? 'not assessed' : (along.score === null ? along.label : `${along.label} (${along.score})`);
+    return `Across the road: ${acrossLvl ? acrossLvl.title : sub.crossingDetail.across} | Along the way: ${alongTxt}`;
   }
   if (paramDef.id === 'footpath') {
     const bandCode = inferWidthBandCodeFromScore(Number(scoreVal), density);
