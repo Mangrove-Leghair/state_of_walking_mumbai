@@ -24,17 +24,19 @@ An interactive map and audit tool for rating how walkable Mumbai's streets are. 
 
 Each parameter is scored 0–100; the total is the weighted sum. Roads with several audits use the median. Bands: Good 70+, Moderate 40–69.9, Poor below 40.
 
-| Parameter | Weight |
-|---|---|
-| Footpath width | 17% |
-| Continuity & Kerb Ramps | 13% |
-| Crossing Safety | 13% |
-| Personal Safety, Eyes on Street & Lighting | 12% |
-| Cleanliness | 12% |
-| Accessibility | 10% |
-| Shade & Seating | 10% |
-| Surface & Obstacles | 8% |
-| Noise Levels | 5% |
+| Parameter | Weight | Parts |
+|---|---|---|
+| Footpath width | 17% | Width band, scored against density |
+| Continuity, Kerbs & Obstacles | 13% | Obstacles, gaps and kerb ramps at crossings |
+| Crossing Safety | 13% | Across the road + along the way (side streets and entrances), averaged. Optional: where people cross (junction, mid-block, both, none) |
+| Personal Safety, Eyes on Street & Lighting | 12% | Eyes on street + lighting, averaged |
+| Cleanliness | 12% | |
+| Accessibility | 10% | On wheels or with a walking aid + with little or no sight, averaged. Optional: who it was checked for |
+| Shade & Seating | 10% | Shade + places to rest, averaged |
+| Surface Quality | 8% | |
+| Noise Levels | 5% | |
+
+Two-part answers are saved in `audit_json` (`crossingDetail`, `crossingWhere`, `shadeDetail`, `accessDetail`, `accessChecked`). Ratings made before a parameter was split keep their single score.
 
 ## Files
 
