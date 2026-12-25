@@ -7847,7 +7847,8 @@ function updateCrossingDetail(field, value) {
   renderLiveScoreSummary();
 }
 
-function pickShadePart(field, id) {
+function pickShadePart(field, id) { withParamFlow('shade', () => pickShadePartNow(field, id)); }
+function pickShadePartNow(field, id) {
   if (isSessionReadOnly() || !currentSession) return;
   markAuditFormDirty();
   if (!currentSession.shadeDetail) currentSession.shadeDetail = { shade: null, rest: null };
@@ -7861,7 +7862,8 @@ function pickShadePart(field, id) {
   renderParameterCards();
 }
 
-function pickAccessPart(field, id) {
+function pickAccessPart(field, id) { withParamFlow('accessibility', () => pickAccessPartNow(field, id)); }
+function pickAccessPartNow(field, id) {
   if (isSessionReadOnly() || !currentSession) return;
   markAuditFormDirty();
   if (!currentSession.accessDetail) currentSession.accessDetail = { move: null, sight: null };
@@ -7874,7 +7876,8 @@ function pickAccessPart(field, id) {
   if (isParamDone('accessibility')) paramExpanded.delete('accessibility');
   renderParameterCards();
 }
-function toggleAccessChecked(id) {
+function toggleAccessChecked(id) { withParamFlow('accessibility', () => toggleAccessCheckedNow(id)); }
+function toggleAccessCheckedNow(id) {
   if (isSessionReadOnly() || !currentSession) return;
   const cur = new Set(currentSession.accessChecked || []);
   if (cur.has(id)) cur.delete(id); else cur.add(id);
@@ -8349,7 +8352,41 @@ function paramOptionButton({ on, disabled, onclick, score, title }) {
 
 function stripLevelNumber(title) { return String(title || '').replace(/^\s*\d+(\.\d+)?\s*·\s*/, ''); }
 
-function pickParamLevel(paramId, value) {
+// After a pick the cards re-render (a finished card shrinks to one line), which made the page jump.
+// Keep the card where it was on screen; once it is finished, glide to the next unfinished card.
+function cardTopNow(cardId) { const el = byId(cardId); return el ? el.getBoundingClientRect().top : null; }
+function settleAfterPick(cardId, beforeTop, advance, stepperId) {
+  const el = byId(cardId);
+  if (!el) return;
+  const sc = scrollParentOf(el);
+  const scrollByPx = (dy, smooth) => {
+    if (Math.abs(dy) < 1) return;
+    if (sc === window) window.scrollBy({ top: dy, behavior: smooth ? 'smooth' : 'instant' });
+    else sc.scrollBy({ top: dy, behavior: smooth ? 'smooth' : 'instant' });
+  };
+  if (beforeTop !== null) scrollByPx(el.getBoundingClientRect().top - beforeTop, false);
+  if (!advance) return;
+  let next = el.nextElementSibling;
+  while (next && (next.dataset.done === '1' || next.offsetParent === null)) next = next.nextElementSibling;
+  if (!next) return;
+  const stepper = byId(stepperId);
+  // The step bar sticks to the top once the page scrolls, so leave room for its height
+  const barH = stepper && stepper.offsetParent !== null ? stepper.offsetHeight : 0;
+  const scTop = sc === window ? 0 : sc.getBoundingClientRect().top;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  scrollByPx(next.getBoundingClientRect().top - scTop - barH - 10, !reduce);
+  const first = next.querySelector('[role=radio], button');
+  if (first) try { first.focus({ preventScroll: true }); } catch (_) {}
+}
+function withParamFlow(paramId, fn) {
+  const cardId = `param-card-${paramId}`;
+  const before = cardTopNow(cardId);
+  fn();
+  settleAfterPick(cardId, before, isParamDone(paramId) && !paramExpanded.has(paramId), 'wizard-stepper');
+}
+
+function pickParamLevel(paramId, value) { withParamFlow(paramId, () => pickParamLevelNow(paramId, value)); }
+function pickParamLevelNow(paramId, value) {
   if (isSessionReadOnly() || !currentSession) return;
   if (paramId === 'personal_safety') updateSafetyDetail('eyes', value);
   else if (paramId === 'intersection') updateCrossingDetail('across', value);
@@ -8358,10 +8395,13 @@ function pickParamLevel(paramId, value) {
   renderParameterCards();
 }
 function pickSafetyLighting(id) {
-  updateSafetyDetail('lighting', id);
-  if (isParamDone('personal_safety')) { paramExpanded.delete('personal_safety'); renderParameterCards(); }
+  withParamFlow('personal_safety', () => {
+    updateSafetyDetail('lighting', id);
+    if (isParamDone('personal_safety')) { paramExpanded.delete('personal_safety'); renderParameterCards(); }
+  });
 }
-function pickCrossingAlong(id) {
+function pickCrossingAlong(id) { withParamFlow('intersection', () => pickCrossingAlongNow(id)); }
+function pickCrossingAlongNow(id) {
   updateCrossingDetail('along', id);
   if (isParamDone('intersection')) paramExpanded.delete('intersection');
   renderParameterCards();
@@ -8413,7 +8453,8 @@ const CROSSING_WHERE = [
     tip: 'No marked crossing anywhere on this stretch: people cross through traffic or walk far to the next junction. This usually scores 0 or 25.' }
 ];
 function crossingWhereLabel(id) { return (CROSSING_WHERE.find(o => o.id === id) || {}).label || ''; }
-function pickCrossingWhere(id) {
+function pickCrossingWhere(id) { withParamFlow('intersection', () => pickCrossingWhereNow(id)); }
+function pickCrossingWhereNow(id) {
   if (!currentSession || isSessionReadOnly()) return;
   currentSession.crossingWhere = currentSession.crossingWhere === id ? null : id;
   markAuditFormDirty();
@@ -8619,9 +8660,9 @@ function renderParameterCards() {
       const alongSel = CROSSING_ALONG_OPTIONS.find(o => o.id === crossingDetail.along);
       const acrossSel = levels.find(l => l.score === crossingDetail.across);
       optionsHtml = `
+        ${pedestrianStreet ? '' : crossingWhereHtml()}
         <div class="rounded-xl border ${needAcross ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
           ${subHead('1', 'Across the road', 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
-          ${pedestrianStreet ? '' : crossingWhereHtml()}
           <div role="radiogroup" aria-label="Across the road" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
             on: crossingDetail.across === l.score, disabled: false, onclick: `pickParamLevel('intersection', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
           })).join('')}</div>
@@ -13076,11 +13117,13 @@ async function pickJunctionPlace(i) {
 // Step 3: tap cards for the eight parameters
 function jnPick(id, value) {
   const s = junctionSession;
+  const before = cardTopNow(`jn-card-${id}`);
   s.scores[id] = value === 'null' ? null : Number(value);
   s.answered[id] = true;
   jnExpanded.delete(id);
   jnMarkDirty();
   renderJunctionForm();
+  settleAfterPick(`jn-card-${id}`, before, true, 'jn-stepper');
 }
 function jnChange(id) { jnExpanded.add(id); renderJunctionParams(); }
 function jnNote(id, v) { junctionSession.notes[id] = v; jnMarkDirty(); }
@@ -13123,7 +13166,7 @@ function renderJunctionParams() {
     const lv = pm.levels.find(l => l.score === (v === undefined ? undefined : v));
     const col = hasRecordedScore(v) ? scoreToColorHex(v) : '#9CA3AF';
     if (done && !jnExpanded.has(pm.id)) {
-      return `<article id="jn-card-${pm.id}" class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3 flex items-center gap-3">
+      return `<article id="jn-card-${pm.id}" data-done="1" class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3 flex items-center gap-3">
         <span class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 text-xs font-extrabold">✓</span>
         <div class="flex-1 min-w-0"><div class="text-sm font-bold text-audit-ink">${escapeHtml(pm.name)} <span class="text-[11px] font-semibold text-audit-muted">${pm.weight}%</span></div>
           <div class="text-xs text-audit-muted truncate">${escapeHtml(lv ? lv.title : '')}</div></div>
@@ -13131,7 +13174,7 @@ function renderJunctionParams() {
         <button type="button" onclick="jnChange('${pm.id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold text-audit-slate bg-gray-100 hover:bg-gray-200">Change</button>
       </article>`;
     }
-    return `<article id="jn-card-${pm.id}" class="bg-white rounded-2xl border border-audit-ink/20 shadow-xs p-4 sm:p-5">
+    return `<article id="jn-card-${pm.id}" data-done="${done ? '1' : '0'}" class="bg-white rounded-2xl border border-audit-ink/20 shadow-xs p-4 sm:p-5">
       <div class="flex items-start gap-3 mb-3">
         <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
         <div class="flex-1 min-w-0"><h3 class="text-base font-bold text-audit-ink leading-tight">${escapeHtml(pm.name)} <span class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-audit-ink text-audit-accent align-middle">${pm.weight}%</span></h3>
