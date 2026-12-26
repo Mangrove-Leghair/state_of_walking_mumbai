@@ -13522,17 +13522,17 @@ const JUNCTION_PARAMETERS = [
         { id: 'g3', score: 30, title: 'Openings away from the crossings', criteria: 'The openings are off to one side, so people walk in the road to reach the crossing.' },
         { id: 'g0', score: 0, title: 'Rails block the crossings', criteria: 'No opening near the crossings; people climb over or walk round in the road.' } ] }
     ] },
-  { id: 'j_corners', group: 'corner', name: 'In the way at the corners', weight: 6,
-    hint: 'Tick what blocks the way between the footpath and the crossings, then say how many corners it affects.',
+  { id: 'j_corners', group: 'corner', name: 'Obstructions at corners', weight: 6,
+    hint: 'What blocks the way between the footpath and the crossings, and at how many corners?',
     parts: [
-      { id: 'spread', label: 'How many corners?', sub: 'How many corners have something in the way of reaching the crossing?', options: [
-        { id: 'o1', score: 100, title: 'None', criteria: 'Nothing in the way at any corner.' },
-        { id: 'o2', score: 60, title: 'At 1–2 corners', criteria: 'Something is in the way at one or two corners.' },
-        { id: 'o3', score: 25, title: 'At most corners', criteria: 'Something is in the way at most corners.' },
-        { id: 'o0', score: 0, title: 'Every corner', criteria: 'Something is in the way at every corner; people walk in the road to get past.' } ] }
+      { id: 'spread', label: 'How many corners are obstructed?', sub: 'Count the corners where something blocks the way to the crossing.', options: [
+        { id: 'o1', score: 100, title: 'None: all corners clear', criteria: 'Nothing blocks the way at any corner.' },
+        { id: 'o2', score: 60, title: '1 or 2 corners', criteria: 'Something blocks the way at one or two corners.' },
+        { id: 'o3', score: 25, title: 'Most corners', criteria: 'Something blocks the way at most corners.' },
+        { id: 'o0', score: 0, title: 'Every corner', criteria: 'Something blocks the way at every corner; people walk in the road to get past.' } ] }
     ] },
   { id: 'j_waiting', group: 'waiting', name: 'Waiting space at kerbs', weight: 7,
-    hint: 'Leaving aside what is in the way (rated above), is the corner itself big enough for everyone waiting to cross, even at the busiest time?',
+    hint: 'Leaving aside obstructions (rated above), is the corner itself big enough for everyone waiting to cross, even at the busiest time?',
     levels: [
       { score: 100, title: 'Room for a crowd', criteria: 'Plenty of space to wait on every corner, even at peak times.' },
       { score: 70, title: 'Enough, crowded at peak', criteria: 'Fine most of the time; at peak times people bunch up at the edge.' },
@@ -13710,7 +13710,7 @@ function jnAnswerText(pm, rec) {
   if (pm.id === 'j_corners' && (rec?.cornerItems || []).length) {
     const items = rec.cornerItems.map(id => (JUNCTION_CORNER_ITEMS.find(o => o.id === id) || {}).label).filter(Boolean).join(', ');
     const rest = jnAnswerTextBase(pm, rec);
-    return rest ? `In the way: ${items} | ${rest}` : `In the way: ${items}`;
+    return rest ? `Obstructions: ${items} | ${rest}` : `Obstructions: ${items}`;
   }
   return jnAnswerTextBase(pm, rec);
 }
@@ -13784,6 +13784,8 @@ function jnToggleCornerItem(id) {
   const set = new Set(s.cornerItems || []);
   if (set.has(id)) set.delete(id); else set.add(id);
   s.cornerItems = JUNCTION_CORNER_ITEMS.map(o => o.id).filter(x => set.has(x));
+  // ticking an obstruction contradicts "None: all corners clear", so that answer is cleared
+  if (s.cornerItems.length && s.parts?.j_corners?.spread === 'o1') { delete s.parts.j_corners.spread; delete s.scores.j_corners; delete s.answered.j_corners; jnExpanded.add('j_corners'); }
   jnMarkDirty();
   renderJunctionParams();
 }
@@ -14549,6 +14551,7 @@ function jnPickPart(id, partId, optId) {
   const before = cardTopNow(`jn-card-${id}`);
   if (!s.parts) s.parts = {};
   s.parts[id] = { ...(s.parts[id] || {}), [partId]: optId };
+  if (id === 'j_corners' && optId === 'o1') s.cornerItems = [];   // all corners clear: nothing ticked
   const sc = jnPartsScore(pm, s.parts[id], s);
   if (sc !== undefined) { s.scores[id] = sc; s.answered[id] = true; jnExpanded.delete(id); }
   else { delete s.scores[id]; delete s.answered[id]; jnExpanded.add(id); }
@@ -14679,9 +14682,14 @@ function desireLineExplainerHtml(pm) {
 
 function jnPartsHtml(pm, s) {
   const ans = (s.parts && s.parts[pm.id]) || {};
+  const nTicked = (s.cornerItems || []).length;
   const ticks = pm.id === 'j_corners' ? `<div class="rounded-xl border border-gray-200 p-3 mb-3">
-      <div class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">What's in the way? <span class="normal-case font-semibold text-audit-muted tracking-normal">(tick all you see)</span></div>
-      <div class="flex flex-wrap gap-2 mt-2">${JUNCTION_CORNER_ITEMS.map(o => { const on = (s.cornerItems || []).includes(o.id);
+      <div class="flex items-center gap-2">
+        <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${nTicked ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${nTicked ? '✓' : '1'}</span>
+        <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">What obstructs the corners?</span>
+      </div>
+      <p class="text-[11px] text-audit-muted mt-1 ml-7">Tick everything you see. Skip this if the corners are clear.</p>
+      <div class="flex flex-wrap gap-2 mt-2 ml-7">${JUNCTION_CORNER_ITEMS.map(o => { const on = (s.cornerItems || []).includes(o.id);
         return `<button type="button" role="checkbox" aria-checked="${on}" onclick="jnToggleCornerItem('${o.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${on ? 'bg-audit-ink text-white border-audit-ink' : 'bg-white text-audit-ink border-gray-300 hover:bg-gray-50'}"><span class="w-3.5 h-3.5 rounded border-2 ${on ? 'border-white' : 'border-gray-400'} inline-flex items-center justify-center text-[9px]" aria-hidden="true">${on ? '✓' : ''}</span>${escapeHtml(o.label)}</button>`; }).join('')}</div>
     </div>` : '';
   const shown = pm.parts.filter(pt => jnPartShown(pt, ans, s));
@@ -14694,7 +14702,7 @@ function jnPartsHtml(pm, s) {
     const needed = answeredCount > 0 && !cur;
     return `<div class="rounded-xl border ${needed ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${i < shown.length - 1 ? 'mb-3' : ''}">
         <div class="mb-2"><div class="flex items-center gap-2">
-          <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${cur ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${cur ? '✓' : i + 1}</span>
+          <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${cur ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${cur ? '✓' : i + (pm.id === 'j_corners' ? 2 : 1)}</span>
           <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${escapeHtml(pt.label)}</span>
           ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
         </div><p class="text-[11px] text-audit-muted mt-1 ml-7">${escapeHtml(pt.sub)}</p>
@@ -14716,7 +14724,7 @@ function jnPartsHtml(pm, s) {
       </div>
       <p class="text-[11px] text-audit-muted mt-2">Saved with the rating; the score comes from the choices above.</p>
     </div>` : '';
-  const prompt = answeredCount === 0 ? `Answer all ${shown.length} parts. The score is their average.` : answeredCount < shown.length ? `${shown.length - answeredCount} more to pick.` : '';
+  const prompt = shown.length < 2 ? '' : answeredCount === 0 ? `Answer all ${shown.length} parts. The score is their average.` : answeredCount < shown.length ? `${shown.length - answeredCount} more to pick.` : '';
   return ticks + html + hiddenNote + timing + (prompt ? `<p class="text-[11px] text-audit-muted mt-2">${prompt}</p>` : '');
 }
 

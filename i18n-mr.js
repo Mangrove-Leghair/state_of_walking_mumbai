@@ -2419,5 +2419,19 @@ window.SOW_I18N.mr = {
   "Shade is rated on morning and afternoon visits.": "सावली सकाळ आणि दुपारच्या भेटींमध्ये रेट केली जाते.",
   "Is there a flush ramp lined up with each crossing?": "प्रत्येक क्रॉसिंगसमोर सपाट रॅम्प आहे का?",
   "Ramps lined up with every crossing, flush with the road.": "प्रत्येक क्रॉसिंगसमोर, रस्त्याशी सपाट रॅम्प.",
-  "Some ramps are steep, off to one side, or missing at a crossing.": "काही रॅम्प तीव्र, बाजूला आहेत किंवा एखाद्या क्रॉसिंगवर नाहीत."
+  "Some ramps are steep, off to one side, or missing at a crossing.": "काही रॅम्प तीव्र, बाजूला आहेत किंवा एखाद्या क्रॉसिंगवर नाहीत.",
+  "Obstructions at corners": "कोपऱ्यांवरील अडथळे",
+  "What blocks the way between the footpath and the crossings, and at how many corners?": "फूटपाथ आणि क्रॉसिंगमधील मार्ग काय अडवते, आणि किती कोपऱ्यांवर?",
+  "How many corners are obstructed?": "किती कोपऱ्यांवर अडथळा आहे?",
+  "Count the corners where something blocks the way to the crossing.": "ज्या कोपऱ्यांवर क्रॉसिंगकडे जाण्याचा मार्ग अडवलेला आहे ते मोजा.",
+  "None: all corners clear": "काहीही नाही: सर्व कोपरे मोकळे",
+  "Nothing blocks the way at any corner.": "कोणत्याही कोपऱ्यावर मार्ग अडवलेला नाही.",
+  "1 or 2 corners": "1 किंवा 2 कोपरे",
+  "Something blocks the way at one or two corners.": "एक किंवा दोन कोपऱ्यांवर मार्ग अडवलेला आहे.",
+  "Something blocks the way at most corners.": "बहुतेक कोपऱ्यांवर मार्ग अडवलेला आहे.",
+  "Something blocks the way at every corner; people walk in the road to get past.": "प्रत्येक कोपऱ्यावर मार्ग अडवलेला आहे; पुढे जाण्यासाठी लोक रस्त्यावरून चालतात.",
+  "Leaving aside obstructions (rated above), is the corner itself big enough for everyone waiting to cross, even at the busiest time?": "अडथळे बाजूला ठेवून (वर रेट केले), गर्दीच्या वेळीही ओलांडण्यासाठी थांबणाऱ्या सर्वांसाठी कोपरा स्वतः पुरेसा मोठा आहे का?",
+  "Obstructions": "अडथळे",
+  "What obstructs the corners?": "कोपऱ्यांवर काय अडथळा आहे?",
+  "Tick everything you see. Skip this if the corners are clear.": "दिसणारे सर्व निवडा. कोपरे मोकळे असल्यास हे वगळा."
 };

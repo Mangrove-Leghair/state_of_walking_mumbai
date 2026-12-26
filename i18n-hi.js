@@ -2419,5 +2419,19 @@ window.SOW_I18N.hi = {
   "Shade is rated on morning and afternoon visits.": "छाया सुबह और दोपहर की यात्राओं में रेट होती है।",
   "Is there a flush ramp lined up with each crossing?": "क्या हर क्रॉसिंग के सामने समतल रैंप है?",
   "Ramps lined up with every crossing, flush with the road.": "हर क्रॉसिंग के सामने, सड़क के बराबर रैंप।",
-  "Some ramps are steep, off to one side, or missing at a crossing.": "कुछ रैंप खड़े हैं, एक तरफ़ हैं, या किसी क्रॉसिंग पर नहीं हैं।"
+  "Some ramps are steep, off to one side, or missing at a crossing.": "कुछ रैंप खड़े हैं, एक तरफ़ हैं, या किसी क्रॉसिंग पर नहीं हैं।",
+  "Obstructions at corners": "कोनों पर रुकावटें",
+  "What blocks the way between the footpath and the crossings, and at how many corners?": "फ़ुटपाथ और क्रॉसिंग के बीच रास्ता क्या रोकता है, और कितने कोनों पर?",
+  "How many corners are obstructed?": "कितने कोनों पर रुकावट है?",
+  "Count the corners where something blocks the way to the crossing.": "वे कोने गिनें जहाँ क्रॉसिंग तक जाने का रास्ता रुका है।",
+  "None: all corners clear": "कोई नहीं: सभी कोने साफ़",
+  "Nothing blocks the way at any corner.": "किसी भी कोने पर रास्ता नहीं रुका।",
+  "1 or 2 corners": "1 या 2 कोने",
+  "Something blocks the way at one or two corners.": "एक या दो कोनों पर रास्ता रुका है।",
+  "Something blocks the way at most corners.": "ज़्यादातर कोनों पर रास्ता रुका है।",
+  "Something blocks the way at every corner; people walk in the road to get past.": "हर कोने पर रास्ता रुका है; आगे जाने के लिए लोग सड़क पर चलते हैं।",
+  "Leaving aside obstructions (rated above), is the corner itself big enough for everyone waiting to cross, even at the busiest time?": "रुकावटों को छोड़कर (ऊपर रेट किया), क्या भीड़ के समय भी पार करने का इंतज़ार करने वाले सबके लिए कोना ख़ुद काफ़ी बड़ा है?",
+  "Obstructions": "रुकावटें",
+  "What obstructs the corners?": "कोनों पर क्या रुकावट है?",
+  "Tick everything you see. Skip this if the corners are clear.": "जो दिखे सब चुनें। कोने साफ़ हों तो इसे छोड़ दें।"
 };
