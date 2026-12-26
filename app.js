@@ -14465,7 +14465,7 @@ function jnValidate(step) {
   }
   if (step === 3) {
     const missing = jnParamsFor(s).filter(p => !s.answered[p.id]);
-    if (missing.length) { renderJunctionParams(); return jnFail(`${missing.length} still to rate: ${missing.map(p => p.name).slice(0, 2).join(', ')}${missing.length > 2 ? '…' : ''}.`, byId(`jn-card-${missing[0].id}`)); }
+    if (missing.length) { s.showPending = true; renderJunctionParams(); return jnFail(`${missing.length} still to rate: ${missing.map(p => p.name).slice(0, 2).join(', ')}${missing.length > 2 ? '…' : ''}.`, byId(`jn-card-${missing[0].id}`)); }
     const gap = monsoonMissing('junction');
     if (gap.length) { renderMonsoonCard('junction'); return jnFail(`Monsoon conditions: please answer ${gap.join(', ')}.`, byId('jn-monsoon-card')); }
   }
@@ -14775,7 +14775,7 @@ function jnPartsHtml(pm, s) {
   const html = shown.map((pt, i) => {
     const cur = ans[pt.id];
     const sel = pt.options.find(o => o.id === cur);
-    const needed = answeredCount > 0 && !cur;
+    const needed = (answeredCount > 0 || s.showPending) && !cur;
     return `<div class="rounded-xl border ${needed ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${i < shown.length - 1 ? 'mb-3' : ''}">
         <div class="mb-2"><div class="flex items-center gap-2">
           <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${cur ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${cur ? '✓' : i + (pm.id === 'j_corners' ? 2 : 1)}</span>
@@ -14842,10 +14842,10 @@ function jnCardHtml(pm, idx, s) {
         <button type="button" onclick="jnChange('${pm.id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold text-audit-slate bg-gray-100 hover:bg-gray-200">Change</button>
       </article>`;
     }
-    return `<article id="jn-card-${pm.id}" data-done="${done ? '1' : '0'}" class="bg-white rounded-2xl border border-audit-ink/20 shadow-xs p-4 sm:p-5">
+    return `<article id="jn-card-${pm.id}" data-done="${done ? '1' : '0'}" class="bg-white rounded-2xl border ${!done && s.showPending ? 'border-rose-300 ring-2 ring-rose-200' : 'border-audit-ink/20'} shadow-xs p-4 sm:p-5">
       <div class="flex items-start gap-3 mb-3">
         <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
-        <div class="flex-1 min-w-0"><h3 class="text-base font-bold text-audit-ink leading-tight">${escapeHtml(pm.name)} <span class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-audit-ink text-audit-accent align-middle">${pm.weight}%</span></h3>
+        <div class="flex-1 min-w-0"><h3 class="text-base font-bold text-audit-ink leading-tight">${escapeHtml(pm.name)} <span class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-audit-ink text-audit-accent align-middle">${pm.weight}%</span>${!done ? '<span class="inline-block ml-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5 align-middle">Still to pick</span>' : ''}</h3>
           <p class="text-xs text-audit-muted mt-1">${escapeHtml(pm.hint)}</p>
 </div>
       </div>
