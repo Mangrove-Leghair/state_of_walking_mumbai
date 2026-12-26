@@ -2466,5 +2466,19 @@ window.SOW_I18N.hi = {
   "Done": "हो गया",
   "{0} of {1} present": "{1} में से {0} मौजूद",
   "Present": "मौजूद",
-  "Missing": "नहीं है"
+  "Missing": "नहीं है",
+  "Guard rails with no opening at the crossing": "क्रॉसिंग पर बिना खुली जगह वाली रेलिंग",
+  "No shade where people wait": "जहाँ लोग रुकते हैं वहाँ छाया नहीं",
+  "How far do you cross in one go, and is there a safe place to wait in the middle?": "एक बार में कितना पार करते हैं, और क्या बीच में रुकने की सुरक्षित जगह है?",
+  "Corners and turning speed": "कोने और मुड़ने की रफ़्तार",
+  "How big are the kerb curves at the corners? Wide corners make crossings long and angled off the desire line, and let turning vehicles cut across fast.": "कोनों पर किनारे का मोड़ कितना बड़ा है? चौड़े कोनों से क्रॉसिंग लंबी और इच्छा-रेखा से तिरछी होती है, और मुड़ते वाहन तेज़ी से बीच से निकलते हैं।",
+  "Tight corners, slow turns": "तंग कोने, धीमे मोड़",
+  "Crossings are short and straight across; vehicles turn slowly and give way.": "क्रॉसिंग छोटी और सीधी; वाहन धीरे मुड़ते हैं और रास्ता देते हैं।",
+  "Rounded corners, mostly slow": "गोल कोने, ज़्यादातर धीमे",
+  "The curve adds a few steps to each crossing; one corner lets vehicles turn quickly.": "मोड़ से हर क्रॉसिंग में कुछ क़दम बढ़ते हैं; एक कोने पर वाहन तेज़ी से मुड़ सकते हैं।",
+  "Wide, sweeping corners, fast turns": "चौड़े, बड़े घुमाव वाले कोने, तेज़ मोड़",
+  "Crossings are long and angled away from the desire line; vehicles turn fast across people crossing.": "क्रॉसिंग लंबी और इच्छा-रेखा से तिरछी; वाहन पार करने वालों के बीच से तेज़ी से मुड़ते हैं।",
+  "Free left slip lanes or huge corners": "फ़्री लेफ़्ट स्लिप लेन या बहुत बड़े कोने",
+  "High-speed slip lanes, or corners so wide there is no sensible place to cross.": "तेज़ स्लिप लेन, या कोने इतने चौड़े कि पार करने की कोई ठीक जगह नहीं।",
+  "From \"Corners and turning speed\": slip lanes and huge corners first, then wide corners with fast turns.": "\"कोने और मुड़ने की रफ़्तार\" से: पहले स्लिप लेन और बहुत बड़े कोने, फिर तेज़ मोड़ वाले चौड़े कोने।"
 };

@@ -13508,16 +13508,7 @@ const JUNCTION_UNSIGNALISED = ['none', 'roundabout', 'police'];
 // Questions shown depend on how the junction is controlled (forTypes). A question with parts
 // scores the average of its parts; a part answered "can't tell" or "not needed" is left out.
 const JUNCTION_PARAMETERS = [
-  { id: 'j_ramps', group: 'corner', name: 'Guard rails', weight: 4, needsFootpaths: true,
-    hint: 'Do railings along the kerb leave a way through to the crossings?',
-    parts: [
-      { id: 'rails', label: 'Guard rails', sub: 'Do railings along the kerb leave a way through to the crossing?', options: [
-        { id: 'g1', score: 100, title: 'No rails, or not needed', criteria: 'No guard rails at the corners, or none that get in the way.' },
-        { id: 'g2', score: 70, title: 'Rails open at the crossings', criteria: 'There are guard rails, but the openings line up with the crossings.' },
-        { id: 'g3', score: 30, title: 'Openings away from the crossings', criteria: 'The openings are off to one side, so people walk in the road to reach the crossing.' },
-        { id: 'g0', score: 0, title: 'Rails block the crossings', criteria: 'No opening near the crossings; people climb over or walk round in the road.' } ] }
-    ] },
-  { id: 'j_corners', group: 'corner', name: 'Obstructions at corners', weight: 6,
+  { id: 'j_corners', group: 'corner', name: 'Obstructions at corners', weight: 10,
     hint: 'What blocks the way between the footpath and the crossings, and at how many corners?',
     parts: [
       { id: 'spread', label: 'How many corners are obstructed?', sub: 'Count the corners where something blocks the way to the crossing.', options: [
@@ -13534,7 +13525,7 @@ const JUNCTION_PARAMETERS = [
       { score: 35, title: 'Small: people spill onto the road', criteria: 'The corners are too small, so people wait in the carriageway.' },
       { score: 0, title: 'No space: you wait in the road', criteria: 'The footpath at the corners is too narrow to stand on, or missing.' }
     ] },
-  { id: 'j_visibility', group: 'waiting', name: 'Blind spots and sightlines', weight: 9,
+  { id: 'j_visibility', group: 'waiting', name: 'Blind spots and sightlines', weight: 10,
     hint: 'Standing at the kerb, can you see vehicles coming in time, and can drivers see you, even a small child?',
     levels: [
       { score: 100, title: 'You see them, they see you', criteria: 'From the kerb you can see vehicles coming from every direction well before they reach you, and drivers can see you.' },
@@ -13542,16 +13533,7 @@ const JUNCTION_PARAMETERS = [
       { score: 35, title: 'You have to lean out to look', criteria: 'Parked vehicles, kiosks, foliage or hoardings block the view: you step into the road just to see, and a child would be hidden.' },
       { score: 0, title: 'You step out blind', criteria: 'You cannot see oncoming traffic until you are already in the road.' }
     ] },
-  { id: 'j_shade', group: 'waiting', name: 'Shade while waiting to cross', weight: 5, slots: ['morning', 'afternoon'],
-    hint: 'Where people stand to wait (corners, refuges, signal poles), is there shade from trees, awnings or shelters?',
-    levels: [
-      { score: 100, title: 'Shaded where you wait', criteria: 'Trees, awnings or shelters shade the waiting spots on most corners and refuges.' },
-      { score: 70, title: 'Some shade', criteria: 'Shade at some corners, or only for part of the day.' },
-      { score: 35, title: 'Little shade', criteria: 'Mostly exposed, with a tree or awning here and there.' },
-      { score: 0, title: 'No shade', criteria: 'Waiting spots and refuges are fully exposed to the sun.' },
-      { score: null, title: "Can't tell (visited after dark)", criteria: 'Left out of the score.' }
-    ] },
-  { id: 'j_markings', group: 'crossing', name: 'Road markings and desire lines', weight: 12,
+  { id: 'j_markings', group: 'crossing', name: 'Road markings and desire lines', weight: 13,
     hint: 'Are the crossings clearly marked, and are they where people actually want to walk?',
     explain: 'A desire line is the path people naturally want to take: the shortest, most direct way across. You can spot it by watching where people actually cross, worn tracks, gaps cut in railings, or a crowd crossing away from the zebra. When crossings sit off the desire line, many people skip the detour and cross through traffic, and a zebra set back from the corner is often where vehicles stop.',
     parts: [
@@ -13568,18 +13550,13 @@ const JUNCTION_PARAMETERS = [
         { id: 'e0', score: 0, title: 'Footbridge or subway only', criteria: 'No street-level crossing on the desire line; a footbridge or subway forces a long detour.' } ] }
     ] },
   { id: 'j_distance', group: 'crossing', name: 'Crossing distance and refuge islands', weight: 11,
-    hint: 'How far do you cross in one go, do the corners stretch the crossings, and is there a safe place to wait in the middle?',
+    hint: 'How far do you cross in one go, and is there a safe place to wait in the middle?',
     parts: [
       { id: 'lanes', label: 'Distance in one go', sub: 'What is the widest stretch you cross without a place to stop?', options: [
         { id: 'd1', score: 100, title: 'Two lanes or less', criteria: 'Short crossings everywhere.' },
         { id: 'd2', score: 70, title: 'Three or four lanes', criteria: 'A medium crossing on at least one arm.' },
         { id: 'd3', score: 35, title: 'Five or six lanes', criteria: 'A long crossing; slower walkers are exposed for a long time.' },
         { id: 'd0', score: 0, title: 'More than six lanes', criteria: 'A very long crossing in one go.' } ] },
-      { id: 'corners', label: 'Corner size', sub: 'How far do the kerb curves push the crossings away from the straight path people want to take?', options: [
-        { id: 'c1', score: 100, title: 'Tight corners', criteria: 'Crossings are short and go straight across, on the desire line.' },
-        { id: 'c2', score: 65, title: 'Somewhat rounded', criteria: 'The curve adds a few steps to each crossing.' },
-        { id: 'c3', score: 30, title: 'Wide, sweeping corners', criteria: 'Crossings are long and angled away from the desire line.' },
-        { id: 'c0', score: 0, title: 'Corners so wide there is no sensible place to cross', criteria: 'Crossings are set far back from the junction, or people cross the wide mouth of the corner in traffic.' } ] },
       { id: 'refuge', label: 'Refuge islands', showIf: ans => !!ans.lanes && ans.lanes !== 'd1', sub: 'On the wide crossings, is there a safe place in the middle to wait, protected from turning and U-turning vehicles?', options: [
         { id: 'f1', score: 100, title: 'Wide refuges, clear to wait on', criteria: 'Big enough for a group or a pram, with a raised kerb or nose that turning and U-turning vehicles cannot cut through.' },
         { id: 'f2', score: 60, title: 'Refuges, but small or partly blocked', criteria: 'Too narrow for a pram or a group, or partly blocked by poles or signs.' },
@@ -13588,7 +13565,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'f0', score: 0, title: 'No refuge on wide crossings', criteria: 'Nowhere to stop in the middle of a wide road.' },
         { id: 'fna', score: null, title: 'Not needed: short crossings only', criteria: 'No crossing is wide enough to need a refuge. Left out of the score.' } ] }
 ] },
-  { id: 'j_signal', group: 'crossing', forTypes: ['signal'], name: 'Signals for people on foot', weight: 14,
+  { id: 'j_signal', group: 'crossing', forTypes: ['signal'], name: 'Signals for people on foot', weight: 15,
     hint: 'How the signals work for someone crossing: the wait and the time to cross. If vehicles eat into the walk time, tick it under "Anything else you saw?".',
     parts: [
       { id: 'wait', label: 'Waiting time', sub: 'How long do you wait at the red man before you can walk?', options: [
@@ -13603,7 +13580,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'g3', score: 25, title: "Too short: you're caught mid-road", criteria: 'Even a brisk walker cannot finish crossing in one go.' },
         { id: 'g0', score: 0, title: 'No walk phase', criteria: 'People get no time of their own to cross.' } ] }
 ] },
-  { id: 'j_calming', group: 'crossing', forTypes: JUNCTION_UNSIGNALISED, name: 'Vehicles slowing for people on foot', weight: 14,
+  { id: 'j_calming', group: 'crossing', forTypes: JUNCTION_UNSIGNALISED, name: 'Vehicles slowing for people on foot', weight: 15,
     hint: 'With no walk signal, do vehicles slow down enough for people to cross, and should the junction have signals?',
     parts: [
       { id: 'yield', label: 'Do vehicles slow down?', sub: 'Watch a few people cross: do vehicles slow and let them through, with or without a warden?', options: [
@@ -13622,13 +13599,13 @@ const JUNCTION_PARAMETERS = [
         { id: 'n0', score: 0, title: 'Yes: too big or busy without signals', criteria: 'Too many lanes or too much traffic to cross safely without signals.' },
         { id: 'nna', score: null, title: "Can't tell", criteria: 'Left out of the score.' } ] }
     ] },
-  { id: 'j_turning', group: 'crossing', name: 'Turning speed of vehicles', weight: 11,
-    hint: 'How fast do turning vehicles cut across the crossings? Wide, sweeping corners and free left turns make them fast.',
+  { id: 'j_turning', group: 'crossing', name: 'Corners and turning speed', weight: 13,
+    hint: 'How big are the kerb curves at the corners? Wide corners make crossings long and angled off the desire line, and let turning vehicles cut across fast.',
     levels: [
-      { score: 100, title: 'Slow turns', criteria: 'Tight corners or raised crossings: vehicles turn slowly and give way.' },
-      { score: 70, title: 'Mostly slow', criteria: 'Most turns are slow; one corner lets vehicles turn quickly.' },
-      { score: 35, title: 'Fast turns', criteria: 'Wide corners or free left turns: vehicles turn fast across people crossing.' },
-      { score: 0, title: 'Free left slip lanes', criteria: 'High-speed slip lanes cut through the crossings; vehicles rarely slow down.' }
+      { score: 100, title: 'Tight corners, slow turns', criteria: 'Crossings are short and straight across; vehicles turn slowly and give way.' },
+      { score: 65, title: 'Rounded corners, mostly slow', criteria: 'The curve adds a few steps to each crossing; one corner lets vehicles turn quickly.' },
+      { score: 30, title: 'Wide, sweeping corners, fast turns', criteria: 'Crossings are long and angled away from the desire line; vehicles turn fast across people crossing.' },
+      { score: 0, title: 'Free left slip lanes or huge corners', criteria: 'High-speed slip lanes, or corners so wide there is no sensible place to cross.' }
     ] },
   { id: 'j_access', group: 'overall', name: 'Accessibility', weight: 10, checklist: true,
     hint: 'Can someone in a wheelchair, with a pram or a walking aid, or with low vision, use this junction? Tick every feature that is there; the score is the share of them present.',
@@ -13664,7 +13641,8 @@ const JUNCTION_PARAMETERS = [
 const JUNCTION_ISSUES = [
   { id: 'zebra_blocked', label: 'Vehicles stop on the zebra crossing' },
   { id: 'red_light', label: 'Vehicles jump the red light' },
-  { id: 'walk_eaten', label: 'Vehicles eat into the walk time', forTypes: ['signal'] }
+  { id: 'walk_eaten', label: 'Vehicles eat into the walk time', forTypes: ['signal'] },
+  { id: 'no_shade', label: 'No shade where people wait' }
 ];
 const JUNCTION_WEIGHT_TOTAL = JUNCTION_PARAMETERS.filter(p => !p.forTypes || p.forTypes.includes('signal')).reduce((a, p) => a + p.weight, 0);
 // Which questions apply to a rating, by how the junction is controlled
@@ -13780,7 +13758,8 @@ const JUNCTION_CORNER_ITEMS = [
   { id: 'parking', label: 'Car or two-wheeler parking' },
   { id: 'poles', label: 'Poles or junction boxes' },
   { id: 'bollards', label: 'Bollards' },
-  { id: 'debris', label: 'Debris or deliveries' }
+  { id: 'debris', label: 'Debris or deliveries' },
+  { id: 'rails', label: 'Guard rails with no opening at the crossing' }
 ];
 function jnToggleCornerItem(id) {
   const s = junctionSession; if (!s) return;
@@ -14786,8 +14765,7 @@ function renderJunctionParams() {
     return head + jnCardHtml(pm, idx, s);
   }).join('') + (seasonOf(s.auditDate) !== 'monsoon'
     ? '<p class="text-[11px] text-audit-muted px-1 pt-1">Surface and drainage is rated only in the monsoon (1 Jun – 15 Oct), when water and slippery surfaces matter most.</p>' : '')
-    + (['morning', 'afternoon'].includes(s.timingSlot) ? '<p class="text-[11px] text-audit-muted px-1">Lighting is rated on evening and night visits.</p>'
-      : ['evening', 'night'].includes(s.timingSlot) ? '<p class="text-[11px] text-audit-muted px-1">Shade is rated on morning and afternoon visits.</p>' : '');
+    + (['morning', 'afternoon'].includes(s.timingSlot) ? '<p class="text-[11px] text-audit-muted px-1">Lighting is rated on evening and night visits.</p>' : '');
 }
 
 function jnCardHtml(pm, idx, s) {
@@ -15368,7 +15346,7 @@ function junctionInsightsHtml(cardShell, waitingMsg) {
     { label: 'Flyover', js: live.filter(j => j.viaduct === 'flyover' || j.viaduct === 'both') },
     { label: 'Metro viaduct', js: live.filter(j => j.viaduct === 'metro' || j.viaduct === 'both') }
   ];
-  const wideCorners = live.filter(j => ['c3', 'c0'].includes(jnLatest(j)?.parts?.j_distance?.corners));
+  const wideCorners = live.filter(j => { const v = jnLatest(j)?.scores?.j_turning; return hasRecordedScore(v) && v <= 30; });
   const viaductHtml = cardShell('Flyovers, viaducts and corners', 'How flyovers, metro viaducts and wide corners affect crossing',
     `<div class="space-y-3">${vGroups.map(g => jnBarRow(g.label, g.js.length ? computeMedian(g.js.map(j => j.median)) : null, `<span>${jnCountText(g.js.length, 'junction', 'junctions')}</span>`)).join('')}</div>
      <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mt-4 mb-1">Wide, sweeping corners</div>
@@ -15414,8 +15392,8 @@ function junctionInsightsHtml(cardShell, waitingMsg) {
   const slip = live.filter(j => j.paramMedians.j_turning === 0);
   const fast = live.filter(j => hasRecordedScore(j.paramMedians.j_turning) && j.paramMedians.j_turning > 0 && j.paramMedians.j_turning <= 35);
   const slipHtml = cardShell('Free left turns', 'Junctions where turning vehicles cut through fast',
-    jnShortList(slip.concat(fast).map(j => jnListRow(j, j.paramMedians.j_turning === 0 ? 'Free left slip lanes' : 'Fast turns')), 'No junction rated with fast turns or slip lanes yet.'),
-    'From "Turning speed of vehicles": slip lanes first, then wide corners or free left turns.');
+    jnShortList(slip.concat(fast).map(j => jnListRow(j, j.paramMedians.j_turning === 0 ? 'Free left slip lanes or huge corners' : 'Wide, sweeping corners, fast turns')), 'No junction rated with fast turns or slip lanes yet.'),
+    'From "Corners and turning speed": slip lanes and huge corners first, then wide corners with fast turns.');
 
   // 12. Streets and junctions by neighbourhood
   const roadsBy = new Map();

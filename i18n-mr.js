@@ -2466,5 +2466,19 @@ window.SOW_I18N.mr = {
   "Done": "झाले",
   "{0} of {1} present": "{1} पैकी {0} आहेत",
   "Present": "आहे",
-  "Missing": "नाही"
+  "Missing": "नाही",
+  "Guard rails with no opening at the crossing": "क्रॉसिंगजवळ मोकळी जागा नसलेली रेलिंग",
+  "No shade where people wait": "लोक थांबतात तिथे सावली नाही",
+  "How far do you cross in one go, and is there a safe place to wait in the middle?": "एका वेळी किती अंतर ओलांडता, आणि मध्ये थांबायला सुरक्षित जागा आहे का?",
+  "Corners and turning speed": "कोपरे आणि वळण्याचा वेग",
+  "How big are the kerb curves at the corners? Wide corners make crossings long and angled off the desire line, and let turning vehicles cut across fast.": "कोपऱ्यांवर कडेचे वळण किती मोठे आहे? रुंद कोपऱ्यांमुळे क्रॉसिंग लांब आणि इच्छा-रेषेपासून तिरके होतात, आणि वळणारी वाहने वेगाने आडवी जातात.",
+  "Tight corners, slow turns": "घट्ट कोपरे, सावकाश वळणे",
+  "Crossings are short and straight across; vehicles turn slowly and give way.": "क्रॉसिंग लहान आणि सरळ; वाहने सावकाश वळतात आणि जाऊ देतात.",
+  "Rounded corners, mostly slow": "गोलाकार कोपरे, बहुतेक सावकाश",
+  "The curve adds a few steps to each crossing; one corner lets vehicles turn quickly.": "वळणामुळे प्रत्येक क्रॉसिंगला काही पावले वाढतात; एका कोपऱ्यावर वाहने वेगाने वळू शकतात.",
+  "Wide, sweeping corners, fast turns": "रुंद, मोठ्या वळणाचे कोपरे, वेगवान वळणे",
+  "Crossings are long and angled away from the desire line; vehicles turn fast across people crossing.": "क्रॉसिंग लांब आणि इच्छा-रेषेपासून तिरके; वाहने ओलांडणाऱ्यांच्या आडवी वेगाने वळतात.",
+  "Free left slip lanes or huge corners": "फ्री लेफ्ट स्लिप लेन किंवा खूप मोठे कोपरे",
+  "High-speed slip lanes, or corners so wide there is no sensible place to cross.": "वेगवान स्लिप लेन, किंवा कोपरे इतके रुंद की ओलांडायला योग्य जागाच नाही.",
+  "From \"Corners and turning speed\": slip lanes and huge corners first, then wide corners with fast turns.": "\"कोपरे आणि वळण्याचा वेग\" वरून: आधी स्लिप लेन आणि खूप मोठे कोपरे, मग वेगवान वळणांचे रुंद कोपरे."
 };
