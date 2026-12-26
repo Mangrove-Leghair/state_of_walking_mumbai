@@ -2218,5 +2218,9 @@ window.SOW_I18N.hi = {
   "All around the junction": "पूरे जंक्शन पर",
   "Footpaths": "फ़ुटपाथ",
   "Please say whether there are footpaths at this junction.": "बताएँ कि इस जंक्शन पर फ़ुटपाथ हैं या नहीं।",
-  "No kerb ramp or guard rail questions: there are no footpaths here.": "कर्ब रैंप या रेलिंग के सवाल नहीं: यहाँ फ़ुटपाथ नहीं हैं।"
+  "No kerb ramp or guard rail questions: there are no footpaths here.": "कर्ब रैंप या रेलिंग के सवाल नहीं: यहाँ फ़ुटपाथ नहीं हैं।",
+  "Utility clutter": "यूटिलिटी रुकावटें",
+  "Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails or utility clutter get in the way?": "क्या व्हीलचेयर, प्रैम या चलने का सहारा लेने वाला व्यक्ति फ़ुटपाथ पर चढ़-उतर सकता है, और क्या रेलिंग या यूटिलिटी रुकावटें रास्ते में आती हैं?",
+  "Poles, junction boxes or bollards in the way of reaching the crossing.": "क्रॉसिंग तक पहुँचने में रास्ते में आने वाले खंभे, जंक्शन बॉक्स या बोलार्ड।",
+  "Are the corners and approaches taken over by vendors, auto or taxi stands, car or two-wheeler parking, debris or deliveries?": "क्या कोने और पास के रास्ते ठेलों, ऑटो या टैक्सी स्टैंड, कार या दोपहिया पार्किंग, मलबे या सामान उतारने से घिरे हैं?"
 };

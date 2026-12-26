@@ -13145,7 +13145,7 @@ const JUNCTION_UNSIGNALISED = ['none', 'roundabout', 'police'];
 // scores the average of its parts; a part answered "can't tell" or "not needed" is left out.
 const JUNCTION_PARAMETERS = [
   { id: 'j_ramps', group: 'corner', name: 'Kerb ramps and obstructions', weight: 10,
-    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails or clutter get in the way?',
+    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails or utility clutter get in the way?',
     parts: [
       { id: 'ramps', label: 'Kerb ramps', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Flush ramps lined up with each crossing, with tactile paving at the edge.', options: [
         { id: 'k1', score: 100, title: 'Flush ramp at every crossing', criteria: 'Ramps lined up with every crossing, flush with the road, with tactile warning paving.' },
@@ -13157,14 +13157,14 @@ const JUNCTION_PARAMETERS = [
         { id: 'g2', score: 70, title: 'Rails open at the crossings', criteria: 'There are guard rails, but the openings line up with the crossings.' },
         { id: 'g3', score: 30, title: 'Openings away from the crossings', criteria: 'The openings are off to one side, so people walk in the road to reach the crossing.' },
         { id: 'g0', score: 0, title: 'Rails block the crossings', criteria: 'No opening near the crossings; people climb over or walk round in the road.' } ] },
-      { id: 'obstr', label: 'Clutter', sub: 'Poles, junction boxes, bollards or parked vehicles in the way of reaching the crossing.', options: [
+      { id: 'obstr', label: 'Utility clutter', sub: 'Poles, junction boxes or bollards in the way of reaching the crossing.', options: [
         { id: 'o1', score: 100, title: 'None', criteria: 'Nothing in the way at any corner.' },
         { id: 'o2', score: 60, title: 'At 1–2 corners', criteria: 'Something is in the way at one or two corners.' },
         { id: 'o3', score: 25, title: 'At most corners', criteria: 'Something is in the way at most corners.' },
         { id: 'o0', score: 0, title: 'Blocks every corner', criteria: 'Something is in the way at every corner.' } ] }
     ] },
   { id: 'j_corners', group: 'corner', name: 'Encroachment at corners', weight: 6,
-    hint: 'Are the corners and approaches taken over by vendors, auto or taxi stands, two-wheeler parking, debris or deliveries?',
+    hint: 'Are the corners and approaches taken over by vendors, auto or taxi stands, car or two-wheeler parking, debris or deliveries?',
     levels: [
       { score: 100, title: 'Corners clear', criteria: 'Corners and approaches are clear.' },
       { score: 70, title: 'Minor obstruction', criteria: 'A little clutter, but you can still wait and walk on the footpath.' },
