@@ -581,6 +581,7 @@ grant update (status, resolved_at, resolved_by) on public.audit_flags to authent
 -- ===================================================================
 -- Score columns (same as supabase-scores.sql, which can also be run on its own)
 -- ===================================================================
+-- (street ratings in road_audits, junction ratings in junction_audits)
 -- ---------------------------------------------------------------------------
 -- Safe to run more than once. Run it in Supabase: SQL Editor > New query > paste > Run.
 -- It only adds columns and fills them in for ratings already saved; nothing is deleted.
@@ -659,3 +660,84 @@ select count(*) as ratings,
   count(score_crossing) as crossing, count(crossing_along) as crossing_along,
   count(shade_cover) as shade_cover, count(access_wheels) as access_wheels
 from public.road_audits;
+
+
+-- ===================================================================
+-- Junction ratings (junction_audits)
+-- ===================================================================
+-- junction_type   signal | none | roundabout | police
+-- arms            3 | 4 | 5plus
+-- Question scores (0 to 100): score_signal (signalised junctions only), score_calming
+--   (no signals, roundabout or traffic police), score_distance, score_markings, score_turning,
+--   score_ramps, score_visibility, score_waiting, score_corners, score_lighting, score_shade, score_surface
+-- Part scores (0 to 100; empty for "can't tell" / "not needed"):
+--   signal_wait, signal_green, signal_residual, signal_access,
+--   calming_yield, calming_calm, calming_needs,
+--   distance_lanes, distance_refuge, markings_zebra, markings_desire, ramps_ramps, ramps_obstr
+-- Measured seconds (optional, signalised only): wait_seconds, walk_seconds
+
+alter table public.junction_audits add column if not exists junction_type text;
+alter table public.junction_audits add column if not exists arms text;
+alter table public.junction_audits add column if not exists score_signal numeric;
+alter table public.junction_audits add column if not exists signal_wait numeric;
+alter table public.junction_audits add column if not exists signal_green numeric;
+alter table public.junction_audits add column if not exists signal_residual numeric;
+alter table public.junction_audits add column if not exists signal_access numeric;
+alter table public.junction_audits add column if not exists score_calming numeric;
+alter table public.junction_audits add column if not exists calming_yield numeric;
+alter table public.junction_audits add column if not exists calming_calm numeric;
+alter table public.junction_audits add column if not exists calming_needs numeric;
+alter table public.junction_audits add column if not exists score_distance numeric;
+alter table public.junction_audits add column if not exists distance_lanes numeric;
+alter table public.junction_audits add column if not exists distance_refuge numeric;
+alter table public.junction_audits add column if not exists score_markings numeric;
+alter table public.junction_audits add column if not exists markings_zebra numeric;
+alter table public.junction_audits add column if not exists markings_desire numeric;
+alter table public.junction_audits add column if not exists score_turning numeric;
+alter table public.junction_audits add column if not exists score_ramps numeric;
+alter table public.junction_audits add column if not exists ramps_ramps numeric;
+alter table public.junction_audits add column if not exists ramps_obstr numeric;
+alter table public.junction_audits add column if not exists score_visibility numeric;
+alter table public.junction_audits add column if not exists score_waiting numeric;
+alter table public.junction_audits add column if not exists score_corners numeric;
+alter table public.junction_audits add column if not exists score_lighting numeric;
+alter table public.junction_audits add column if not exists score_shade numeric;
+alter table public.junction_audits add column if not exists score_surface numeric;
+alter table public.junction_audits add column if not exists wait_seconds numeric;
+alter table public.junction_audits add column if not exists walk_seconds numeric;
+
+update public.junction_audits j set
+  junction_type = coalesce(j.junction_type, nullif(j.audit_json ->> 'junctionType', '')),
+  arms = coalesce(j.arms, nullif(j.audit_json ->> 'arms', '')),
+  score_signal = coalesce(j.score_signal, public.sow_num(j.audit_json #>> '{scores,j_signal}')),
+  signal_wait = coalesce(j.signal_wait, public.sow_num(j.audit_json #>> '{subScores,j_signal_wait}')),
+  signal_green = coalesce(j.signal_green, public.sow_num(j.audit_json #>> '{subScores,j_signal_green}')),
+  signal_residual = coalesce(j.signal_residual, public.sow_num(j.audit_json #>> '{subScores,j_signal_residual}')),
+  signal_access = coalesce(j.signal_access, public.sow_num(j.audit_json #>> '{subScores,j_signal_access}')),
+  score_calming = coalesce(j.score_calming, public.sow_num(j.audit_json #>> '{scores,j_calming}')),
+  calming_yield = coalesce(j.calming_yield, public.sow_num(j.audit_json #>> '{subScores,j_calming_yield}')),
+  calming_calm = coalesce(j.calming_calm, public.sow_num(j.audit_json #>> '{subScores,j_calming_calm}')),
+  calming_needs = coalesce(j.calming_needs, public.sow_num(j.audit_json #>> '{subScores,j_calming_needs}')),
+  score_distance = coalesce(j.score_distance, public.sow_num(j.audit_json #>> '{scores,j_distance}')),
+  distance_lanes = coalesce(j.distance_lanes, public.sow_num(j.audit_json #>> '{subScores,j_distance_lanes}')),
+  distance_refuge = coalesce(j.distance_refuge, public.sow_num(j.audit_json #>> '{subScores,j_distance_refuge}')),
+  score_markings = coalesce(j.score_markings, public.sow_num(j.audit_json #>> '{scores,j_markings}')),
+  markings_zebra = coalesce(j.markings_zebra, public.sow_num(j.audit_json #>> '{subScores,j_markings_zebra}')),
+  markings_desire = coalesce(j.markings_desire, public.sow_num(j.audit_json #>> '{subScores,j_markings_desire}')),
+  score_turning = coalesce(j.score_turning, public.sow_num(j.audit_json #>> '{scores,j_turning}')),
+  score_ramps = coalesce(j.score_ramps, public.sow_num(j.audit_json #>> '{scores,j_ramps}')),
+  ramps_ramps = coalesce(j.ramps_ramps, public.sow_num(j.audit_json #>> '{subScores,j_ramps_ramps}')),
+  ramps_obstr = coalesce(j.ramps_obstr, public.sow_num(j.audit_json #>> '{subScores,j_ramps_obstr}')),
+  score_visibility = coalesce(j.score_visibility, public.sow_num(j.audit_json #>> '{scores,j_visibility}')),
+  score_waiting = coalesce(j.score_waiting, public.sow_num(j.audit_json #>> '{scores,j_waiting}')),
+  score_corners = coalesce(j.score_corners, public.sow_num(j.audit_json #>> '{scores,j_corners}')),
+  score_lighting = coalesce(j.score_lighting, public.sow_num(j.audit_json #>> '{scores,j_lighting}')),
+  score_shade = coalesce(j.score_shade, public.sow_num(j.audit_json #>> '{scores,j_shade}')),
+  score_surface = coalesce(j.score_surface, public.sow_num(j.audit_json #>> '{scores,j_surface}')),
+  wait_seconds = coalesce(j.wait_seconds, public.sow_num(j.audit_json #>> '{timing,waitSec}')),
+  walk_seconds = coalesce(j.walk_seconds, public.sow_num(j.audit_json #>> '{timing,greenSec}'));
+
+-- Check: how many junction ratings now have each score
+select count(*) as junction_ratings, count(junction_type) as with_type,
+  count(score_signal) as signal, count(score_calming) as calming, count(distance_refuge) as refuge, count(wait_seconds) as timed
+from public.junction_audits;

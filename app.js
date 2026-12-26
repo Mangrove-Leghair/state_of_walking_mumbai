@@ -12973,91 +12973,155 @@ window.addEventListener('DOMContentLoaded', initApp);
 // Stored apart from street ratings (Supabase table junction_audits), so the street maths
 // (road parts, trends, leaderboard) never mixes the two.
 // =======================================================================
+const JUNCTION_UNSIGNALISED = ['none', 'roundabout', 'police'];
+// Questions shown depend on how the junction is controlled (forTypes). A question with parts
+// scores the average of its parts; a part answered "can't tell" or "not needed" is left out.
 const JUNCTION_PARAMETERS = [
-  { id: 'j_crossings', name: 'Marked crossings on every arm', weight: 10,
-    hint: 'Is there a clear zebra or marked crossing on each road that meets here?',
-    levels: [
-      { score: 100, title: 'Every arm has a clear crossing', criteria: 'Fresh zebra or marked crossings on every road that meets here, where people actually want to cross.' },
-      { score: 70, title: 'Most arms', criteria: 'Crossings on most arms; one is missing or badly placed.' },
-      { score: 40, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
-      { score: 10, title: 'None', criteria: 'No marked crossings at all: people cross wherever they can.' }
+  { id: 'j_signal', forTypes: ['signal'], name: 'Signals for people on foot', weight: 15,
+    hint: 'How the signals work for someone crossing: the wait, the time to cross, and whether vehicles keep to it.',
+    parts: [
+      { id: 'wait', label: 'Waiting time', sub: 'How long you wait for the walk signal (the red man).', options: [
+        { id: 'w1', score: 100, title: 'Under 30 seconds', criteria: 'The walk signal comes round quickly.' },
+        { id: 'w2', score: 75, title: '30 to 60 seconds', criteria: 'A short wait.' },
+        { id: 'w3', score: 40, title: '60 to 90 seconds', criteria: 'A long wait; some people give up and cross anyway.' },
+        { id: 'w4', score: 15, title: 'Over 90 seconds', criteria: 'A very long wait; many people cross against the signal.' },
+        { id: 'w0', score: 0, title: 'No walk signal at all', criteria: 'The lights are only for vehicles; you cross between moving vehicles.' } ] },
+      { id: 'green', label: 'Time to cross', sub: 'Is the walk time long enough to get all the way across?', options: [
+        { id: 'g1', score: 100, title: 'Enough even for slow walkers', criteria: 'Older people, children and wheelchair users can finish crossing; a countdown helps.' },
+        { id: 'g2', score: 60, title: 'Just enough if you walk briskly', criteria: 'A slower walker is caught in the road when the signal changes.' },
+        { id: 'g3', score: 25, title: "Too short: you're caught mid-road", criteria: 'Even a brisk walker cannot finish crossing in one go.' },
+        { id: 'g0', score: 0, title: 'No walk phase', criteria: 'People get no time of their own to cross.' } ] },
+      { id: 'residual', label: 'Vehicles in the walk time', sub: 'Do vehicles eat into the walk time: late-running vehicles, queues spilling over, or free left turns?', options: [
+        { id: 'r1', score: 100, title: 'Vehicles stop for the whole walk time', criteria: 'The crossing is clear from the moment the walk signal starts.' },
+        { id: 'r2', score: 60, title: 'Late vehicles eat into the start', criteria: 'Vehicles finishing their turn take the first few seconds.' },
+        { id: 'r3', score: 25, title: 'Turning vehicles cut across throughout', criteria: 'Free left turns, slip lanes or queues cut across people for much of the walk time.' },
+        { id: 'r0', score: 0, title: 'Vehicles ignore the signal', criteria: 'Vehicles keep moving through the crossing during the walk time.' } ] },
+      { id: 'access', label: 'Push button and sound', sub: 'Help for people who cannot see the signal: a push button and a beeping or talking signal.', options: [
+        { id: 'a1', score: 100, title: 'Working push button and sound', criteria: 'Push buttons within reach and a beeping signal on the crossings, especially the wide ones.' },
+        { id: 'a2', score: 60, title: 'One of them, or only on some crossings', criteria: 'A push button or a sound, but not both, or only on some arms.' },
+        { id: 'a3', score: 30, title: 'There, but not working', criteria: 'Buttons or speakers are fitted but broken or switched off.' },
+        { id: 'a0', score: 0, title: 'Neither', criteria: 'No push button and no sound.' } ] }
     ] },
-  { id: 'j_desire', name: 'Crossings where people want to walk (desire lines)', weight: 10,
-    hint: 'Are the crossings on the direct routes people take, or do railings, footbridges or far-off zebras push them into detours?',
+  { id: 'j_calming', forTypes: JUNCTION_UNSIGNALISED, name: 'Vehicles slowing for people on foot', weight: 15,
+    hint: 'With no walk signal, do vehicles slow down enough for people to cross, and should the junction have signals?',
+    parts: [
+      { id: 'yield', label: 'Do vehicles slow down?', sub: 'Watch a few people cross. Do vehicles slow and let them through, with or without a warden?', options: [
+        { id: 'y1', score: 100, title: 'Vehicles slow and let people cross', criteria: 'Drivers slow down and give way; crossing feels calm.' },
+        { id: 'y2', score: 60, title: 'Some slow down; gaps come quickly', criteria: 'You wait a little, then a gap or a driver lets you through.' },
+        { id: 'y3', score: 25, title: 'Rarely slow; you wait for a gap', criteria: 'Long waits for a gap; you have to judge fast traffic.' },
+        { id: 'y0', score: 0, title: 'Fast, continuous traffic', criteria: 'Vehicles never slow; you dodge them to cross.' } ] },
+      { id: 'calm', label: 'Traffic calming', sub: 'Is anything built in to slow vehicles at the crossings?', options: [
+        { id: 'c1', score: 100, title: 'Raised crossing or speed table', criteria: 'The crossing is raised to footpath height, so vehicles must slow down.' },
+        { id: 'c2', score: 70, title: 'Speed humps or rumble strips', criteria: 'Humps or rumble strips just before the crossings.' },
+        { id: 'c3', score: 40, title: 'Narrowed lanes or kerb build-outs only', criteria: 'The road narrows at the crossing, but nothing else slows vehicles.' },
+        { id: 'c0', score: 0, title: 'Nothing slows vehicles', criteria: 'No calming at all.' } ] },
+      { id: 'needs', label: 'Does it need signals?', sub: 'Think about how big and busy it is: lanes, traffic and how many people cross.', options: [
+        { id: 'n1', score: 100, title: 'No: small or quiet enough without', criteria: 'People cross safely without signals.' },
+        { id: 'n2', score: 40, title: 'At busy times', criteria: 'Fine most of the day, but at peak hours it needs signals or a warden.' },
+        { id: 'n0', score: 0, title: 'Yes: too big or busy without signals', criteria: 'Too many lanes or too much traffic to cross safely without signals.' },
+        { id: 'nna', score: null, title: "Can't tell", criteria: 'Left out of the score.' } ] }
+    ] },
+  { id: 'j_distance', name: 'Crossing distance and refuge islands', weight: 12,
+    hint: 'How far do you cross in one go, and is there somewhere safe to wait in the middle?',
+    parts: [
+      { id: 'lanes', label: 'Distance in one go', sub: 'The widest stretch you cross without a place to stop.', options: [
+        { id: 'd1', score: 100, title: 'Two lanes or less', criteria: 'Short crossings everywhere.' },
+        { id: 'd2', score: 70, title: 'Three or four lanes', criteria: 'A medium crossing on at least one arm.' },
+        { id: 'd3', score: 35, title: 'Five or six lanes', criteria: 'A long crossing; slower walkers are exposed for a long time.' },
+        { id: 'd0', score: 0, title: 'More than six lanes', criteria: 'A very long crossing in one go.' } ] },
+      { id: 'refuge', label: 'Refuge islands', sub: 'On the wide crossings: is there an island in the middle, big enough and clear to wait on?', options: [
+        { id: 'f1', score: 100, title: 'Wide refuges, clear to wait on', criteria: 'Big enough for a wheelchair, a pram or a group, and out of the way of turning vehicles.' },
+        { id: 'f2', score: 60, title: 'Refuges, but small or partly blocked', criteria: 'Too narrow for a pram or a group, or partly blocked by poles or signs.' },
+        { id: 'f3', score: 25, title: 'Planted, fenced or taken over', criteria: 'The median is landscaped, railed off, or used for parking, vendors or poles, so you cannot wait on it.' },
+        { id: 'f0', score: 0, title: 'No refuge on wide crossings', criteria: 'Nowhere to stop in the middle of a wide road.' },
+        { id: 'fna', score: null, title: 'Not needed: short crossings only', criteria: 'No crossing is wide enough to need a refuge. Left out of the score.' } ] }
+    ] },
+  { id: 'j_markings', name: 'Road markings and desire lines', weight: 12,
+    hint: 'Are the crossings clearly marked, and are they where people actually want to walk?',
     explain: 'A desire line is the path people naturally want to take: the shortest, most direct way across. You can spot it by watching where people actually cross, worn tracks, gaps cut in railings, or a crowd crossing away from the zebra. When crossings sit off the desire line, many people skip the detour and cross through traffic, and a zebra set back from the corner is often where vehicles stop.',
-    levels: [
-      { score: 100, title: 'Crossings are where people walk', criteria: 'Crossings sit on the direct routes; nobody needs a detour, and people use them.' },
-      { score: 70, title: 'Small detour', criteria: 'A short detour (under about 30 m) to reach a crossing; most people still use it.' },
-      { score: 40, title: 'Long detour, many cross anyway', criteria: 'The zebra is set back from the corner, past the natural path, so many people cross directly through traffic instead, and vehicles end up stopping on the zebra.' },
-      { score: 10, title: 'Blocked: railings, footbridge or subway only', criteria: 'No crossing at street level on the direct path. Railings, a footbridge or a subway force a long detour; people climb over railings or dash across.' }
+    parts: [
+      { id: 'zebra', label: 'Zebra crossings', sub: 'Clear, high-contrast zebra markings on each road that meets here.', options: [
+        { id: 'z1', score: 100, title: 'Clear zebra on every arm', criteria: 'Fresh, bright markings on every road that meets here.' },
+        { id: 'z2', score: 70, title: 'On most arms', criteria: 'One arm is missing a crossing, or one is badly worn.' },
+        { id: 'z3', score: 35, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
+        { id: 'z0', score: 0, title: 'None', criteria: 'No marked crossings: people cross wherever they can.' } ] },
+      { id: 'desire', label: 'Where people walk', sub: 'Are the crossings on the direct routes people take?', options: [
+        { id: 'e1', score: 100, title: 'Crossings are where people walk', criteria: 'Crossings sit on the direct routes; nobody needs a detour.' },
+        { id: 'e2', score: 70, title: 'Small detour', criteria: 'A short detour (under about 30 m) to reach a crossing; most people still use it.' },
+        { id: 'e3', score: 35, title: 'Long detour, many cross anyway', criteria: 'The zebra is set back from the corner, so many people cross directly through traffic instead.' },
+        { id: 'e0', score: 0, title: 'Blocked: railings, footbridge or subway only', criteria: 'No crossing at street level on the direct path; railings, a footbridge or a subway force a long detour.' } ] }
     ] },
-  { id: 'j_signal', name: 'Pedestrian signal and waiting time', weight: 15,
-    hint: 'Do people on foot get their own time to cross, and how long do they wait?',
+  { id: 'j_turning', name: 'Turning speed of vehicles', weight: 12,
+    hint: 'How fast do turning vehicles cut across the crossings? Wide, sweeping corners and free left turns make them fast.',
     levels: [
-      { score: 100, title: 'Walk signal, short wait', criteria: 'A pedestrian signal (ideally with a countdown); you wait under a minute and get enough time to cross.' },
-      { score: 70, title: 'Signal, long wait or short green', criteria: 'There is a pedestrian signal, but the wait is long (over a minute) or the green is too short to finish crossing.' },
-      { score: 40, title: 'No walk signal, traffic slows', criteria: 'No pedestrian phase; you cross in gaps, helped by slow traffic or a traffic warden.' },
-      { score: 20, title: 'Signals only for vehicles', criteria: 'Traffic lights control the vehicles, but people get no walk phase: you cross between moving vehicles or in the few seconds while one direction waits.' },
-      { score: 10, title: 'No signal, fast traffic', criteria: 'No signal and fast, continuous traffic: you have to dodge vehicles.' }
-    ] },
-  { id: 'j_distance', name: 'Crossing distance and refuge islands', weight: 15,
-    hint: 'How far do you have to cross in one go, and is there somewhere safe to wait in the middle?',
-    levels: [
-      { score: 100, title: 'Short, or with refuges', criteria: 'Short crossings (about two lanes), or wide roads have a refuge island big enough to wait on.' },
-      { score: 70, title: 'Medium', criteria: 'Some wide crossings, but refuges where they matter most.' },
-      { score: 40, title: 'Wide, poor refuges', criteria: 'Wide roads with refuges that are missing, too small or blocked.' },
-      { score: 25, title: 'Median planted or fenced or obstructed', criteria: 'There is a median, but it is landscaped, fenced, railed off or blocked (barricades, poles, hoardings, parked vehicles), so you cannot stand on it to wait halfway.', flag: 'Median planted or fenced or obstructed: no place to wait' },
-      { score: 10, title: 'Very wide, no refuge', criteria: 'Many lanes to cross in one go, with nowhere to stop. With no refuge or kerb build-out, vehicles have no natural place to stop either.' }
-    ] },
-  { id: 'j_turning', name: 'Vehicle turning speed', weight: 15,
-    hint: 'How fast do turning vehicles cut across the crossings? Wide corners and free left turns make them fast.',
-    levels: [
-      { score: 100, title: 'Slow turns', criteria: 'Tight corners or raised crossings / speed tables: vehicles turn slowly and give way.' },
+      { score: 100, title: 'Slow turns', criteria: 'Tight corners or raised crossings: vehicles turn slowly and give way.' },
       { score: 70, title: 'Mostly slow', criteria: 'Most turns are slow; one corner lets vehicles turn quickly.' },
-      { score: 40, title: 'Fast turns', criteria: 'Wide corners or free left turns: vehicles turn fast across people crossing.' },
-      { score: 10, title: 'Free left slip lanes', criteria: 'High-speed slip lanes cut through the crossings; vehicles rarely slow down.' }
+      { score: 35, title: 'Fast turns', criteria: 'Wide corners or free left turns: vehicles turn fast across people crossing.' },
+      { score: 0, title: 'Free left slip lanes', criteria: 'High-speed slip lanes cut through the crossings; vehicles rarely slow down.' }
     ] },
-  { id: 'j_ramps', name: 'Kerb ramps and level crossings', weight: 10,
-    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath at the crossings?',
-    levels: [
-      { score: 100, title: 'Ramps at every crossing', criteria: 'Ramps at every crossing, lined up with it, flush with the road, ideally with tactile paving.' },
-      { score: 70, title: 'Most crossings', criteria: 'Ramps at most crossings; some are steep or slightly off.' },
-      { score: 40, title: 'Few, steep or blocked', criteria: 'Only a few ramps, or they are steep, broken or blocked.' },
-      { score: 10, title: 'None, high kerbs', criteria: 'No ramps: high kerbs you have to step or lift over.' }
+  { id: 'j_ramps', name: 'Kerb ramps and obstructions', weight: 10,
+    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and is anything in the way?',
+    parts: [
+      { id: 'ramps', label: 'Kerb ramps', sub: 'Flush ramps lined up with each crossing, with tactile paving at the edge.', options: [
+        { id: 'k1', score: 100, title: 'Flush ramp at every crossing', criteria: 'Ramps lined up with every crossing, flush with the road, with tactile warning paving.' },
+        { id: 'k2', score: 70, title: 'Most crossings', criteria: 'Some ramps are steep, off to one side, or have no tactile paving.' },
+        { id: 'k3', score: 35, title: 'Few, or ending in a step or lip', criteria: 'Only a few ramps, or they end in a step or lip, or are broken.' },
+        { id: 'k0', score: 0, title: 'No ramps: high kerbs', criteria: 'High kerbs you have to step or lift over.' } ] },
+      { id: 'obstr', label: 'Obstructions and guard rails', sub: 'Poles, junction boxes, bollards or guard rails at the corners and crossings.', options: [
+        { id: 'o1', score: 100, title: 'Clear: nothing in the way', criteria: 'Ramps and crossings are free of clutter.' },
+        { id: 'o2', score: 65, title: 'Something in the way at one corner', criteria: 'A pole, box or bollard narrows one corner or ramp.' },
+        { id: 'o3', score: 30, title: 'Clutter or rails push people into traffic', criteria: 'Guard rails or clutter funnel people into the road or block ramp approaches.' },
+        { id: 'o0', score: 0, title: 'Rails block the crossing points', criteria: 'Railings stop people reaching the crossings; they climb over or walk in the road.' } ] }
     ] },
-  { id: 'j_visibility', name: 'Visibility and sightlines', weight: 10,
+  { id: 'j_visibility', name: 'Blind spots and sightlines', weight: 9,
     hint: 'Standing at the kerb, can you see vehicles coming in time, and can drivers see you, even a small child?',
     levels: [
       { score: 100, title: 'You see them, they see you', criteria: 'From the kerb you can see vehicles coming from every direction well before they reach you, and drivers can see you.' },
-      { score: 70, title: 'One blind spot', criteria: 'Mostly clear, but at one corner a bus stop, tree or parked car hides traffic until it is close.' },
-      { score: 40, title: 'You have to lean out to look', criteria: 'Parked cars, autos, stalls or hoardings block the view: you step past them into the road just to see, and a child would be hidden.' },
-      { score: 10, title: 'You step out blind', criteria: 'You cannot see oncoming traffic until you are already in the road.' }
+      { score: 70, title: 'One blind spot', criteria: 'Mostly clear, but at one corner a bus stop, tree, hoarding or parked car hides traffic until it is close.' },
+      { score: 35, title: 'You have to lean out to look', criteria: 'Parked vehicles, kiosks, foliage or hoardings block the view: you step into the road just to see, and a child would be hidden.' },
+      { score: 0, title: 'You step out blind', criteria: 'You cannot see oncoming traffic until you are already in the road.' }
     ] },
-  { id: 'j_corners', name: 'Clear corners (no parking or encroachment)', weight: 5,
-    hint: 'Is there room to wait at the corners, or are they taken over by parking, vendors or garbage?',
+  { id: 'j_waiting', name: 'Waiting space at kerbs', weight: 7,
+    hint: 'Is there enough room on the footpath for everyone waiting to cross, even at the busiest time?',
     levels: [
-      { score: 100, title: 'Corners clear', criteria: 'Corners are clear, with room for a group to wait.' },
-      { score: 70, title: 'Minor obstruction', criteria: 'A little clutter, but you can still wait on the footpath.' },
-      { score: 40, title: 'Pushed into the road', criteria: 'Parking, vendors or garbage push people waiting into the road.' },
-      { score: 10, title: 'Corners taken over', criteria: 'Corners are fully occupied: nowhere safe to wait.' }
+      { score: 100, title: 'Room for a crowd', criteria: 'Plenty of clear space to wait on every corner, even at peak times.' },
+      { score: 70, title: 'Enough, crowded at peak', criteria: 'Fine most of the time; at peak times people bunch up at the edge.' },
+      { score: 35, title: 'Small: people spill onto the road', criteria: 'Too little space, so people wait in the carriageway.' },
+      { score: 0, title: 'No space: you wait in the road', criteria: 'No footpath space at the corners at all.' }
     ] },
-  { id: 'j_lighting', name: 'Lighting at night', weight: 5,
-    hint: 'Are the crossings lit well after dark? Choose "Can\'t tell" if you visited in daylight.',
+  { id: 'j_corners', name: 'Encroachment at corners', weight: 6,
+    hint: 'Are the corners and approaches taken over by vendors, auto or taxi stands, two-wheeler parking, debris or deliveries?',
     levels: [
-      { score: 100, title: 'Well lit', criteria: 'Crossings and corners are brightly and evenly lit.' },
+      { score: 100, title: 'Corners clear', criteria: 'Corners and approaches are clear.' },
+      { score: 70, title: 'Minor obstruction', criteria: 'A little clutter, but you can still wait and walk on the footpath.' },
+      { score: 35, title: 'Pushed into the road', criteria: 'Vendors, parking, stands or debris push people into the road or block the view.' },
+      { score: 0, title: 'Corners taken over', criteria: 'Corners are fully occupied: nowhere safe to wait.' }
+    ] },
+  { id: 'j_lighting', name: 'Lighting at night', weight: 6,
+    hint: 'Are the crossings, corners, ramps and refuges lit evenly after dark, not just the middle of the road? Choose "Can\'t tell" if you visited in daylight.',
+    levels: [
+      { score: 100, title: 'Well lit', criteria: 'Crossings, corners, ramps and refuges are brightly and evenly lit, without glare.' },
       { score: 70, title: 'Mostly lit', criteria: 'Mostly lit, with a darker corner or crossing.' },
-      { score: 40, title: 'Patchy', criteria: 'Some lights, but several dark crossings or corners.' },
-      { score: 10, title: 'Dark', criteria: 'Little or no lighting at the crossings.' },
+      { score: 35, title: 'Patchy', criteria: 'Only the road is lit; several crossings or corners are dark.' },
+      { score: 0, title: 'Dark', criteria: 'Little or no lighting at the crossings.' },
       { score: null, title: "Can't tell (visited in daylight)", criteria: 'Left out of the score.' }
     ] },
-  { id: 'j_shade', name: 'Shade while waiting to cross', weight: 5,
+  { id: 'j_shade', name: 'Shade while waiting to cross', weight: 6,
     hint: 'Where people stand to wait (corners, refuges, signal poles), is there shade from trees, awnings or shelters? Choose "Can\'t tell" if you visited after dark.',
     levels: [
       { score: 100, title: 'Shaded where you wait', criteria: 'Trees, awnings or shelters shade the waiting spots on most corners and refuges.' },
       { score: 70, title: 'Some shade', criteria: 'Shade at some corners, or only for part of the day.' },
-      { score: 40, title: 'Little shade', criteria: 'Mostly exposed, with a tree or awning here and there.' },
-      { score: 10, title: 'No shade', criteria: 'Waiting spots and refuges are fully exposed to the sun.' },
+      { score: 35, title: 'Little shade', criteria: 'Mostly exposed, with a tree or awning here and there.' },
+      { score: 0, title: 'No shade', criteria: 'Waiting spots and refuges are fully exposed to the sun.' },
       { score: null, title: "Can't tell (visited after dark)", criteria: 'Left out of the score.' }
+    ] },
+  { id: 'j_surface', name: 'Surface and drainage', weight: 5,
+    hint: 'Is the surface of the crossings, ramps and corners even and non-slip, and does water drain away when it rains?',
+    levels: [
+      { score: 100, title: 'Even and drains well', criteria: 'Smooth, non-slip surface; no standing water after rain.' },
+      { score: 65, title: 'Some cracks or a puddle', criteria: 'Minor cracks, or a puddle in one spot after rain.' },
+      { score: 30, title: 'Potholes or water on the crossings', criteria: 'Potholes, broken slabs or loose gravel, or water pools across ramps and crossings.' },
+      { score: 0, title: 'Broken and flooded', criteria: 'Badly broken surface, and the crossings flood when it rains.' }
     ] }
 ];
 // Things worth recording that are not scored (shown on the map, in reviews and analysis)
@@ -13065,7 +13129,63 @@ const JUNCTION_ISSUES = [
   { id: 'zebra_blocked', label: 'Vehicles stop on the zebra crossing' },
   { id: 'red_light', label: 'Vehicles jump the red light' }
 ];
-const JUNCTION_WEIGHT_TOTAL = JUNCTION_PARAMETERS.reduce((a, p) => a + p.weight, 0);
+const JUNCTION_WEIGHT_TOTAL = JUNCTION_PARAMETERS.filter(p => !p.forTypes || p.forTypes.includes('signal')).reduce((a, p) => a + p.weight, 0);
+// Which questions apply to a rating, by how the junction is controlled
+function jnApplies(pm, rec) { return !pm.forTypes || pm.forTypes.includes(rec?.junctionType); }
+function jnParamsFor(rec) { return JUNCTION_PARAMETERS.filter(pm => jnApplies(pm, rec)); }
+// Score of a question with parts: average of the parts answered with a score; undefined until all parts are answered
+function jnPartsScore(pm, ans) {
+  if (!pm.parts) return undefined;
+  const vals = [];
+  for (const pt of pm.parts) {
+    const o = pt.options.find(x => x.id === ans?.[pt.id]);
+    if (!o) return undefined;
+    if (o.score !== null) vals.push(o.score);
+  }
+  return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+}
+// The chosen answer as text, for reviews, the inspector and reports
+function jnAnswerText(pm, rec) {
+  if (pm.parts) {
+    const ans = rec?.parts?.[pm.id];
+    const bits = pm.parts.map(pt => { const o = pt.options.find(x => x.id === ans?.[pt.id]); return o ? `${pt.label}: ${o.title}` : null; }).filter(Boolean);
+    if (pm.id === 'j_signal' && rec?.timing) {
+      if (hasRecordedScore(rec.timing.waitSec)) bits.push(`Measured wait: ${rec.timing.waitSec} s`);
+      if (hasRecordedScore(rec.timing.greenSec)) bits.push(`Measured walk time: ${rec.timing.greenSec} s`);
+    }
+    return bits.join(' | ');
+  }
+  const v = rec?.scores?.[pm.id];
+  const lv = (pm.levels || []).find(l => l.score === (v === undefined ? undefined : v));
+  return lv ? lv.title : '';
+}
+// Columns in junction_audits: one per question and one per part (supabase-scores.sql)
+const JN_COL = id => id.replace(/^j_/, '');
+function jnScoreColumns(rec) {
+  const out = { junction_type: rec?.junctionType || null, arms: rec?.arms || null };
+  JUNCTION_PARAMETERS.forEach(pm => {
+    const v = rec?.scores?.[pm.id];
+    out[`score_${JN_COL(pm.id)}`] = jnApplies(pm, rec) && hasRecordedScore(v) ? Number(v) : null;
+    (pm.parts || []).forEach(pt => {
+      const o = jnApplies(pm, rec) ? pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]) : null;
+      out[`${JN_COL(pm.id)}_${pt.id}`] = o && o.score !== null ? o.score : null;
+    });
+  });
+  const sig = rec?.junctionType === 'signal' && rec?.timing ? rec.timing : {};
+  out.wait_seconds = hasRecordedScore(sig.waitSec) ? Number(sig.waitSec) : null;
+  out.walk_seconds = hasRecordedScore(sig.greenSec) ? Number(sig.greenSec) : null;
+  return out;
+}
+// Every part score on its own, for audit_json.subScores
+function jnSubScores(rec) {
+  const out = {};
+  JUNCTION_PARAMETERS.forEach(pm => {
+    if (!pm.parts || !jnApplies(pm, rec)) return;
+    pm.parts.forEach(pt => { const o = pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]); out[`${pm.id}_${pt.id}`] = o ? o.score : null; });
+  });
+  if (rec?.junctionType === 'signal' && rec?.timing) { out.j_signal_wait_seconds = rec.timing.waitSec ?? null; out.j_signal_walk_seconds = rec.timing.greenSec ?? null; }
+  return out;
+}
 
 const JUNCTION_TYPES = [
   { id: 'signal', label: 'Traffic signals' },
@@ -13112,6 +13232,8 @@ function blankJunctionSession() {
     arms: null,
     scores: {},
     answered: {},
+    parts: {},
+    timing: {},
     notes: {},
     issues: [],
     reviewerName: '',
@@ -13127,12 +13249,24 @@ function normalizeJunctionRating(raw) {
   const p = raw.point || {};
   const lat = Number(p.lat ?? raw.lat), lng = Number(p.lng ?? raw.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  const scores = {}, answered = {};
+  const scores = {}, answered = {}, parts = {};
+  const jType = JUNCTION_TYPES.some(t => t.id === raw.junctionType) ? raw.junctionType : null;
   JUNCTION_PARAMETERS.forEach(pm => {
+    if (pm.forTypes && jType && !pm.forTypes.includes(jType)) return;  // question doesn't apply to this junction
+    if (pm.parts) {
+      const ans = {};
+      pm.parts.forEach(pt => { const id = raw.parts?.[pm.id]?.[pt.id]; if (pt.options.some(o => o.id === id)) ans[pt.id] = id; });
+      if (Object.keys(ans).length) parts[pm.id] = ans;
+      const sc = jnPartsScore(pm, ans);
+      if (sc !== undefined) { scores[pm.id] = sc; answered[pm.id] = true; return; }
+      if (Object.keys(ans).length) return;  // partly answered
+    }
     const v = raw.scores?.[pm.id];
     if (v === null && raw.answered?.[pm.id]) { scores[pm.id] = null; answered[pm.id] = true; }
     else if (hasRecordedScore(v)) { scores[pm.id] = Number(v); answered[pm.id] = true; }
   });
+  const secs = v => { const n = Number(v); return v !== '' && v !== null && v !== undefined && Number.isFinite(n) && n >= 0 && n <= 600 ? Math.round(n) : null; };
+  const timing = raw.timing && typeof raw.timing === 'object' ? { waitSec: secs(raw.timing.waitSec), greenSec: secs(raw.timing.greenSec) } : {};
   return {
     kind: 'junction',
     submissionId: String(raw.submissionId || raw.id || ''),
@@ -13141,9 +13275,9 @@ function normalizeJunctionRating(raw) {
     point: { lat, lng },
     auditDate: typeof raw.auditDate === 'string' ? raw.auditDate.slice(0, 10) : '',
     timingSlot: TIMING_SLOTS.some(t => t.id === raw.timingSlot) ? raw.timingSlot : null,
-    junctionType: JUNCTION_TYPES.some(t => t.id === raw.junctionType) ? raw.junctionType : null,
+    junctionType: jType,
     arms: JUNCTION_ARMS.some(a => a.id === raw.arms) ? raw.arms : null,
-    scores, answered,
+    scores, answered, parts, timing,
     notes: raw.notes && typeof raw.notes === 'object' ? { ...raw.notes } : {},
     reviewerName: String(raw.reviewerName || '').slice(0, 60),
     userId: raw.userId || null,
@@ -13156,7 +13290,7 @@ function normalizeJunctionRating(raw) {
 // Weighted score over the parameters that were rated (lighting "can't tell" is left out)
 function computeJunctionScore(rec) {
   let sum = 0, w = 0;
-  JUNCTION_PARAMETERS.forEach(pm => {
+  jnParamsFor(rec).forEach(pm => {
     const v = rec?.scores?.[pm.id];
     if (hasRecordedScore(v)) { sum += Number(v) * pm.weight; w += pm.weight; }
   });
@@ -13505,7 +13639,7 @@ function renderJunctionForm() {
           <span class="min-w-0 text-[11px] sm:text-xs font-bold ${on ? 'text-audit-ink' : 'text-audit-slate'} truncate"><span class="sm:hidden">${st.short}</span><span class="hidden sm:inline">${st.label}</span></span></button></li>`;
       }).join('')}</ol>
       <div class="flex items-center gap-2"><div class="flex-1 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-audit-accent transition-all" style="width:${Math.round(((jnStep - 1) / 3) * 100)}%"></div></div>
-        <span class="text-[11px] font-semibold text-audit-muted tabular-nums">${jnStep === 3 ? `${JUNCTION_PARAMETERS.filter(p => s.answered[p.id]).length} of ${JUNCTION_PARAMETERS.length} rated` : `Step ${jnStep} of 4`}</span></div>
+        <span class="text-[11px] font-semibold text-audit-muted tabular-nums">${jnStep === 3 ? `${jnParamsFor(s).filter(p => s.answered[p.id]).length} of ${jnParamsFor(s).length} rated` : `Step ${jnStep} of 4`}</span></div>
     </div>`;
   // step 1
   const nameIn = byId('jn-name'); if (nameIn && document.activeElement !== nameIn) nameIn.value = s.junctionName || '';
@@ -13558,7 +13692,12 @@ function renderJunctionForm() {
     </div>`;
 }
 
-function jnSetType(v) { junctionSession.junctionType = v; jnMarkDirty(); renderJunctionForm(); }
+function jnSetType(v) {
+  const s = junctionSession;
+  s.junctionType = v;
+  JUNCTION_PARAMETERS.forEach(pm => { if (!jnApplies(pm, s)) { delete s.scores[pm.id]; delete s.answered[pm.id]; if (s.parts) delete s.parts[pm.id]; } });
+  jnMarkDirty(); renderJunctionForm();
+}
 function jnSetArms(v) { junctionSession.arms = v; jnMarkDirty(); renderJunctionForm(); }
 function jnSetSlot(v) { junctionSession.timingSlot = v; jnMarkDirty(); renderJunctionForm(); }
 function jnInput(field, v) {
@@ -13601,7 +13740,7 @@ function junctionIssueSummary(ratings) {
     const c = ratings.filter(r => (r.issues || []).includes(o.id)).length;
     if (c) out.push({ label: o.label, count: c, of: n });
   });
-  JUNCTION_PARAMETERS.forEach(pm => pm.levels.filter(l => l.flag).forEach(l => {
+  JUNCTION_PARAMETERS.forEach(pm => (pm.levels || []).filter(l => l.flag).forEach(l => {
     const c = ratings.filter(r => r.scores && r.scores[pm.id] === l.score).length;
     if (c) out.push({ label: l.flag, count: c, of: n });
   }));
@@ -13632,7 +13771,7 @@ function jnValidate(step) {
     if (!s.timingSlot) return jnFail('Please choose the time of day you were there.', byId('jn-slot'));
   }
   if (step === 3) {
-    const missing = JUNCTION_PARAMETERS.filter(p => !s.answered[p.id]);
+    const missing = jnParamsFor(s).filter(p => !s.answered[p.id]);
     if (missing.length) { renderJunctionParams(); return jnFail(`${missing.length} still to rate: ${missing.map(p => p.name).slice(0, 2).join(', ')}${missing.length > 2 ? '…' : ''}.`, byId(`jn-card-${missing[0].id}`)); }
     const gap = monsoonMissing('junction');
     if (gap.length) { renderMonsoonCard('junction'); return jnFail(`Monsoon conditions: please answer ${gap.join(', ')}.`, byId('jn-monsoon-card')); }
@@ -13758,6 +13897,27 @@ function jnPick(id, value) {
   renderJunctionForm();
   settleAfterPick(`jn-card-${id}`, before, true, 'jn-stepper');
 }
+function jnPickPart(id, partId, optId) {
+  const s = junctionSession;
+  const pm = JUNCTION_PARAMETERS.find(p => p.id === id);
+  if (!s || !pm) return;
+  const before = cardTopNow(`jn-card-${id}`);
+  if (!s.parts) s.parts = {};
+  s.parts[id] = { ...(s.parts[id] || {}), [partId]: optId };
+  const sc = jnPartsScore(pm, s.parts[id]);
+  if (sc !== undefined) { s.scores[id] = sc; s.answered[id] = true; jnExpanded.delete(id); }
+  else { delete s.scores[id]; delete s.answered[id]; jnExpanded.add(id); }
+  jnMarkDirty();
+  renderJunctionForm();
+  settleAfterPick(`jn-card-${id}`, before, sc !== undefined, 'jn-stepper');
+}
+function jnTiming(field, v) {
+  const s = junctionSession; if (!s) return;
+  if (!s.timing) s.timing = {};
+  const n = Number(v);
+  s.timing[field] = v === '' || !Number.isFinite(n) ? null : Math.max(0, Math.min(600, Math.round(n)));
+  jnMarkDirty();
+}
 function jnChange(id) { jnExpanded.add(id); renderJunctionParams(); }
 function jnNote(id, v) { junctionSession.notes[id] = v; jnMarkDirty(); }
 
@@ -13789,20 +13949,55 @@ function desireLineExplainerHtml(pm) {
     </details>`;
 }
 
+function jnPartsHtml(pm, s) {
+  const ans = (s.parts && s.parts[pm.id]) || {};
+  const answeredCount = pm.parts.filter(pt => ans[pt.id]).length;
+  const html = pm.parts.map((pt, i) => {
+    const cur = ans[pt.id];
+    const sel = pt.options.find(o => o.id === cur);
+    const needed = answeredCount > 0 && !cur;
+    return `<div class="rounded-xl border ${needed ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${i < pm.parts.length - 1 ? 'mb-3' : ''}">
+        <div class="mb-2"><div class="flex items-center gap-2">
+          <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${cur ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${cur ? '✓' : i + 1}</span>
+          <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${escapeHtml(pt.label)}</span>
+          ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
+        </div><p class="text-[11px] text-audit-muted mt-1 ml-7">${escapeHtml(pt.sub)}</p></div>
+        <div role="radiogroup" aria-label="${escapeAttr(pt.label)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pt.options.map(o => paramOptionButton({
+          on: cur === o.id, disabled: false, onclick: `jnPickPart('${pm.id}', '${pt.id}', '${o.id}')`, score: o.score, title: o.title })).join('')}</div>
+        ${sel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(sel.criteria)}</p>` : ''}
+      </div>`;
+  }).join('');
+  const timing = pm.id === 'j_signal' ? `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 mt-3">
+      <div class="text-xs font-extrabold text-audit-ink mb-2">Timed it? <span class="font-medium text-audit-muted">(optional, in seconds)</span></div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="text-[11px] font-semibold text-audit-slate">Wait for the walk signal
+          <input type="number" inputmode="numeric" min="0" max="600" value="${escapeAttr(s.timing?.waitSec ?? '')}" oninput="jnTiming('waitSec', this.value)" placeholder="e.g. 75"
+            class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-audit-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-audit-accent"></label>
+        <label class="text-[11px] font-semibold text-audit-slate">Walk time (green man)
+          <input type="number" inputmode="numeric" min="0" max="600" value="${escapeAttr(s.timing?.greenSec ?? '')}" oninput="jnTiming('greenSec', this.value)" placeholder="e.g. 20"
+            class="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-audit-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-audit-accent"></label>
+      </div>
+      <p class="text-[11px] text-audit-muted mt-2">Saved with the rating; the score comes from the choices above.</p>
+    </div>` : '';
+  const prompt = answeredCount === 0 ? `Answer all ${pm.parts.length} parts. The score is their average.` : answeredCount < pm.parts.length ? `${pm.parts.length - answeredCount} more to pick.` : '';
+  return html + timing + (prompt ? `<p class="text-[11px] text-audit-muted mt-2">${prompt}</p>` : '');
+}
+
 function renderJunctionParams() {
   const box = byId('jn-params');
   const s = junctionSession;
   if (!box || !s) return;
-  box.innerHTML = JUNCTION_PARAMETERS.map((pm, idx) => {
+  box.innerHTML = jnParamsFor(s).map((pm, idx) => {
     const done = Boolean(s.answered[pm.id]);
     const v = s.scores[pm.id];
-    const lv = pm.levels.find(l => l.score === (v === undefined ? undefined : v));
+    const lv = (pm.levels || []).find(l => l.score === (v === undefined ? undefined : v));
+    const answerText = jnAnswerText(pm, s);
     const col = hasRecordedScore(v) ? scoreToColorHex(v) : '#9CA3AF';
     if (done && !jnExpanded.has(pm.id)) {
       return `<article id="jn-card-${pm.id}" data-done="1" class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3 flex items-center gap-3">
         <span class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 text-xs font-extrabold">✓</span>
         <div class="flex-1 min-w-0"><div class="text-sm font-bold text-audit-ink">${escapeHtml(pm.name)} <span class="text-[11px] font-semibold text-audit-muted">${pm.weight}%</span></div>
-          <div class="text-xs text-audit-muted truncate">${escapeHtml(lv ? lv.title : '')}</div></div>
+          <div class="text-xs text-audit-muted truncate">${escapeHtml(answerText)}</div></div>
         <span class="text-base font-extrabold tabular-nums" style="color:${col}">${hasRecordedScore(v) ? v : '—'}</span>
         <button type="button" onclick="jnChange('${pm.id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold text-audit-slate bg-gray-100 hover:bg-gray-200">Change</button>
       </article>`;
@@ -13814,10 +14009,10 @@ function renderJunctionParams() {
           <p class="text-xs text-audit-muted mt-1">${escapeHtml(pm.hint)}</p>
           ${pm.explain ? desireLineExplainerHtml(pm) : ''}</div>
       </div>
-      <div role="radiogroup" aria-label="${escapeAttr(pm.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pm.levels.map(l => paramOptionButton({
+      ${pm.parts ? jnPartsHtml(pm, s) : `<div role="radiogroup" aria-label="${escapeAttr(pm.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pm.levels.map(l => paramOptionButton({
         on: done && v === l.score, disabled: false, onclick: `jnPick('${pm.id}', '${l.score === null ? 'null' : l.score}')`, score: l.score, title: l.title
       })).join('')}</div>
-      ${done && lv ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(lv.criteria)}</p>` : ''}
+      ${done && lv ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(lv.criteria)}</p>` : ''}`}
       <label class="block mt-3"><span class="sr-only">Note</span>
         <input type="text" maxlength="200" value="${escapeAttr(s.notes[pm.id] || '')}" oninput="jnNote('${pm.id}', this.value)" placeholder="Optional note"
           class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent"></label>
@@ -13850,13 +14045,13 @@ function renderJunctionReview() {
       </div>
       <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
         <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Ratings</span><button type="button" onclick="jnGoTo(3)" class="text-xs font-bold text-audit-slate underline">Edit</button></div>
-        <ul class="divide-y divide-gray-100 mt-1">${JUNCTION_PARAMETERS.map(pm => {
+        <ul class="divide-y divide-gray-100 mt-1">${jnParamsFor(s).map(pm => {
           const v = s.scores[pm.id]; const has = hasRecordedScore(v); const c = has ? scoreToColorHex(v) : '#9CA3AF';
-          const lv = pm.levels.find(l => l.score === v);
+          const ansTxt = jnAnswerText(pm, s);
           return `<li class="py-3"><div class="flex items-baseline justify-between gap-3"><span class="text-sm font-semibold text-audit-ink">${escapeHtml(pm.name)} <span class="text-[11px] font-semibold text-audit-muted">${pm.weight}%</span></span>
             <span class="text-sm font-extrabold tabular-nums" style="color:${c}">${has ? v : '—'}</span></div>
             <div class="mt-1.5 h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${has ? Math.max(2, v) : 0}%;background:${c}"></div></div>
-            <div class="mt-1.5 text-xs text-audit-muted">${escapeHtml(lv ? lv.title : 'Not rated')}</div></li>`;
+            <div class="mt-1.5 text-xs text-audit-muted">${escapeHtml(ansTxt || 'Not rated')}</div></li>`;
         }).join('')}</ul>
       </div>
       ${junctionIssueSummary([s]).length ? `<div class="lg:col-span-12 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3 space-y-2">
@@ -13872,9 +14067,10 @@ async function saveJunctionToSupabase(rec, isEdit = false) {
     const row = {
       id: rec.submissionId, junction_id: rec.junctionId, junction_name: rec.junctionName,
       lat: rec.point.lat, lng: rec.point.lng, audit_date: rec.auditDate || null,
-      score: computeJunctionScore(rec), audit_json: rec, updated_at: new Date().toISOString()
+      score: computeJunctionScore(rec), ...jnScoreColumns(rec), audit_json: { ...rec, subScores: jnSubScores(rec) }, updated_at: new Date().toISOString()
     };
     if (rec.userId) row.user_id = rec.userId;
+    const scoreCols = Object.keys(jnScoreColumns(rec));
     let error = null;
     if (isEdit) {
       const res = await supabaseClient.from('junction_audits').update(row).eq('id', row.id).select('id');
@@ -13885,6 +14081,12 @@ async function saveJunctionToSupabase(rec, isEdit = false) {
       }
     } else {
       ({ error } = await supabaseClient.from('junction_audits').insert(row));
+    }
+    // Score columns not added yet (supabase-scores.sql): save without them; audit_json keeps the same numbers
+    if (error && /column|schema cache/i.test(String(error.message || '')) && scoreCols.some(c => String(error.message || '').includes(c))) {
+      scoreCols.forEach(c => delete row[c]);
+      if (isEdit) ({ error } = await supabaseClient.from('junction_audits').update(row).eq('id', row.id));
+      else ({ error } = await supabaseClient.from('junction_audits').insert(row));
     }
     if (error) throw error;
     return { ok: true };
@@ -13975,18 +14177,19 @@ function buildReadOnlyJunctionHtml(r) {
   const arms = (JUNCTION_ARMS.find(a => a.id === r.arms) || {}).label || '—';
   const slot = (TIMING_SLOTS.find(t => t.id === r.timingSlot) || {}).label || r.timingSlot || '—';
   const pt = r.point && Number.isFinite(Number(r.point.lat)) ? r.point : null;
-  const ratedCount = JUNCTION_PARAMETERS.filter(pm => hasRecordedScore(r.scores?.[pm.id])).length;
-  const rows = JUNCTION_PARAMETERS.map(pm => {
+  const rParams = jnParamsFor(r);
+  const ratedCount = rParams.filter(pm => hasRecordedScore(r.scores?.[pm.id])).length;
+  const rows = rParams.map(pm => {
     const raw = r.scores?.[pm.id];
     const has = hasRecordedScore(raw);
     const v = has ? Number(raw) : 0;
     const col = has ? scoreToColorHex(v) : '#94A3B8';
-    const lvl = has ? pm.levels.find(l => Number(l.score) === v) : null;
+    const ansTxt = jnAnswerText(pm, r);
     const note = String(r.notes?.[pm.id] || '').trim();
     return `<li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-3">
         <div class="min-w-0">
           <div class="text-xs sm:text-sm font-bold text-audit-ink">${escapeHtml(pm.name)} <span class="font-semibold text-audit-muted tabular-nums" title="Parameter weight: ${pm.weight}%">· ${pm.weight}%</span></div>
-          <div class="text-[11px] sm:text-xs text-audit-muted mt-0.5">${has ? escapeHtml(lvl ? lvl.title : '') : 'Not rated'}</div>
+          <div class="text-[11px] sm:text-xs text-audit-muted mt-0.5">${ansTxt ? escapeHtml(ansTxt) : (has ? '' : 'Not rated')}</div>
           ${note ? `<p class="mt-1.5 pl-2.5 border-l-2 border-audit-accent text-xs text-audit-slate">${escapeHtml(note)}</p>` : ''}
         </div>
         <div class="w-16 sm:w-20 text-right tabular-nums">
@@ -14024,7 +14227,7 @@ function buildReadOnlyJunctionHtml(r) {
         ${field('Reviewer', escapeHtml(r.reviewerName || 'Anonymous'))}
         ${field('Location', pt ? `${Number(pt.lat).toFixed(5)}, ${Number(pt.lng).toFixed(5)}` : '—')}
         ${field('Season', escapeHtml((SEASONS.find(se => se.id === seasonOf(r.auditDate)) || {}).label || '—'))}
-        ${field('Parameters rated', `${ratedCount} of ${JUNCTION_PARAMETERS.length}`)}
+        ${field('Parameters rated', `${ratedCount} of ${rParams.length}`)}
       </div>
 
       <div class="rounded-xl border border-audit-line bg-white p-3 space-y-2">
@@ -14037,7 +14240,7 @@ function buildReadOnlyJunctionHtml(r) {
       <div class="rounded-2xl border border-audit-line bg-white px-4 py-3">
         <div class="flex items-baseline justify-between gap-2 pb-1 border-b border-audit-line">
           <h4 class="text-xs sm:text-sm font-extrabold text-audit-ink inline-flex items-center">Parameter scores${hintIcon('Each rating is out of 100. Points = rating × weight; together they make this rating\'s junction safety score.')}</h4>
-          <span class="text-[11px] text-audit-muted tabular-nums">${ratedCount} of ${JUNCTION_PARAMETERS.length} rated · out of 100</span>
+          <span class="text-[11px] text-audit-muted tabular-nums">${ratedCount} of ${rParams.length} rated · out of 100</span>
         </div>
         <ul class="divide-y divide-gray-100">${rows}</ul>
       </div>
@@ -14047,7 +14250,7 @@ function buildReadOnlyJunctionHtml(r) {
       <div class="rounded-2xl border border-audit-line bg-white px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <span class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted block">Junction Safety Score</span>
-          <span class="text-xs text-audit-slate tabular-nums">Weighted across ${ratedCount} of ${JUNCTION_PARAMETERS.length} scored parameters</span>
+          <span class="text-xs text-audit-slate tabular-nums">Weighted across ${ratedCount} of ${rParams.length} scored parameters</span>
         </div>
         <div class="text-lg sm:text-xl font-extrabold tabular-nums" style="color:${hasTotal ? scoreToColorHex(total) : '#6B7280'}">${hasTotal ? `${total.toFixed(1)} <span class="text-xs font-semibold text-audit-muted">/ 100</span>` : '—'}</div>
       </div>
@@ -14257,15 +14460,15 @@ async function buildJunctionReportPdf(submissionId) {
     median: { label: 'Junction median', value: junction && hasRecordedScore(junction.median) ? junction.median : null, sub: `${junction ? junction.ratingCount : 1} rating(s) in the last two years, by time of day:` },
     slots: TIMING_SLOTS.map(sl => { const v = scored.filter(x => x.r.timingSlot === sl.id).map(x => x.s); return { label: sl.label, value: v.length ? computeMedian(v) : null, current: sl.id === rec.timingSlot }; }),
     paramsTitle: 'Parameter breakdown',
-    params: JUNCTION_PARAMETERS.map(pm => {
+    params: jnParamsFor(rec).map(pm => {
       const v = rec.scores[pm.id]; const ok = hasRecordedScore(v);
-      const lv = pm.levels.find(l => l.score === v);
-      return { name: pm.name, weight: pm.weight, score: ok ? Number(v) : null, level: lv ? lv.title : (ok ? '' : 'Not rated or could not be judged'),
+      const ansTxt = jnAnswerText(pm, rec);
+      return { name: pm.name, weight: pm.weight, score: ok ? Number(v) : null, level: ansTxt || (ok ? '' : 'Not rated or could not be judged'),
         note: String(rec.notes?.[pm.id] || '').trim(), right: ok ? `+${((Number(v) * pm.weight) / 100).toFixed(1)} pts` : 'left out' };
     }),
     monsoon: monsoonApplies(rec.auditDate) ? monsoonReportLine(rec.monsoon) : null,
     others: all.length > 1 ? { title: `All ratings of this junction (${all.length})`, rows: all.map(r => ({ id: r.submissionId, date: formatReportDate(r.auditDate), slot: (TIMING_SLOTS.find(t => t.id === r.timingSlot) || {}).label || '-', reviewer: getEffectiveReviewerName(r.reviewerName), score: computeJunctionScore(r), current: r.submissionId === rec.submissionId })) } : null,
-    method: `Junction scores use ${JUNCTION_PARAMETERS.length} parameters whose weights total 100%; one that could not be judged is left out and the rest are rescaled. A junction's score on the map is the median of its ratings from the last two years, kept separate from the street walkability score. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`,
+    method: `Junction scores use ${jnParamsFor(rec).length} parameters whose weights total 100% (signal questions for signalised junctions, vehicle-slowing questions for the rest); a question or part that could not be judged is left out and the rest are rescaled. A junction's score on the map is the median of its ratings from the last two years, kept separate from the street walkability score. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`,
     fileName: `Junction-Safety-Report-Card_${(pdfSafeText(rec.junctionName || 'junction').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'junction')}_${String(rec.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`
   };
   return renderOnePageReport(JsPdf, R, renderReportLogoPng());
