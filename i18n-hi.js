@@ -2233,5 +2233,21 @@ window.SOW_I18N.hi = {
   "Is there help for people who cannot see the signal: a push button and a beeping or talking signal?": "क्या सिग्नल न देख पाने वालों के लिए मदद है: पुश बटन और बीप करने वाला या बोलने वाला सिग्नल?",
   "Watch a few people cross: do vehicles slow and let them through, with or without a warden?": "कुछ लोगों को पार करते देखें: क्या वाहन धीमे होकर उन्हें जाने देते हैं, वार्डन हो या न हो?",
   "Given its lanes, traffic and how many people cross, does it need signals?": "लेन, ट्रैफ़िक और पार करने वालों की संख्या देखते हुए, क्या यहाँ सिग्नल चाहिए?",
-  "Are the crossings on the desire lines people take?": "क्या क्रॉसिंग उन इच्छा-रेखाओं पर हैं जो लोग लेते हैं?"
+  "Are the crossings on the desire lines people take?": "क्या क्रॉसिंग उन इच्छा-रेखाओं पर हैं जो लोग लेते हैं?",
+  "Desire line vs where people actually cross": "इच्छा-रेखा बनाम लोग असल में कहाँ पार करते हैं",
+  "Crossings are on the desire lines": "क्रॉसिंग इच्छा-रेखाओं पर हैं",
+  "Crossings sit where people want to cross; nobody needs a detour.": "क्रॉसिंग वहीं हैं जहाँ लोग पार करना चाहते हैं; किसी को घूमकर नहीं जाना पड़ता।",
+  "Footbridge or subway only": "सिर्फ़ फ़ुटब्रिज या सबवे",
+  "No street-level crossing on the desire line; a footbridge or subway forces a long detour.": "इच्छा-रेखा पर सड़क के स्तर पर कोई क्रॉसिंग नहीं; फ़ुटब्रिज या सबवे की वजह से लंबा घूमना पड़ता है।",
+  "Do vehicles eat into the walk time: late-running vehicles, or queues spilling over?": "क्या वाहन चलने के समय में घुसते हैं: देर से निकलते वाहन, या आगे खिसकती कतारें?",
+  "Vehicles cut across throughout": "वाहन लगातार बीच से निकलते हैं",
+  "Turning traffic let go with the walk signal, or queues, cut across people for much of the walk time.": "चलने के सिग्नल के साथ छोड़ा गया मुड़ने वाला ट्रैफ़िक, या कतारें, चलने के ज़्यादातर समय लोगों के बीच से निकलते हैं।",
+  "Are the corners and approaches taken over by vendors, auto or taxi stands, car or two-wheeler parking, debris or deliveries? Poles and junction boxes are rated under utility clutter.": "क्या कोने और पास के रास्ते ठेलों, ऑटो या टैक्सी स्टैंड, कार या दोपहिया पार्किंग, मलबे या सामान उतारने से घिरे हैं? खंभे और जंक्शन बॉक्स यूटिलिटी रुकावटों में रेट होते हैं।",
+  "A little encroachment, but you can still walk around it on the footpath.": "थोड़ा अतिक्रमण, पर फ़ुटपाथ पर ही घूमकर निकल सकते हैं।",
+  "Vendors, parking, stands or debris push people into the road.": "ठेले, पार्किंग, स्टैंड या मलबा लोगों को सड़क पर धकेलते हैं।",
+  "Vendors, parking or stands fill the corners; people walk in the road to get past.": "ठेले, पार्किंग या स्टैंड कोनों को भर देते हैं; आगे जाने के लिए लोग सड़क पर चलते हैं।",
+  "Leaving aside encroachment (rated above), is the corner itself big enough for everyone waiting to cross, even at the busiest time?": "अतिक्रमण को छोड़कर (ऊपर रेट किया), क्या भीड़ के समय भी पार करने का इंतज़ार करने वाले सबके लिए कोना ख़ुद काफ़ी बड़ा है?",
+  "Plenty of space to wait on every corner, even at peak times.": "भीड़ के समय भी हर कोने पर रुकने की भरपूर जगह।",
+  "The corners are too small, so people wait in the carriageway.": "कोने बहुत छोटे हैं, इसलिए लोग वाहनों वाली सड़क पर रुकते हैं।",
+  "The footpath at the corners is too narrow to stand on, or missing.": "कोनों पर फ़ुटपाथ खड़े होने लायक चौड़ा नहीं, या है ही नहीं।"
 };

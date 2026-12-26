@@ -2233,5 +2233,21 @@ window.SOW_I18N.mr = {
   "Is there help for people who cannot see the signal: a push button and a beeping or talking signal?": "सिग्नल न दिसणाऱ्या लोकांसाठी मदत आहे का: पुश बटण आणि आवाज करणारा किंवा बोलणारा सिग्नल?",
   "Watch a few people cross: do vehicles slow and let them through, with or without a warden?": "काही लोकांना ओलांडताना पाहा: वाहने वेग कमी करून त्यांना जाऊ देतात का, वॉर्डन असो वा नसो?",
   "Given its lanes, traffic and how many people cross, does it need signals?": "लेन, वाहतूक आणि ओलांडणाऱ्या लोकांची संख्या पाहता, इथे सिग्नलची गरज आहे का?",
-  "Are the crossings on the desire lines people take?": "क्रॉसिंग लोक घेत असलेल्या इच्छा-रेषांवर आहेत का?"
+  "Are the crossings on the desire lines people take?": "क्रॉसिंग लोक घेत असलेल्या इच्छा-रेषांवर आहेत का?",
+  "Desire line vs where people actually cross": "इच्छा-रेषा विरुद्ध लोक प्रत्यक्षात कुठे ओलांडतात",
+  "Crossings are on the desire lines": "क्रॉसिंग इच्छा-रेषांवर आहेत",
+  "Crossings sit where people want to cross; nobody needs a detour.": "लोकांना जिथे ओलांडायचे तिथेच क्रॉसिंग आहेत; कोणालाही वळसा घालावा लागत नाही.",
+  "Footbridge or subway only": "फक्त पादचारी पूल किंवा भुयारी मार्ग",
+  "No street-level crossing on the desire line; a footbridge or subway forces a long detour.": "इच्छा-रेषेवर रस्त्याच्या पातळीवर क्रॉसिंग नाही; पादचारी पूल किंवा भुयारी मार्गामुळे लांब वळसा घालावा लागतो.",
+  "Do vehicles eat into the walk time: late-running vehicles, or queues spilling over?": "वाहने चालण्याच्या वेळेत घुसतात का: उशिरा जाणारी वाहने, किंवा पुढे सरकणाऱ्या रांगा?",
+  "Vehicles cut across throughout": "वाहने सतत आडवी जातात",
+  "Turning traffic let go with the walk signal, or queues, cut across people for much of the walk time.": "चालण्याच्या सिग्नलसोबतच सोडलेली वळणारी वाहतूक किंवा रांगा, चालण्याच्या बहुतेक वेळेत लोकांच्या आडवे येतात.",
+  "Are the corners and approaches taken over by vendors, auto or taxi stands, car or two-wheeler parking, debris or deliveries? Poles and junction boxes are rated under utility clutter.": "कोपरे आणि जवळचे रस्ते फेरीवाले, रिक्षा किंवा टॅक्सी स्टँड, गाड्या किंवा दुचाकींचे पार्किंग, राडारोडा किंवा माल उतरवणे यांनी व्यापले आहेत का? खांब आणि जंक्शन बॉक्स युटिलिटी अडथळ्यांमध्ये रेट केले जातात.",
+  "A little encroachment, but you can still walk around it on the footpath.": "थोडे अतिक्रमण, पण फूटपाथवरूनच वळसा घालता येतो.",
+  "Vendors, parking, stands or debris push people into the road.": "फेरीवाले, पार्किंग, स्टँड किंवा राडारोडा लोकांना रस्त्यावर ढकलतात.",
+  "Vendors, parking or stands fill the corners; people walk in the road to get past.": "फेरीवाले, पार्किंग किंवा स्टँडने कोपरे भरलेले असतात; पुढे जाण्यासाठी लोक रस्त्यावरून चालतात.",
+  "Leaving aside encroachment (rated above), is the corner itself big enough for everyone waiting to cross, even at the busiest time?": "अतिक्रमण बाजूला ठेवून (वर रेट केले), गर्दीच्या वेळीही ओलांडण्यासाठी थांबणाऱ्या सर्वांसाठी कोपरा स्वतः पुरेसा मोठा आहे का?",
+  "Plenty of space to wait on every corner, even at peak times.": "गर्दीच्या वेळीही प्रत्येक कोपऱ्यावर थांबायला भरपूर जागा.",
+  "The corners are too small, so people wait in the carriageway.": "कोपरे खूप लहान आहेत, त्यामुळे लोक वाहनांच्या रस्त्यावर थांबतात.",
+  "The footpath at the corners is too narrow to stand on, or missing.": "कोपऱ्यांवरचा फूटपाथ उभे राहण्याइतकाही रुंद नाही, किंवा नाहीच."
 };

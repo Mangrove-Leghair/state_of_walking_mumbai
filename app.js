@@ -13164,20 +13164,20 @@ const JUNCTION_PARAMETERS = [
         { id: 'o0', score: 0, title: 'Blocks every corner', criteria: 'Something is in the way at every corner.' } ] }
     ] },
   { id: 'j_corners', group: 'corner', name: 'Encroachment at corners', weight: 6,
-    hint: 'Are the corners and approaches taken over by vendors, auto or taxi stands, car or two-wheeler parking, debris or deliveries?',
+    hint: 'Are the corners and approaches taken over by vendors, auto or taxi stands, car or two-wheeler parking, debris or deliveries? Poles and junction boxes are rated under utility clutter.',
     levels: [
       { score: 100, title: 'Corners clear', criteria: 'Corners and approaches are clear.' },
-      { score: 70, title: 'Minor obstruction', criteria: 'A little clutter, but you can still wait and walk on the footpath.' },
-      { score: 35, title: 'Pushed into the road', criteria: 'Vendors, parking, stands or debris push people into the road or block the view.' },
-      { score: 0, title: 'Corners taken over', criteria: 'Corners are fully occupied: nowhere safe to wait.' }
+      { score: 70, title: 'Minor obstruction', criteria: 'A little encroachment, but you can still walk around it on the footpath.' },
+      { score: 35, title: 'Pushed into the road', criteria: 'Vendors, parking, stands or debris push people into the road.' },
+      { score: 0, title: 'Corners taken over', criteria: 'Vendors, parking or stands fill the corners; people walk in the road to get past.' }
     ] },
   { id: 'j_waiting', group: 'waiting', name: 'Waiting space at kerbs', weight: 7,
-    hint: 'Is there enough room on the footpath for everyone waiting to cross, even at the busiest time?',
+    hint: 'Leaving aside encroachment (rated above), is the corner itself big enough for everyone waiting to cross, even at the busiest time?',
     levels: [
-      { score: 100, title: 'Room for a crowd', criteria: 'Plenty of clear space to wait on every corner, even at peak times.' },
+      { score: 100, title: 'Room for a crowd', criteria: 'Plenty of space to wait on every corner, even at peak times.' },
       { score: 70, title: 'Enough, crowded at peak', criteria: 'Fine most of the time; at peak times people bunch up at the edge.' },
-      { score: 35, title: 'Small: people spill onto the road', criteria: 'Too little space, so people wait in the carriageway.' },
-      { score: 0, title: 'No space: you wait in the road', criteria: 'No footpath space at the corners at all.' }
+      { score: 35, title: 'Small: people spill onto the road', criteria: 'The corners are too small, so people wait in the carriageway.' },
+      { score: 0, title: 'No space: you wait in the road', criteria: 'The footpath at the corners is too narrow to stand on, or missing.' }
     ] },
   { id: 'j_visibility', group: 'waiting', name: 'Blind spots and sightlines', weight: 9,
     hint: 'Standing at the kerb, can you see vehicles coming in time, and can drivers see you, even a small child?',
@@ -13206,11 +13206,11 @@ const JUNCTION_PARAMETERS = [
         { id: 'z4', score: 70, title: 'Unmarked, but quiet and slow', criteria: 'No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.' },
         { id: 'z3', score: 35, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
         { id: 'z0', score: 0, title: 'None', criteria: 'No marked crossings: people cross wherever they can.' } ] },
-      { id: 'desire', label: 'Where people walk', sub: 'Are the crossings on the desire lines people take?', options: [
-        { id: 'e1', score: 100, title: 'Crossings are where people walk', criteria: 'Crossings sit on the direct routes; nobody needs a detour.' },
+      { id: 'desire', label: 'Desire line vs where people actually cross', sub: 'Are the crossings on the desire lines people take?', options: [
+        { id: 'e1', score: 100, title: 'Crossings are on the desire lines', criteria: 'Crossings sit where people want to cross; nobody needs a detour.' },
         { id: 'e2', score: 70, title: 'Small detour', criteria: 'A short detour (under about 30 m) to reach a crossing; most people still use it.' },
         { id: 'e3', score: 35, title: 'Long detour, many cross anyway', criteria: 'The zebra is set back from the corner, so many people cross directly through traffic instead.' },
-        { id: 'e0', score: 0, title: 'Blocked: railings, footbridge or subway only', criteria: 'No crossing at street level on the direct path; railings, a footbridge or a subway force a long detour.' } ] }
+        { id: 'e0', score: 0, title: 'Footbridge or subway only', criteria: 'No street-level crossing on the desire line; a footbridge or subway forces a long detour.' } ] }
     ] },
   { id: 'j_distance', group: 'crossing', name: 'Crossing distance and refuge islands', weight: 12,
     hint: 'How far do you cross in one go, and is there somewhere safe to wait in the middle?',
@@ -13242,10 +13242,10 @@ const JUNCTION_PARAMETERS = [
         { id: 'g2', score: 60, title: 'Just enough if you walk briskly', criteria: 'A slower walker is caught in the road when the signal changes.' },
         { id: 'g3', score: 25, title: "Too short: you're caught mid-road", criteria: 'Even a brisk walker cannot finish crossing in one go.' },
         { id: 'g0', score: 0, title: 'No walk phase', criteria: 'People get no time of their own to cross.' } ] },
-      { id: 'residual', label: 'Vehicles in the walk time', sub: 'Do vehicles eat into the walk time: late-running vehicles, queues spilling over, or free left turns?', options: [
+      { id: 'residual', label: 'Vehicles in the walk time', sub: 'Do vehicles eat into the walk time: late-running vehicles, or queues spilling over?', options: [
         { id: 'r1', score: 100, title: 'Vehicles stop for the whole walk time', criteria: 'The crossing is clear from the moment the walk signal starts.' },
         { id: 'r2', score: 60, title: 'Late vehicles eat into the start', criteria: 'Vehicles finishing their turn take the first few seconds.' },
-        { id: 'r3', score: 25, title: 'Turning vehicles cut across throughout', criteria: 'Free left turns, slip lanes or queues cut across people for much of the walk time.' },
+        { id: 'r3', score: 25, title: 'Vehicles cut across throughout', criteria: 'Turning traffic let go with the walk signal, or queues, cut across people for much of the walk time.' },
         { id: 'r0', score: 0, title: 'Vehicles ignore the signal', criteria: 'Vehicles keep moving through the crossing during the walk time.' } ] },
       { id: 'access', label: 'Push button and sound', sub: 'Is there help for people who cannot see the signal: a push button and a beeping or talking signal?', options: [
         { id: 'a1', score: 100, title: 'Working push button and sound', criteria: 'Push buttons within reach and a beeping signal on the crossings, especially the wide ones.' },
