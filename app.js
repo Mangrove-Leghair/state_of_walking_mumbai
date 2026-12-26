@@ -354,6 +354,7 @@ function usernameProblem(name) {
   if (name.length < 3) return 'Use at least 3 characters.';
   if (name.length > 20) return 'Use 20 characters or fewer.';
   if (!USERNAME_PATTERN.test(name)) return 'Use only letters, numbers and underscores.';
+  if (findProfanity(name.replace(/_/g, ' ')) || findProfanity(name)) return 'Please choose a username without offensive words.';
   return '';
 }
 
@@ -1151,7 +1152,8 @@ function capRouteLength(pts) {
   }
   return { pts: out, cut: false };
 }
-const ONE_KM_MSG = 'A rated stretch can be at most 1 km long, so the line stops here. Rate the rest of the road as a new stretch.';
+const ONE_KM_MSG = 'A rated stretch can be at most 1 km long, so the line stops here. Longer roads change along the way, and one score would hide their bad parts. Rate the rest of the road as a new stretch.';
+const ONE_KM_WHY = 'Why at most 1 km? One rating gives the whole stretch a single score. Over a longer distance a road usually changes (footpath width, shops, crossings, traffic), so one score would hide the bad parts and colour the map wrongly. Rate a long road in pieces; they join up on the map as the same road.';
 
 const MMR_GEOJSON_LNG_LAT = [
   [72.706269, 19.682343],
@@ -1446,6 +1448,13 @@ function scoreEmoji(score) {
 }
 
 // Personal Safety = average of "eyes on street" (dropdown) and "lighting" (options above it).
+const SAFETY_LIGHTING_HINTS = {
+  well: 'Bright, even street lights along the whole stretch at night.',
+  mostly: 'Lit for most of the stretch, with a darker patch or two.',
+  patchy: 'Lights in some places only; several dark stretches.',
+  unlit: 'No working street lights, or only a few broken ones.',
+  na: "You visited in daylight and couldn't judge the lighting."
+};
 const SAFETY_LIGHTING_OPTIONS = [
   { id: 'well', label: 'Well lit', score: 100 },
   { id: 'mostly', label: 'Mostly lit', score: 75 },
@@ -2907,6 +2916,7 @@ function persistSegmentsToStorage(segments) {
 
 function describeSupabaseError(err) {
   const msg = String(err?.message || err || 'Unknown error');
+  if (/offensive language/i.test(msg)) return PROFANITY_MSG;
   if (/took too long/i.test(msg)) {
     return 'The database is taking too long to respond. Check your connection and try again.';
   }
@@ -6356,7 +6366,7 @@ function validateWizardStep(step) {
     const mmr = validateRouteWithinMMR(pts);
     if (!mmr.ok) return wizardFail(mmr.message, byId('audit-route-card'));
     if (!currentSession.isExistingRoad && !currentSession.isEditingSavedEntry && (computePathLengthMeters(pts) || 0) > MAX_SEGMENT_M + 5)
-      return wizardFail('This stretch is longer than 1 km. Shorten it (Undo, or move the B pin) and rate the rest as a new stretch.', byId('audit-route-card'));
+      return wizardFail('This stretch is longer than 1 km. Longer roads change along the way, and one score would hide their bad parts. Shorten it (Undo, or move the B pin) and rate the rest as a new stretch.', byId('audit-route-card'));
     const ov = pendingOverlaps()[0];
     if (ov) { renderOverlapWarning(); return wizardFail(`Your route overlaps ${ov.seg.roadName}. Choose "Rate ${ov.seg.roadName} instead" or "It's a different stretch" above the map.`, byId('overlap-warning')); }
     return true;
@@ -6858,6 +6868,7 @@ async function stopLiveWalk() {
   liveWalk.tone = liveWalk.capped || !result || !result.matched ? 'warn' : 'ok';
   liveWalk.msg = [
     liveWalk.capped ? 'You reached 1 km, the most one rating can cover, so the walk stopped there.' : '',
+    liveWalk.capped ? 'Longer roads change along the way, and one score would hide their bad parts. Rate the rest as a new stretch.' : '',
     allMatched ? `Route drawn from your walk (${len} m), matched to the road.`
       : someMatched ? `Route drawn from your walk (${len} m), matched to the road where GPS was clear and following your GPS line elsewhere.`
       : `Route drawn from your walk (${len} m), following your GPS line (we could not match it to a road).`,
@@ -7086,7 +7097,7 @@ function renderLiveWalk() {
       <ul class="text-[11px] text-audit-muted space-y-1 list-disc pl-4">
         <li>Keep this screen on and the site open: phones stop GPS when the screen is off.</li>
         <li>Your location is only used to draw this line. Nothing else about where you are is saved.</li>
-        <li>Up to 1 km per rating.</li>
+        <li>Up to 1 km per rating: longer roads change along the way, and one score would hide their bad parts.</li>
       </ul>
       ${note}
       ${saved ? `<div class="rounded-lg border border-audit-accent/60 bg-audit-accentSoft px-3 py-2 text-xs text-audit-ink space-y-2">
@@ -7154,6 +7165,95 @@ function locateForJunction() {
   }, err => { if (err && err.code === 1) finish('denied'); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
   setTimeout(() => finish('timeout'), 20000);
 }
+
+// ---------- Keeping abusive words out of typed text ----------
+// Checked as you type (a note under the box) and again before anything is saved. Short words
+// must match a whole word, so place names such as Shitladevi or Gandhi are not caught; longer,
+// unmistakable words also match as the start of a word (chutiye, madarchodo) and when spelt
+// with dots or spaces between the letters (f.u.c.k).
+// The word lists live in profanity-words.json, so they can be edited without touching this code.
+// Loaded when the page opens (checking for a newer copy each time) and kept in this browser, so the
+// check still works if a later load fails.
+let PROFANITY_EXACT = [], PROFANITY_PREFIX = [];
+const PROFANITY_CACHE_KEY = 'sow_profanity_words_v1';
+function setProfanityWords(data) {
+  if (!data || !Array.isArray(data.exact) || !Array.isArray(data.prefix)) return false;
+  const clean = list => [...new Set(list.map(w => String(w || '').trim().toLowerCase().normalize('NFC')).filter(Boolean))];
+  PROFANITY_EXACT = clean(data.exact);
+  PROFANITY_PREFIX = clean(data.prefix);
+  return true;
+}
+try { setProfanityWords(JSON.parse(localStorage.getItem(PROFANITY_CACHE_KEY) || 'null')); } catch (_) {}
+(async function loadProfanityWords(attempt = 1) {
+  try {
+    const res = await fetch('profanity-words.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (setProfanityWords(data)) { try { localStorage.setItem(PROFANITY_CACHE_KEY, JSON.stringify({ exact: data.exact, prefix: data.prefix })); } catch (_) {} }
+  } catch (_) {
+    if (attempt < 3) setTimeout(() => loadProfanityWords(attempt + 1), 4000 * attempt);
+  }
+})();
+function profanityNormalize(t) {
+  return String(t || '').toLowerCase().normalize('NFC')
+    .replace(/[0@4]/g, m => ({ '0': 'o', '@': 'a', '4': 'a' })[m]).replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/[5$]/g, 's').replace(/7/g, 't')
+    .replace(/([a-z])\1{2,}/g, '$1$1');  // fuuuuck → fuuck
+}
+function findProfanity(text) {
+  const norm = profanityNormalize(text);
+  if (!norm.trim()) return null;
+  const tokens = norm.split(/[^\p{L}\p{M}]+/u).filter(Boolean);
+  const squash = tok => tok.replace(/(.)\1+/g, '$1');
+  for (const tok of tokens) {
+    const t1 = squash(tok);
+    if (PROFANITY_EXACT.includes(tok) || PROFANITY_EXACT.includes(t1)) return tok;
+    if (PROFANITY_PREFIX.some(w => tok.startsWith(w) || t1.startsWith(squash(w)))) return tok;
+  }
+  // Letters spelt out with dots, dashes or spaces between them: f.u.c.k, b h e n c h o d
+  const spelt = norm.match(/(?:\p{L}[\s.\-_*]+){3,}\p{L}/gu) || [];
+  for (const run of spelt) {
+    const joined = run.replace(/[\s.\-_*]+/g, '');
+    if (PROFANITY_PREFIX.some(w => joined.includes(w)) || PROFANITY_EXACT.filter(w => w.length >= 4).some(w => joined === w)) return joined;
+  }
+  return null;
+}
+// First typed text in a record that has abusive words, as [field, word]
+function profanityInRecord(obj, depth = 0, path = '') {
+  if (obj == null || depth > 4) return null;
+  if (typeof obj === 'string') { const w = findProfanity(obj); return w ? [path, w] : null; }
+  if (Array.isArray(obj)) { for (const v of obj) { const r = profanityInRecord(v, depth + 1, path); if (r) return r; } return null; }
+  if (typeof obj === 'object') {
+    for (const [k, v] of Object.entries(obj)) {
+      if (/^(id|submissionId|userId|createdAt|updatedAt|auditDate|pathCoords|startCoord|stopCoord|point|parts|subScores)$/.test(k)) continue;
+      const r = profanityInRecord(v, depth + 1, path ? `${path}.${k}` : k);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+const PROFANITY_MSG = 'Please remove offensive language before saving. Ratings are public, so names and notes need to stay respectful.';
+// As people type: a short note under any text box that has an abusive word
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (!el || !el.matches || !el.matches('input[type="text"], input[type="search"], input:not([type]), textarea')) return;
+  const bad = findProfanity(el.value);
+  let note = el.nextElementSibling && el.nextElementSibling.classList && el.nextElementSibling.classList.contains('profanity-note') ? el.nextElementSibling : null;
+  if (bad) {
+    el.setAttribute('aria-invalid', 'true');
+    el.classList.add('ring-2', 'ring-rose-400');
+    if (!note) {
+      note = document.createElement('p');
+      note.className = 'profanity-note text-[11px] font-semibold text-rose-700 mt-1';
+      note.setAttribute('role', 'alert');
+      note.textContent = 'Please remove offensive language.';
+      el.insertAdjacentElement('afterend', note);
+    }
+  } else {
+    if (el.getAttribute('aria-invalid') === 'true') el.removeAttribute('aria-invalid');
+    el.classList.remove('ring-2', 'ring-rose-400');
+    if (note) note.remove();
+  }
+}, true);
 
 function mmrViewbox() {
   const lats = MMR_POLYGON.map(p => p[0]), lngs = MMR_POLYGON.map(p => p[1]);
@@ -7366,7 +7466,7 @@ async function buildRouteFromAddresses() {
       currentSession.roadName = roadName;
       const ri = byId('input-road-name'); if (ri) ri.value = roadName;
     }
-    if (lastRouteCut) setAddrStatus(`Route drawn up to 1 km, the most one rating can cover, so B was moved to where it stops. Rate the rest of the road as a new stretch.`, 'warn');
+    if (lastRouteCut) setAddrStatus(`Route drawn up to 1 km, the most one rating can cover, so B was moved to where it stops. Longer roads change along the way, and one score would hide their bad parts. Rate the rest of the road as a new stretch.`, 'warn');
     else setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or use Trace by hand under the map.`
       + (ROUTE_DEBUG ? ` [debug: ${useOlaMaps() && !olaSearchBroken ? 'Ola' : 'OSRM'} · ${routeDebug.join(' · ')}]` : ''), len > 1500 ? 'warn' : 'ok');
   } else if (applyAddressRoute([s, e])) {
@@ -8192,12 +8292,22 @@ function renderRoadSidesField() {
       ${chip(mode === 'both', 'Yes, similar', 'Rate the road as a whole', "setRoadSideMode('both')")}
       ${chip(mode === 'one', isOther ? 'No, rating one side' : 'No, one side is worse', isOther ? 'This rating is for one footpath' : 'Rate the worse footpath first', "setRoadSideMode('one')")}
     </div>`;
+  if (mode === 'one' && !isOther) {
+    html += `<div class="flex gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-3.5 py-3">
+        <span class="w-8 h-8 rounded-full bg-amber-400 text-audit-ink flex items-center justify-center shrink-0 text-base font-extrabold" aria-hidden="true">!</span>
+        <div class="min-w-0">
+          <div class="text-sm font-extrabold text-audit-ink">Rate the worse footpath first</div>
+          <p class="text-xs text-audit-slate mt-0.5">Pick the side that is harder to walk on: narrower, more broken or more blocked. A road is only as good as its worse side for the people who have to use it, and that side shows where fixing is needed first.</p>
+          <p class="text-xs text-audit-slate mt-1">You can rate the better side straight after, before you submit.</p>
+        </div>
+      </div>`;
+  }
   if (mode === 'one') {
     if (!pair) {
       html += `<p class="text-[11px] font-semibold text-audit-ink bg-audit-accentSoft/70 border border-audit-accent/60 rounded-lg px-2.5 py-1.5">Trace the road on the map from where you started to where you stopped. A small drawing will appear here so you can tap the worse footpath.</p>`;
     } else {
       html += `<div class="rounded-xl border border-audit-line bg-gray-50 p-3 space-y-1">
-          <div class="text-[11px] font-bold text-audit-slate">${isOther ? 'Tap the footpath you are rating.' : 'Tap the footpath that is worse.'}
+          <div class="${isOther ? 'text-[11px] font-bold text-audit-slate' : 'text-sm font-extrabold text-audit-ink'}">${isOther ? 'Tap the footpath you are rating.' : 'Tap the worse footpath on the drawing.'}
             <span class="font-semibold text-audit-muted">The road is drawn the way it runs on the map.</span></div>
           <div class="text-[11px] text-audit-ink flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold">A</span>
@@ -8930,9 +9040,11 @@ function renderLiveScoreSummary() {
 }
 
 // One tappable option (used for every parameter level, width band and eyes-on-street level)
-function paramOptionButton({ on, disabled, onclick, score, title }) {
+function paramOptionButton({ on, disabled, onclick, score, title, hint }) {
   const col = score === null || score === undefined ? '#9CA3AF' : scoreToColorHex(Number(score));
-  return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${disabled ? 'disabled' : ''} onclick="${onclick}"
+  // Hovering (or tabbing to) an answer shows what it means, using the same pop-up as the zoning hints
+  const hintAttrs = hint ? `data-zhint="${escapeAttr(hint)}" aria-description="${escapeAttr(hint)}" onmouseenter="showZoningHint(this)" onmouseleave="hideZoningHint(this)" onfocus="showZoningHint(this)" onblur="hideZoningHint(this)"` : '';
+  return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${disabled ? 'disabled' : ''} onclick="hideZoningHint(); ${onclick}" ${hintAttrs}
       class="param-opt w-full flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition disabled:opacity-50 disabled:cursor-not-allowed ${on ? 'border-audit-ink bg-audit-accentSoft ring-1 ring-audit-ink' : 'border-gray-200 bg-white hover:border-gray-400 hover:bg-gray-50'}">
       <span aria-hidden="true" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${col}"></span>
       <span class="flex-1 min-w-0 text-[13px] font-semibold text-audit-ink leading-snug">${escapeHtml(title)}</span>
@@ -9186,7 +9298,7 @@ function renderParameterCards() {
           <p class="text-[11px] text-audit-muted mt-1 ml-7">${sub}</p>
         </div>`;
       const group = (field, list, cur, label) => `<div role="radiogroup" aria-label="${label}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${list.map(o => paramOptionButton({
-          on: cur === o.id, disabled: false, onclick: `pickLevelPart('${field}', '${o.id}')`, score: o.score, title: o.label })).join('')}</div>`;
+          on: cur === o.id, disabled: false, onclick: `pickLevelPart('${field}', '${o.id}')`, score: o.score, title: o.label, hint: o.criteria })).join('')}</div>`;
       const rSel = LEVEL_RAMP_OPTIONS.find(o => o.id === ld.ramps), pSel = LEVEL_PATH_OPTIONS.find(o => o.id === ld.path);
       optionsHtml = `
         <div class="rounded-xl border ${needRamps ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
@@ -9215,7 +9327,7 @@ function renderParameterCards() {
           <p class="text-[11px] text-audit-muted mt-1 ml-7">${sub}</p>
         </div>`;
       const group = (field, list, cur, label) => `<div role="radiogroup" aria-label="${label}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${list.map(o => paramOptionButton({
-          on: cur === o.id, disabled: false, onclick: `pickAccessPart('${field}', '${o.id}')`, score: o.score, title: o.label })).join('')}</div>`;
+          on: cur === o.id, disabled: false, onclick: `pickAccessPart('${field}', '${o.id}')`, score: o.score, title: o.label, hint: o.criteria })).join('')}</div>`;
       const aSel = ACCESS_MOVE_OPTIONS.find(o => o.id === ad.move), bSel = ACCESS_SIGHT_OPTIONS.find(o => o.id === ad.sight);
       const checked = new Set(currentSession.accessChecked || []);
       optionsHtml = `
@@ -9256,7 +9368,7 @@ function renderParameterCards() {
           ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
         </div>`;
       const group = (field, list, cur, label) => `<div role="radiogroup" aria-label="${label}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${list.map(o => paramOptionButton({
-          on: cur === o.id, disabled: false, onclick: `pickShadePart('${field}', '${o.id}')`, score: o.score, title: o.label })).join('')}</div>`;
+          on: cur === o.id, disabled: false, onclick: `pickShadePart('${field}', '${o.id}')`, score: o.score, title: o.label, hint: o.criteria })).join('')}</div>`;
       const shSel = SHADE_PART_OPTIONS.find(o => o.id === sd.shade), reSel = REST_PART_OPTIONS.find(o => o.id === sd.rest);
       optionsHtml = `
         ${legacyOnly ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">Rated before shade and seating were split (score ${sd.legacy}). Pick both parts to re-rate.</p>` : ''}
@@ -9291,14 +9403,14 @@ function renderParameterCards() {
         <div class="rounded-xl border ${needAcross ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
           ${subHead('1', 'Across the road', 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
           <div role="radiogroup" aria-label="Across the road" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
-            on: crossingDetail.across === l.score, disabled: false, onclick: `pickParamLevel('intersection', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
+            on: crossingDetail.across === l.score, disabled: false, onclick: `pickParamLevel('intersection', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria
           })).join('')}</div>
           ${acrossSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(acrossSel.criteria)}</p>` : ''}
         </div>
         <div class="rounded-xl border ${needAlong ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
           ${subHead('2', 'Along the way', 'Side streets, lanes and building entrances you cross while walking along this road. Kerb ramps are rated under Level & Step-free.', !!crossingDetail.along, needAlong)}
           <div role="radiogroup" aria-label="Along the way" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${CROSSING_ALONG_OPTIONS.map(o => paramOptionButton({
-            on: crossingDetail.along === o.id, disabled: false, onclick: `pickCrossingAlong('${o.id}')`, score: o.score, title: o.label
+            on: crossingDetail.along === o.id, disabled: false, onclick: `pickCrossingAlong('${o.id}')`, score: o.score, title: o.label, hint: o.criteria
           })).join('')}</div>
           ${alongSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(alongSel.criteria)}</p>` : ''}
         </div>`;
@@ -9312,7 +9424,7 @@ function renderParameterCards() {
       } else {
         optionsHtml = `<div role="radiogroup" aria-label="Footpath width" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${WIDTH_DENSITY_MATRIX.filter(b => b.code !== 'pedestrian').map(b => paramOptionButton({
           on: activeBandCode === b.code, disabled: false, onclick: `pickParamLevel('footpath', '${escapeAttr(b.code)}')`,
-          score: computeMatrixWidthScore(b.code, activeDensity), title: b.fullLabel
+          score: computeMatrixWidthScore(b.code, activeDensity), title: b.fullLabel, hint: `Clear walking width: ${b.fullLabel}. Score for ${activeDensity || 'this density'}: ${computeMatrixWidthScore(b.code, activeDensity)}.`
         })).join('')}</div>`;
         if (activeBandCode) explain = describeMatrixWidthScore(activeBandCode, activeDensity);
       }
@@ -9328,13 +9440,13 @@ function renderParameterCards() {
         <div class="rounded-xl border ${needLight ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
           ${subHead('1', 'Lighting', !!safetyDetail.lighting, needLight)}
           <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${SAFETY_LIGHTING_OPTIONS.map(o => paramOptionButton({
-            on: safetyDetail.lighting === o.id, disabled: false, onclick: `pickSafetyLighting('${o.id}')`, score: o.score, title: o.label
+            on: safetyDetail.lighting === o.id, disabled: false, onclick: `pickSafetyLighting('${o.id}')`, score: o.score, title: o.label, hint: SAFETY_LIGHTING_HINTS[o.id]
           })).join('')}</div>
         </div>
         <div class="rounded-xl border ${needEyes ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
           ${subHead('2', 'Eyes on street', safetyDetail.eyes !== null, needEyes)}
           <div role="radiogroup" aria-label="Eyes on street" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
-            on: safetyDetail.eyes === l.score, disabled: false, onclick: `pickParamLevel('personal_safety', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
+            on: safetyDetail.eyes === l.score, disabled: false, onclick: `pickParamLevel('personal_safety', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria
           })).join('')}</div>
         </div>`;
       const eyes = levels.find(l => l.score === safetyDetail.eyes);
@@ -9344,7 +9456,7 @@ function renderParameterCards() {
       else explain = eyes ? eyes.criteria : '';
     } else {
       optionsHtml = `<div role="radiogroup" aria-label="${escapeAttr(paramDef.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
-        on: hasScore && Number(rawScore) === l.score, disabled: false, onclick: `pickParamLevel('${id}', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title)
+        on: hasScore && Number(rawScore) === l.score, disabled: false, onclick: `pickParamLevel('${id}', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria
       })).join('')}</div>`;
       const sel = hasScore ? levels.find(l => l.score === Number(rawScore)) : null;
       if (sel) explain = sel.criteria;
@@ -11505,6 +11617,7 @@ async function submitFlag() {
   if (!id) return;
   const reason = document.querySelector('#flag-reason-list input[name="flag-reason"]:checked')?.value || 'other';
   const note = String(byId('flag-note')?.value || '').trim().slice(0, 500);
+  if (findProfanity(note)) { setElText('flag-modal-error', 'Please remove offensive language from your note.'); byId('flag-note')?.focus(); return; }
   if (reason === 'other' && !note) {
     setElText('flag-modal-error', 'Please say briefly what is wrong.');
     byId('flag-note')?.focus();
@@ -11789,6 +11902,10 @@ async function submitCurrentRoadAudit(opts = {}) {
         return;
       }
     }
+
+    const badText = profanityInRecord({ roadName: currentSession.roadName, locality: currentSession.locality, startName: currentSession.startName, stopName: currentSession.stopName,
+      reviewerName: currentSession.reviewerName, notes: currentSession.notes, stretchNotes: currentSession.stretchNotes, monsoon: currentSession.monsoon });
+    if (badText) { showBanner(PROFANITY_MSG, 'warn', 7000); return; }
 
     isSubmittingAudit = true;
     setSubmitButtonVisualState('submitting');
@@ -13963,7 +14080,7 @@ function jnPartsHtml(pm, s) {
           ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
         </div><p class="text-[11px] text-audit-muted mt-1 ml-7">${escapeHtml(pt.sub)}</p></div>
         <div role="radiogroup" aria-label="${escapeAttr(pt.label)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pt.options.map(o => paramOptionButton({
-          on: cur === o.id, disabled: false, onclick: `jnPickPart('${pm.id}', '${pt.id}', '${o.id}')`, score: o.score, title: o.title })).join('')}</div>
+          on: cur === o.id, disabled: false, onclick: `jnPickPart('${pm.id}', '${pt.id}', '${o.id}')`, score: o.score, title: o.title, hint: o.criteria })).join('')}</div>
         ${sel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(sel.criteria)}</p>` : ''}
       </div>`;
   }).join('');
@@ -14010,7 +14127,7 @@ function renderJunctionParams() {
           ${pm.explain ? desireLineExplainerHtml(pm) : ''}</div>
       </div>
       ${pm.parts ? jnPartsHtml(pm, s) : `<div role="radiogroup" aria-label="${escapeAttr(pm.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pm.levels.map(l => paramOptionButton({
-        on: done && v === l.score, disabled: false, onclick: `jnPick('${pm.id}', '${l.score === null ? 'null' : l.score}')`, score: l.score, title: l.title
+        on: done && v === l.score, disabled: false, onclick: `jnPick('${pm.id}', '${l.score === null ? 'null' : l.score}')`, score: l.score, title: l.title, hint: l.criteria
       })).join('')}</div>
       ${done && lv ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2.5">${escapeHtml(lv.criteria)}</p>` : ''}`}
       <label class="block mt-3"><span class="sr-only">Note</span>
@@ -14100,6 +14217,11 @@ let jnSubmitting = false;
 async function submitJunctionRating() {
   if (jnSubmitting) return;
   for (let st = 1; st <= 3; st++) if (!jnValidate(st)) { jnGoTo(st); return; }
+  {
+    const s0 = junctionSession;
+    const typedRev = isSignedIn() ? '' : (byId('jn-reviewer')?.value || s0.reviewerName || '');
+    if (profanityInRecord({ junctionName: s0.junctionName, reviewerName: typedRev, notes: s0.notes, monsoon: s0.monsoon })) { showBanner(PROFANITY_MSG, 'warn', 7000); return; }
+  }
   jnSubmitting = true;
   const btn = byId('jn-submit-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
   try {
@@ -15099,6 +15221,7 @@ async function saveManageRename(key, newName) {
   if (!r || manageBusy) return;
   if (!(await verifyEditorSession('rename reviewers'))) return;
   const name = String(newName || '').trim().slice(0, 60);
+  if (findProfanity(name)) { showBanner('Please choose a reviewer name without offensive words.', 'warn', 5000); return; }
   manageBusy = true;
   try {
     if (r.kind === 'junction') {

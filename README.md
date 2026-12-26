@@ -45,6 +45,10 @@ On Submit rating, the route can be drawn three ways: tap the map, search address
 
 For junctions, **I'm at the junction: use my location** places the pin at the phone's position (waiting up to 20 s for about 15 m accuracy) and snaps to an already rated junction if one is close.
 
+### Keeping text respectful
+
+Every text box (road and junction names, area, start and stop names, reviewer name, notes, usernames, flag notes) is checked for abusive words in English, Hindi and Marathi, in Latin and Devanagari script, including spellings such as `f.u.c.k` or `sh1t`. A note appears under the box as you type, and the rating, username or flag can't be saved until it's removed. Short words only match a whole word, so names like Shitladevi or Gandhi Nagar aren't caught. The word lists are in `profanity-words.json` (served with the site), so they can be edited without touching the code: `exact` words only match a whole word, `prefix` words also match the start of a longer word and letters spelt out with dots or spaces. The site loads the file when a page opens, checks for a newer copy each time, and keeps the last copy in the browser in case a later load fails. The database rule in `supabase-moderation.sql` has its own copy of the list. For the same check in the database itself (so text sent straight to the API is refused too), run `supabase-moderation.sql` once in the Supabase SQL editor; it also lists any existing ratings that would now be refused.
+
 ### Scores in Supabase
 
 Every parameter score and every part score has its own column in `road_audits`, so they can be queried directly. Run `supabase-scores.sql` once in the Supabase SQL editor to add the columns and fill them in for ratings already saved; it is safe to run again.
