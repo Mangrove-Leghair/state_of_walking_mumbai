@@ -185,10 +185,6 @@ Keep exactly **one** `_dmarc` record and one SPF (`v=spf1 …`) record; add new 
 
 Add your licence here.
 
-### Faster junction ratings
-
-- **From the map:** when the pin is placed, OpenStreetMap is checked (Overpass API) for traffic signals, a flyover or metro viaduct, how many roads meet, and lane counts. What it finds is pre-selected and marked "From the map" until the rater changes it.
-
 ## Neighbourhood names
 
 The list of neighbourhoods lives in `neighbourhoods.json`. Road and junction ratings both have a neighbourhood (a junction's starts from the nearest rated road or an earlier rating of the same junction). When someone uses a neighbourhood that is not on the list, the rating saves with the name they typed, and the name goes to admins as a suggestion (table `neighbourhood_suggestions`, created by `supabase-neighbourhoods.sql`). In **Account → Admin tools → Neighbourhood names**, admins can:

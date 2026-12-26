@@ -14297,12 +14297,13 @@ function renderJunctionForm() {
   }
   if (jnStep === 1) setTimeout(initJunctionMap, 30);
   // step 2
-  const chips = (list, cur, fn, mapKey) => list.map(o => `<button type="button" role="radio" aria-checked="${cur === o.id}" onclick="${fn}('${o.id}')"
-      class="px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold transition ${cur === o.id ? 'bg-audit-accentSoft border-audit-ink ring-1 ring-audit-ink text-audit-ink' : 'bg-white border-gray-300 text-audit-slate hover:bg-gray-50'}">${escapeHtml(o.label)}${cur === o.id && mapKey && s.fromMap?.[mapKey] ? jnMapTag() : ''}</button>`).join('');
-  const typeBox = byId('jn-type'); if (typeBox) typeBox.innerHTML = chips(JUNCTION_TYPES, s.junctionType, 'jnSetType', 'junctionType');
+  const chips = (list, cur, fn) => list.map(o => `<button type="button" role="radio" aria-checked="${cur === o.id}" onclick="${fn}('${o.id}')"
+      class="px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold transition ${cur === o.id ? 'bg-audit-accentSoft border-audit-ink ring-1 ring-audit-ink text-audit-ink' : 'bg-white border-gray-300 text-audit-slate hover:bg-gray-50'}">${escapeHtml(o.label)}</button>`).join('');
+  const typeBox = byId('jn-type'); if (typeBox) typeBox.innerHTML = chips(JUNCTION_TYPES, s.junctionType, 'jnSetType');
+  JN_ABOUT_FIELDS.forEach(([box, key]) => { if (s[key]) jnMarkPending(box, false); });
   const fpBox = byId('jn-footpaths'); if (fpBox) fpBox.innerHTML = chips(JUNCTION_FOOTPATHS, s.footpaths, 'jnSetFootpaths');
-  const vdBox = byId('jn-viaduct'); if (vdBox) vdBox.innerHTML = chips(JUNCTION_VIADUCT, s.viaduct, 'jnSetViaduct', 'viaduct');
-  const armsBox = byId('jn-arms'); if (armsBox) armsBox.innerHTML = chips(JUNCTION_ARMS, s.arms, 'jnSetArms', 'arms');
+  const vdBox = byId('jn-viaduct'); if (vdBox) vdBox.innerHTML = chips(JUNCTION_VIADUCT, s.viaduct, 'jnSetViaduct');
+  const armsBox = byId('jn-arms'); if (armsBox) armsBox.innerHTML = chips(JUNCTION_ARMS, s.arms, 'jnSetArms');
   const slotBox = byId('jn-slot'); if (slotBox) slotBox.innerHTML = chips(TIMING_SLOTS.map(t => ({ id: t.id, label: t.label })), s.timingSlot, 'jnSetSlot');
   // Signed in: start with the account name (people can still change it)
   // Signed in: the reviewer is the account (new ratings) or the rating's own reviewer (edits), locked
@@ -14340,7 +14341,6 @@ function renderJunctionForm() {
 function jnSetType(v) {
   const s = junctionSession;
   s.junctionType = v;
-  if (s.fromMap) delete s.fromMap.junctionType;
   jnPruneAnswers(s);
   jnMarkDirty(); renderJunctionForm();
 }
@@ -14348,8 +14348,8 @@ function jnSetFootpaths(v) {
   const s = junctionSession;
   if (s.footpaths === 'none' && v !== 'none') { delete s.scores.j_waiting; delete s.answered.j_waiting; }  // was fixed at 0: ask it now
   s.footpaths = v; jnPruneAnswers(s); jnMarkDirty(); renderJunctionForm(); }
-function jnSetViaduct(v) { junctionSession.viaduct = v; if (junctionSession.fromMap) delete junctionSession.fromMap.viaduct; jnPruneAnswers(junctionSession); jnMarkDirty(); renderJunctionForm(); }
-function jnSetArms(v) { junctionSession.arms = v; if (junctionSession.fromMap) delete junctionSession.fromMap.arms; jnMarkDirty(); renderJunctionForm(); }
+function jnSetViaduct(v) { junctionSession.viaduct = v; jnPruneAnswers(junctionSession); jnMarkDirty(); renderJunctionForm(); }
+function jnSetArms(v) { junctionSession.arms = v; jnMarkDirty(); renderJunctionForm(); }
 function jnSetSlot(v) { junctionSession.timingSlot = v; jnPruneAnswers(junctionSession); jnMarkDirty(); renderJunctionForm(); }
 function jnInput(field, v) {
   junctionSession[field] = v;
@@ -14361,6 +14361,7 @@ function jnInput(field, v) {
 
 function jnToggleIssue(id) {
   const s = junctionSession;
+  if (id === 'walk_eaten') s.autoWalkEaten = false;   // the rater decided
   const set = new Set(s.issues || []);
   if (set.has(id)) set.delete(id); else set.add(id);
   s.issues = JUNCTION_ISSUES.map(o => o.id).filter(x => set.has(x));
@@ -14406,6 +14407,20 @@ function junctionIssuesHtml(ratings) {
   return `<div class="flex flex-wrap gap-1">${list.map(i => `<span class="inline-block px-2 py-0.5 rounded-full bg-rose-50 text-rose-900 border border-rose-200 text-[10px] font-bold">${escapeHtml(i.label)}${i.of > 1 ? ` · ${i.count} of ${i.of}` : ''}</span>`).join('')}</div>`;
 }
 
+// The About step's required questions: highlighted while unanswered after "Next" was pressed
+const JN_ABOUT_FIELDS = [['jn-footpaths', 'footpaths'], ['jn-type', 'junctionType'], ['jn-viaduct', 'viaduct'], ['jn-arms', 'arms'], ['jn-slot', 'timingSlot']];
+function jnMarkPending(boxId, on) {
+  const box = byId(boxId), wrap = box?.parentElement;
+  if (!wrap) return;
+  wrap.classList.toggle('jn-pending', !!on);
+  let tag = wrap.querySelector('.jn-pending-tag');
+  if (on && !tag) {
+    tag = document.createElement('span');
+    tag.className = 'jn-pending-tag ml-2 text-[11px] font-bold normal-case tracking-normal text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5';
+    tag.textContent = 'Still to pick';
+    wrap.firstElementChild?.appendChild(tag);
+  } else if (!on && tag) tag.remove();
+}
 function jnFail(msg, el) {
   showBanner(msg, 'warn');
   if (el) setTimeout(() => { try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus?.(); } catch (_) {} }, 60);
@@ -14419,6 +14434,8 @@ function jnValidate(step) {
     if (s.auditDate > getTodayIsoDate()) return jnFail('The date cannot be in the future.', byId('jn-date'));
   }
   if (step === 2) {
+    // mark every question still to answer, then point to the first
+    JN_ABOUT_FIELDS.forEach(([box, key]) => jnMarkPending(box, !s[key]));
     if (!s.footpaths) return jnFail('Please say whether there are footpaths at this junction.', byId('jn-footpaths'));
     if (!s.junctionType) return jnFail('Please choose how the junction is controlled.', byId('jn-type'));
     if (!s.viaduct) return jnFail('Please say whether there is a flyover or metro viaduct here.', byId('jn-viaduct'));
@@ -14508,7 +14525,6 @@ function placeJunctionPin(latlng, dragged = false) {
   if (!s.localityTouched && !existing) s.locality = nearestRoadLocality(s.point) || s.locality || '';
   if (jnMap && !dragged) jnMap._sowCentredOn = null;
   renderJunctionForm();
-  jnLookupMap(s);
 }
 // Neighbourhood of the nearest rated road (within 400 m), to start the junction's neighbourhood box
 function nearestRoadLocality(pt) {
@@ -14572,11 +14588,23 @@ function jnPickPart(id, partId, optId) {
   const s = junctionSession;
   const pm = JUNCTION_PARAMETERS.find(p => p.id === id);
   if (!s || !pm) return;
-  if (id === 'j_distance' && partId === 'lanes' && s.fromMap) delete s.fromMap.lanes;
   const before = cardTopNow(`jn-card-${id}`);
   if (!s.parts) s.parts = {};
   s.parts[id] = { ...(s.parts[id] || {}), [partId]: optId };
   if (id === 'j_corners' && optId === 'o1') s.cornerItems = [];   // all corners clear: nothing ticked
+  // no walk signal at all means there is no walk phase either
+  if (id === 'j_signal' && partId === 'wait') {
+    const issues = new Set(s.issues || []);
+    if (optId === 'w0') {
+      s.parts.j_signal.green = 'g0'; s.autoGreen = true;
+      if (!issues.has('walk_eaten')) { issues.add('walk_eaten'); s.autoWalkEaten = true; }   // vehicles move through the whole cycle
+    } else {
+      if (s.autoGreen && s.parts.j_signal.green === 'g0') { delete s.parts.j_signal.green; s.autoGreen = false; }
+      if (s.autoWalkEaten) { issues.delete('walk_eaten'); s.autoWalkEaten = false; }
+    }
+    s.issues = JUNCTION_ISSUES.map(o => o.id).filter(x => issues.has(x));
+  }
+  if (id === 'j_signal' && partId === 'green') s.autoGreen = false;
   const sc = jnPartsScore(pm, s.parts[id], s);
   if (sc !== undefined) { s.scores[id] = sc; s.answered[id] = true; jnExpanded.delete(id); }
   else { delete s.scores[id]; delete s.answered[id]; jnExpanded.add(id); }
@@ -14728,7 +14756,7 @@ function jnPartsHtml(pm, s) {
     return `<div class="rounded-xl border ${needed ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${i < shown.length - 1 ? 'mb-3' : ''}">
         <div class="mb-2"><div class="flex items-center gap-2">
           <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${cur ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${cur ? '✓' : i + (pm.id === 'j_corners' ? 2 : 1)}</span>
-          <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${escapeHtml(pt.label)}</span>${pm.id === 'j_distance' && pt.id === 'lanes' && s.fromMap?.lanes && cur ? jnMapTag() : ''}
+          <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${escapeHtml(pt.label)}</span>
           ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
         </div><p class="text-[11px] text-audit-muted mt-1 ml-7">${escapeHtml(pt.sub)}</p>
         ${pt.id === 'desire' && pm.explain ? `<div class="ml-7">${desireLineExplainerHtml(pm)}</div>` : ''}</div>
@@ -15197,70 +15225,6 @@ function setJunctionSort(v) { junctionSortKey = v; renderAnalyticsView(); }
 
 
 
-// ---- Pre-fill from OpenStreetMap: signals, flyover or metro viaduct, roads meeting, lanes ----
-// Answers found on the map are marked "From the map" until the rater changes them.
-const JN_ROAD_RE = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$/;
-async function jnOverpass(q) {
-  for (const url of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
-    try {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 12000);
-      const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
-      clearTimeout(timer);
-      if (res.ok) return (await res.json()).elements || [];
-    } catch (_) { /* try the mirror */ }
-  }
-  return null;
-}
-// What the map says about the junction at pt (null when the map could not be reached)
-function analyseJunctionOsm(els, pt) {
-  const raised = t => (t.bridge && t.bridge !== 'no') || Number(t.layer) >= 1;
-  const out = { signals: false, flyover: false, metro: false, arms: null, lanes: null };
-  const roads = [];
-  els.forEach(e => {
-    const t = e.tags || {};
-    if (e.type === 'node' && (t.highway === 'traffic_signals' || t.crossing === 'traffic_signals')) out.signals = true;
-    if (e.type !== 'way') return;
-    if (t.highway && JN_ROAD_RE.test(t.highway) && raised(t) && (Number(t.layer) >= 1 || t.bridge === 'viaduct')) out.flyover = true;
-    if (/^(subway|light_rail|monorail)$/.test(t.railway || '') && raised(t)) out.metro = true;
-    if (t.highway && JN_ROAD_RE.test(t.highway) && !raised(t) && Array.isArray(e.nodes)) roads.push(e);
-  });
-  // the shared node nearest the pin is the junction; count the road arms leaving it
-  const at = new Map();
-  roads.forEach(w => w.nodes.forEach((n, i) => { if (!at.has(n)) at.set(n, []); at.get(n).push({ w, i, g: w.geometry && w.geometry[i] }); }));
-  let best = null, bestD = 45;
-  at.forEach((list, n) => {
-    if (new Set(list.map(x => x.w.id)).size < 2 && !list.some(x => x.i > 0 && x.i < x.w.nodes.length - 1 && list.length > 1)) return;
-    if (new Set(list.map(x => x.w.id)).size < 2) return;
-    const g = list.find(x => x.g)?.g; if (!g) return;
-    const d = computePathLengthMeters([pt, { lat: g.lat, lng: g.lon }]);
-    if (d < bestD) { bestD = d; best = list; }
-  });
-  if (best) {
-    const arms = best.reduce((a, x) => a + (x.i === 0 || x.i === x.w.nodes.length - 1 ? 1 : 2), 0);
-    out.arms = arms >= 5 ? '5plus' : arms === 4 ? '4' : arms === 3 ? '3' : null;
-    const lanes = best.map(x => parseInt(x.w.tags.lanes, 10)).filter(n => Number.isFinite(n) && n > 0);
-    if (lanes.length) { const m = Math.max(...lanes); out.lanes = m <= 2 ? 'd1' : m <= 4 ? 'd2' : m <= 6 ? 'd3' : 'd0'; }
-  }
-  return out;
-}
-async function jnLookupMap(s) {
-  if (!s || !s.point || s.isEditing) return;
-  const pt = { ...s.point };
-  const q = `[out:json][timeout:15];(node(around:45,${pt.lat},${pt.lng})["highway"="traffic_signals"];node(around:45,${pt.lat},${pt.lng})["crossing"="traffic_signals"];` +
-    `way(around:60,${pt.lat},${pt.lng})["highway"]["bridge"];way(around:60,${pt.lat},${pt.lng})["highway"]["layer"];way(around:70,${pt.lat},${pt.lng})["railway"~"^(subway|light_rail|monorail)$"];` +
-    `way(around:35,${pt.lat},${pt.lng})["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$"];);out body geom;`;
-  const els = await jnOverpass(q);
-  if (!els || junctionSession !== s || !s.point || s.point.lat !== pt.lat || s.point.lng !== pt.lng) return;
-  const m = analyseJunctionOsm(els, pt);
-  s.fromMap = s.fromMap || {};
-  if (!s.junctionType && m.signals) { s.junctionType = 'signal'; s.fromMap.junctionType = true; jnPruneAnswers(s); }
-  if (!s.viaduct) { s.viaduct = m.flyover && m.metro ? 'both' : m.flyover ? 'flyover' : m.metro ? 'metro' : 'none'; s.fromMap.viaduct = true; jnPruneAnswers(s); }
-  if (!s.arms && m.arms) { s.arms = m.arms; s.fromMap.arms = true; }
-  if (m.lanes && !s.parts?.j_distance?.lanes) { s.parts = s.parts || {}; s.parts.j_distance = { ...(s.parts.j_distance || {}), lanes: m.lanes }; s.fromMap.lanes = true; }
-  renderJunctionForm();
-}
-const jnMapTag = () => '<span class="ml-1 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold align-middle">From the map</span>';
 
 // ---- Analysis, Junctions tab: insight cards ----
 function jnLive() { return (allJunctions || []).filter(j => !j.stale && hasRecordedScore(j.median)); }
