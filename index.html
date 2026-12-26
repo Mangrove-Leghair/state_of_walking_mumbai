@@ -1036,7 +1036,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261227r" />
+  <link rel="stylesheet" href="tailwind.css?v=20261227s" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1395,6 +1395,14 @@
                 <label for="jn-name" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Junction name *</label>
                 <input id="jn-name" type="text" maxlength="120" oninput="jnInput('junctionName', this.value)" placeholder="e.g. SV Road and Linking Road"
                   class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent">
+              </div>
+              <div class="relative">
+                <label for="jn-locality" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Neighbourhood</label>
+                <input id="jn-locality" type="text" maxlength="80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="jn-locality-suggest"
+                  oninput="jnInput('locality', this.value)" placeholder="Start typing, e.g. Lokhandwala"
+                  class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                <p id="jn-locality-new-note" class="hidden mt-1 text-[11px] text-amber-800">This name isn't on the neighbourhood list yet. When you submit, it goes to admins as a suggestion; your rating is saved either way.</p>
+                <ul id="jn-locality-suggest" role="listbox" class="hidden absolute left-0 right-0 top-full mt-1 z-30 rounded-xl border border-audit-line bg-white shadow-lg overflow-hidden"></ul>
               </div>
               <div>
                 <label for="jn-date" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Date you were there *</label>
@@ -2507,7 +2515,7 @@
     </form>
   </div>
 
-  <script src="i18n.js?v=20261227r"></script>
-  <script src="app.js?v=20261227r"></script>
+  <script src="i18n.js?v=20261227s"></script>
+  <script src="app.js?v=20261227s"></script>
 </body>
 </html>

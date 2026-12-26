@@ -2282,5 +2282,6 @@ window.SOW_I18N.mr = {
   "From neighbourhood": "कोणत्या परिसरातून",
   "To neighbourhood": "कोणत्या परिसरात",
   "Download updated neighbourhoods.json": "अद्ययावत neighbourhoods.json डाउनलोड करा",
-  "Every approved name is already in neighbourhoods.json.": "मंजूर केलेले प्रत्येक नाव आधीच neighbourhoods.json मध्ये आहे."
+  "Every approved name is already in neighbourhoods.json.": "मंजूर केलेले प्रत्येक नाव आधीच neighbourhoods.json मध्ये आहे.",
+  "Every road and junction rating filed under the first name moves to the second, e.g. a misspelling into the listed name.": "पहिल्या नावाखालील प्रत्येक रस्ता आणि जंक्शनचे रेटिंग दुसऱ्या नावात जाते, उदा. चुकीचे स्पेलिंग यादीतील नावात."
 };

@@ -66,7 +66,7 @@ Every parameter score and every part score has its own column in `road_audits`, 
 
 A part is empty when it was marked "none" or "can't tell", or the rating was made before the split. The same numbers are also saved in `audit_json.subScores`, so nothing is lost if the columns haven't been added yet.
 
-The same script adds columns to `junction_audits`: `junction_type`, `arms`, `footpaths`, a `score_…` column per question (`score_signal`, `score_calming`, `score_distance`, `score_markings`, `score_turning`, `score_ramps`, `score_visibility`, `score_waiting`, `score_corners`, `score_lighting`, `score_shade`, `score_surface`), one per part (`signal_wait`, `signal_green`, `signal_residual`, `signal_access`, `calming_yield`, `calming_calm`, `calming_needs`, `distance_lanes`, `distance_refuge`, `markings_zebra`, `markings_desire`, `ramps_ramps`, `ramps_rails`, `ramps_obstr`) and the measured `wait_seconds` and `walk_seconds`.
+The same script adds columns to `junction_audits`: `junction_type`, `arms`, `footpaths`, `locality`, a `score_…` column per question (`score_signal`, `score_calming`, `score_distance`, `score_markings`, `score_turning`, `score_ramps`, `score_visibility`, `score_waiting`, `score_corners`, `score_lighting`, `score_shade`, `score_surface`), one per part (`signal_wait`, `signal_green`, `signal_residual`, `signal_access`, `calming_yield`, `calming_calm`, `calming_needs`, `distance_lanes`, `distance_refuge`, `markings_zebra`, `markings_desire`, `ramps_ramps`, `ramps_rails`, `ramps_obstr`) and the measured `wait_seconds` and `walk_seconds`.
 
 ## Files
 
@@ -187,12 +187,12 @@ Add your licence here.
 
 ## Neighbourhood names
 
-The list of neighbourhoods lives in `neighbourhoods.json`. When someone rates a road with a neighbourhood that is not on the list, the rating saves with the name they typed, and the name goes to admins as a suggestion (table `neighbourhood_suggestions`, created by `supabase-neighbourhoods.sql`). In **Account → Admin tools → Neighbourhood names**, admins can:
+The list of neighbourhoods lives in `neighbourhoods.json`. Road and junction ratings both have a neighbourhood (a junction's starts from the nearest rated road or an earlier rating of the same junction). When someone uses a neighbourhood that is not on the list, the rating saves with the name they typed, and the name goes to admins as a suggestion (table `neighbourhood_suggestions`, created by `supabase-neighbourhoods.sql`). In **Account → Admin tools → Neighbourhood names**, admins can:
 
 - **Approve** a name: it joins the list for everyone, under the area group chosen.
 - **Merge** it into an existing name: it is treated as that name from then on, and its ratings move there.
 - **Reject** it: it is not added; ratings keep the name until moved.
-- **Move ratings to another neighbourhood**: move every road rating filed under one name to another, e.g. a misspelling into the listed name.
+- **Move ratings to another neighbourhood**: move every road and junction rating filed under one name to another, e.g. a misspelling into the listed name.
 
 Approved names are copied into `neighbourhoods.json` every night by the GitHub workflow `.github/workflows/sync-neighbourhoods.yml` (script: `scripts/sync-neighbourhoods.mjs`), which commits the file only when something new was approved. It can also be run by hand from the Actions tab. For an update right away, the admin section has **Download updated neighbourhoods.json**; upload that file to GitHub in place of the old one.
 

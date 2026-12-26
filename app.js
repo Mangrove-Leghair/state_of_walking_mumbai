@@ -1761,15 +1761,15 @@ function findNeighbourhoodMatches(query) {
   scored.sort((a, b) => a.rank - b.rank || a.item.name.length - b.item.name.length || a.item.name.localeCompare(b.item.name));
   return scored.slice(0, SUGGEST_MAX).map(x => x.item);
 }
-function initLocalitySuggest() {
-  const input = document.getElementById('input-locality');
-  const list = document.getElementById('locality-suggest');
+function initLocalitySuggest(inputId = 'input-locality', listId = 'locality-suggest') {
+  const input = document.getElementById(inputId);
+  const list = document.getElementById(listId);
   if (!input || !list) return;
   let matches = [], active = -1;
   const close = () => { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); active = -1; };
   const paint = () => {
     list.innerHTML = matches.map((m, i) => `
-      <li role="option" id="locality-opt-${i}" data-i="${i}" aria-selected="${i === active}"
+      <li role="option" id="${listId}-opt-${i}" data-i="${i}" aria-selected="${i === active}"
           class="px-3.5 py-2 cursor-pointer ${i === active ? 'bg-audit-accentSoft' : 'hover:bg-gray-50'}">
         <div class="text-sm font-semibold text-audit-ink leading-tight">${escapeHtml(m.name)}</div>
         <div class="text-[11px] text-audit-muted leading-tight mt-0.5">${escapeHtml(m.group)}</div>
@@ -1807,6 +1807,7 @@ function initLocalitySuggest() {
   });
 }
 initLocalitySuggest();
+initLocalitySuggest('jn-locality', 'jn-locality-suggest');
 loadNeighbourhoodList();
 
 // ---- Suggested neighbourhood names (Supabase table neighbourhood_suggestions, see supabase-neighbourhoods.sql) ----
@@ -1853,8 +1854,9 @@ async function loadNeighbourhoodExtras() {
   } catch (_) { /* best effort */ }
 }
 // Under the Neighbourhood box: say a new name will go to admins
-function updateLocalityNewNote() {
-  const input = byId('input-locality'), note = byId('locality-new-note');
+function updateLocalityNewNote(inputId = 'input-locality', noteId = 'locality-new-note') {
+  if (inputId === 'input-locality') updateLocalityNewNote('jn-locality', 'jn-locality-new-note');
+  const input = byId(inputId), note = byId(noteId);
   if (!input || !note) return;
   const v = input.value.trim();
   const show = !input.disabled && v.length >= 2 && !isListedNeighbourhood(v);
@@ -11093,13 +11095,15 @@ function refreshNbAdmin() {
 // Road ratings grouped by neighbourhood name as typed (same spelling rules as the list)
 function nbNamesInUse() {
   const by = new Map();
-  loadSavedSubmissions().forEach(item => {
-    const loc = String(item.submission?.locality || '').trim();
+  const add = raw => {
+    const loc = String(raw || '').trim();
     const key = neighbourhoodKey(loc);
     if (!key) return;
     if (!by.has(key)) by.set(key, { key, name: loc, count: 0 });
     by.get(key).count += 1;
-  });
+  };
+  loadSavedSubmissions().forEach(item => add(item.submission?.locality));
+  (junctionRatings || []).forEach(r => add(r.locality));
   return Array.from(by.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 function buildAdminNbHtml() {
@@ -11144,7 +11148,7 @@ function buildAdminNbHtml() {
   }
   const reassign = `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2">
       <div class="text-xs font-extrabold text-audit-ink">Move ratings to another neighbourhood</div>
-      <p class="text-[11px] text-audit-muted">Every road rating filed under the first name moves to the second, e.g. a misspelling into the listed name.</p>
+      <p class="text-[11px] text-audit-muted">Every road and junction rating filed under the first name moves to the second, e.g. a misspelling into the listed name.</p>
       <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
         <select id="nb-move-from" aria-label="From neighbourhood" class="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-audit-ink">
           <option value="">From…</option>${used.map(u => `<option value="${escapeAttr(u.key)}">${escapeHtml(u.name)} (${u.count}${isListedNeighbourhood(u.name) ? '' : ', not on list'})</option>`).join('')}</select>
@@ -11214,20 +11218,38 @@ async function reassignNeighbourhoodRatings(fromKey, toName) {
     moved.push(updated);
     return { ...item, submission: updated };
   });
-  if (!moved.length) return { moved: 0, failed: 0 };
-  writeSavedSubmissions(next);
-  allSegments = rebuildSegmentsFromSubmissions(next);
-  persistSegmentsToStorage(allSegments);
+  // junction ratings too
+  const movedJn = [];
+  junctionRatings = (junctionRatings || []).map(r => {
+    if (neighbourhoodKey(r.locality) !== fromKey || String(r.locality || '').trim() === target) return r;
+    const updated = { ...r, locality: target };
+    movedJn.push(updated);
+    return updated;
+  });
+  if (!moved.length && !movedJn.length) return { moved: 0, failed: 0 };
   let failed = 0;
-  for (const sub of moved) {
-    const seg = allSegments.find(sg => Number(sg.roadId) === Number(sub.roadId));
-    const median = seg && hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
-    const res = await upsertSubmissionToSupabase(sub, median, true);
-    if (!res.ok) failed += 1;
+  if (moved.length) {
+    writeSavedSubmissions(next);
+    allSegments = rebuildSegmentsFromSubmissions(next);
+    persistSegmentsToStorage(allSegments);
+    for (const sub of moved) {
+      const seg = allSegments.find(sg => Number(sg.roadId) === Number(sub.roadId));
+      const median = seg && hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
+      const res = await upsertSubmissionToSupabase(sub, median, true);
+      if (!res.ok) failed += 1;
+    }
+  }
+  if (movedJn.length) {
+    writeJunctionCache();
+    rebuildJunctions();
+    for (const rec of movedJn) {
+      const res = await saveJunctionToSupabase(rec, true);
+      if (!res.ok) failed += 1;
+    }
   }
   applyFiltersAndRender();
   if (currentView === 'saved') renderSavedRoadsView();
-  return { moved: moved.length, failed };
+  return { moved: moved.length + movedJn.length, failed };
 }
 function nbMovedMessage(r, toName) {
   if (!r.moved) return 'No ratings needed moving.';
@@ -13675,7 +13697,7 @@ function jnAnswerText(pm, rec) {
 // Columns in junction_audits: one per question and one per part (supabase-scores.sql)
 const JN_COL = id => id.replace(/^j_/, '');
 function jnScoreColumns(rec) {
-  const out = { junction_type: rec?.junctionType || null, arms: rec?.arms || null, footpaths: rec?.footpaths || null };
+  const out = { junction_type: rec?.junctionType || null, arms: rec?.arms || null, footpaths: rec?.footpaths || null, locality: String(rec?.locality || '').trim() || null };
   JUNCTION_PARAMETERS.forEach(pm => {
     const v = rec?.scores?.[pm.id];
     out[`score_${JN_COL(pm.id)}`] = jnApplies(pm, rec) && hasRecordedScore(v) ? Number(v) : null;
@@ -13754,6 +13776,7 @@ function blankJunctionSession() {
     junctionType: null,
     arms: null,
     footpaths: null,
+    locality: '',
     scores: {},
     answered: {},
     parts: {},
@@ -13804,6 +13827,7 @@ function normalizeJunctionRating(raw) {
     junctionType: jType,
     arms: JUNCTION_ARMS.some(a => a.id === raw.arms) ? raw.arms : null,
     footpaths: fp,
+    locality: String(raw.locality || '').trim().slice(0, 80),
     scores, answered, parts, timing,
     notes: raw.notes && typeof raw.notes === 'object' ? { ...raw.notes } : {},
     reviewerName: String(raw.reviewerName || '').slice(0, 60),
@@ -13854,7 +13878,7 @@ function rebuildJunctions() {
     const latest = recs[0];
     return {
       junctionId: id, name: latest.junctionName || `Junction #${id}`, point: { lat, lng },
-      junctionType: latest.junctionType, arms: latest.arms, footpaths: latest.footpaths,
+      junctionType: latest.junctionType, arms: latest.arms, footpaths: latest.footpaths, locality: (recs.find(r => r.locality) || {}).locality || '',
       ratings: recs, ratingCount: current.length, median: scores.length ? computeMedian(scores) : null,
       paramMedians, lastRatedDate: latest.auditDate, stale: current.length === 0
     };
@@ -14172,6 +14196,8 @@ function renderJunctionForm() {
     </div>`;
   // step 1
   const nameIn = byId('jn-name'); if (nameIn && document.activeElement !== nameIn) nameIn.value = s.junctionName || '';
+  const locIn = byId('jn-locality'); if (locIn && document.activeElement !== locIn) locIn.value = s.locality || '';
+  updateLocalityNewNote('jn-locality', 'jn-locality-new-note');
   const dateIn = byId('jn-date'); if (dateIn) { dateIn.value = s.auditDate || ''; dateIn.max = getTodayIsoDate(); }
   const where = byId('jn-where-note');
   if (where) {
@@ -14237,6 +14263,7 @@ function jnSetSlot(v) { junctionSession.timingSlot = v; jnMarkDirty(); renderJun
 function jnInput(field, v) {
   junctionSession[field] = v;
   if (field === 'reviewerName') junctionSession.reviewerTouched = true;
+  if (field === 'locality') { junctionSession.localityTouched = true; updateLocalityNewNote('jn-locality', 'jn-locality-new-note'); }
   jnMarkDirty();
   if (field === 'auditDate') { jnPruneAnswers(junctionSession); renderJunctionForm(); }
 }
@@ -14373,6 +14400,7 @@ function placeJunctionPin(latlng, dragged = false) {
     if (!s.junctionType) s.junctionType = existing.junctionType;
     if (!s.arms) s.arms = existing.arms;
     if (!s.footpaths && existing.footpaths) { s.footpaths = existing.footpaths; jnPruneAnswers(s); }
+    if (!s.localityTouched && existing.locality) s.locality = existing.locality;
   } else {
     const wasExisting = s.junctionId;
     s.junctionId = null;
@@ -14384,8 +14412,20 @@ function placeJunctionPin(latlng, dragged = false) {
       });
     }
   }
+  if (!s.localityTouched && !existing) s.locality = nearestRoadLocality(s.point) || s.locality || '';
   if (jnMap && !dragged) jnMap._sowCentredOn = null;
   renderJunctionForm();
+}
+// Neighbourhood of the nearest rated road (within 400 m), to start the junction's neighbourhood box
+function nearestRoadLocality(pt) {
+  if (!pt) return '';
+  const p = toXY(pt);
+  let best = null, bestD = 400;
+  (allSegments || []).forEach(seg => {
+    if (!seg.locality) return;
+    segmentLines(seg).forEach(l => { const d = distToLineXY(p, l.map(toXY)); if (d < bestD) { bestD = d; best = seg; } });
+  });
+  return best ? canonicalNeighbourhood(best.locality) : '';
 }
 
 async function searchJunctionPlace() {
@@ -14681,7 +14721,7 @@ function renderJunctionReview() {
         </div>
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
           <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">The junction</span><button type="button" onclick="jnGoTo(2)" class="text-xs font-bold text-audit-slate underline">Edit</button></div>
-          ${row('Name', escapeHtml(s.junctionName))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}${row('Control', escapeHtml(type))}${row('Roads meeting', escapeHtml(arms))}${row('Footpaths', escapeHtml((JUNCTION_FOOTPATHS.find(f => f.id === s.footpaths) || {}).label || '—'))}${row('Time of day', escapeHtml(slot))}
+          ${row('Name', escapeHtml(s.junctionName))}${row('Neighbourhood', escapeHtml(canonicalNeighbourhood(s.locality) || '—'))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}${row('Control', escapeHtml(type))}${row('Roads meeting', escapeHtml(arms))}${row('Footpaths', escapeHtml((JUNCTION_FOOTPATHS.find(f => f.id === s.footpaths) || {}).label || '—'))}${row('Time of day', escapeHtml(slot))}
         </div>
       </div>
       <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
@@ -14765,7 +14805,7 @@ async function submitJunctionRating() {
       }
     }
     const rec = normalizeJunctionRating({
-      ...s, junctionId: id, junctionName: String(s.junctionName).trim(),
+      ...s, junctionId: id, junctionName: String(s.junctionName).trim(), locality: canonicalNeighbourhood(s.locality),
       monsoon: monsoonApplies(s.auditDate) ? normalizeMonsoon(s.monsoon) : null,
       reviewerName: typed || (s.isEditing ? '' : (isSignedIn() ? currentUserDisplayName() : getEffectiveReviewerName(''))),
       // edits keep the original contributor and date submitted
@@ -14775,6 +14815,7 @@ async function submitJunctionRating() {
     const wasEditing = Boolean(s.isEditing);
     const cloud = await saveJunctionToSupabase(rec, wasEditing);
     if (!cloud.ok) rec.localOnly = true;
+    else suggestNeighbourhood(rec.locality);
     junctionRatings = [rec, ...junctionRatings.filter(r => r.submissionId !== rec.submissionId)];
     writeJunctionCache();
     rebuildJunctions();
@@ -15102,7 +15143,7 @@ async function buildJunctionReportPdf(submissionId) {
     chips: [type, arms, ...issues],
     score, bandWord: 'junction safety',
     mapImg, mapTitle: 'Location', mapCaption: `${rec.point.lat.toFixed(5)}, ${rec.point.lng.toFixed(5)}`,
-    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Type', type], ['Roads meeting', arms], ['Footpaths', (JUNCTION_FOOTPATHS.find(f => f.id === rec.footpaths) || {}).label || '-'], ['Season', seasonLabel], ['Problems seen', issues.length ? String(issues.length) : 'None noted']],
+    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Neighbourhood', canonicalNeighbourhood(rec.locality) || '-'], ['Type', type], ['Roads meeting', arms], ['Footpaths', (JUNCTION_FOOTPATHS.find(f => f.id === rec.footpaths) || {}).label || '-'], ['Season', seasonLabel], ['Problems seen', issues.length ? String(issues.length) : 'None noted']],
     median: { label: 'Junction median', value: junction && hasRecordedScore(junction.median) ? junction.median : null, sub: `${junction ? junction.ratingCount : 1} rating(s) in the last two years, by time of day:` },
     slots: TIMING_SLOTS.map(sl => { const v = scored.filter(x => x.r.timingSlot === sl.id).map(x => x.s); return { label: sl.label, value: v.length ? computeMedian(v) : null, current: sl.id === rec.timingSlot }; }),
     paramsTitle: 'Parameter breakdown',
@@ -15462,7 +15503,7 @@ function manageRows() {
     const score = computeJunctionScore(r);
     return {
       key: 'J:' + r.submissionId, kind: 'junction', id: r.submissionId, groupId: 'J' + r.junctionId,
-      name: String(r.junctionName || '').trim(), area: '',
+      name: String(r.junctionName || '').trim(), area: String(r.locality || '').trim(),
       reviewer: getEffectiveReviewerName(r.reviewerName), userId: r.userId || null,
       date: r.auditDate || '', created: r.createdAt || '', slot: r.timingSlot || '',
       side: '—', oneSide: false, score: hasRecordedScore(score) ? Number(score) : null, length: 0,
@@ -15492,7 +15533,7 @@ function manageRows() {
     if (r.date && r.date < '2020-01-01') p.push({ id: 'date', label: 'Very old date' });
     if (!r.date) p.push({ id: 'date', label: 'No date' });
     if (!r.name || /^unnamed/i.test(r.name)) p.push({ id: 'name', label: 'No place name' });
-    if (r.kind === 'street' && r.area && !isListedNeighbourhood(r.area)) p.push({ id: 'area', label: 'Neighbourhood not on the list' });
+    if (r.area && !isListedNeighbourhood(r.area)) p.push({ id: 'area', label: 'Neighbourhood not on the list' });
     if (r.score === null) p.push({ id: 'score', label: 'No score' });
     r.problems = p;
   });
