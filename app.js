@@ -13761,15 +13761,34 @@ const JUNCTION_CORNER_ITEMS = [
   { id: 'debris', label: 'Debris or deliveries' },
   { id: 'rails', label: 'Guard rails with no opening at the crossing' }
 ];
+// Obstructions at corners is done when the corners are clear ("None of these" or "None: all corners clear"),
+// or when something is ticked and the number of corners is chosen
+function jnRefreshCorners(s) {
+  const spread = s.parts?.j_corners?.spread;
+  const ok = spread === 'o1' || (spread && (s.cornerItems || []).length > 0);
+  const pm = JUNCTION_PARAMETERS.find(p => p.id === 'j_corners');
+  if (ok) { s.scores.j_corners = jnPartsScore(pm, s.parts.j_corners, s); s.answered.j_corners = true; }
+  else { delete s.scores.j_corners; delete s.answered.j_corners; jnExpanded.add('j_corners'); }
+  return ok;
+}
 function jnToggleCornerItem(id) {
   const s = junctionSession; if (!s) return;
+  s.parts = s.parts || {};
+  if (id === 'none') {
+    s.cornerItems = [];
+    s.parts.j_corners = { ...(s.parts.j_corners || {}), spread: 'o1' };   // nothing obstructs: all corners clear
+    jnRefreshCorners(s); jnExpanded.delete('j_corners');
+    jnMarkDirty(); renderJunctionForm();
+    return;
+  }
   const set = new Set(s.cornerItems || []);
   if (set.has(id)) set.delete(id); else set.add(id);
   s.cornerItems = JUNCTION_CORNER_ITEMS.map(o => o.id).filter(x => set.has(x));
-  // ticking an obstruction contradicts "None: all corners clear", so that answer is cleared
-  if (s.cornerItems.length && s.parts?.j_corners?.spread === 'o1') { delete s.parts.j_corners.spread; delete s.scores.j_corners; delete s.answered.j_corners; jnExpanded.add('j_corners'); }
+  // ticking an obstruction contradicts "all corners clear", so that answer is cleared
+  if (s.cornerItems.length && s.parts.j_corners?.spread === 'o1') delete s.parts.j_corners.spread;
+  jnRefreshCorners(s);
   jnMarkDirty();
-  renderJunctionParams();
+  renderJunctionForm();
 }
 // Accessibility: a checklist; the score is the share of the features that apply which are present
 const JN_ACCESS = { get items() { return (JUNCTION_PARAMETERS.find(p => p.id === 'j_access') || { items: [] }).items; } };
@@ -13798,13 +13817,15 @@ function jnAccessDone(noneThere) {
 }
 function jnAccessHtml(s) {
   const shown = jnAccessShown(s), have = s.accessItems || [];
+  const noneOn = Boolean(s.answered.j_access) && !have.some(id => shown.some(it => it.id === id));
+  const noneBtn = `<button type="button" role="checkbox" aria-checked="${noneOn}" onclick="jnAccessDone(true)" class="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold border text-left transition ${noneOn ? 'bg-rose-100 border-rose-400 text-rose-800' : 'bg-white border-rose-300 text-rose-700 hover:bg-rose-50'}">
+        <span class="w-4 h-4 shrink-0 rounded border-2 ${noneOn ? 'border-rose-500 text-rose-700' : 'border-rose-400'} inline-flex items-center justify-center text-[10px]" aria-hidden="true">${noneOn ? '✓' : ''}</span>None of these</button>`;
   return `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${shown.map(it => { const on = have.includes(it.id);
       return `<button type="button" role="checkbox" aria-checked="${on}" onclick="jnToggleAccess('${it.id}')" class="flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold border text-left transition ${on ? 'bg-emerald-50 border-emerald-600 text-emerald-900' : 'bg-white border-gray-300 text-audit-ink hover:bg-gray-50'}">
-        <span class="w-4 h-4 shrink-0 rounded border-2 ${on ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-gray-400'} inline-flex items-center justify-center text-[10px]" aria-hidden="true">${on ? '✓' : ''}</span>${escapeHtml(it.label)}</button>`; }).join('')}</div>
+        <span class="w-4 h-4 shrink-0 rounded border-2 ${on ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-gray-400'} inline-flex items-center justify-center text-[10px]" aria-hidden="true">${on ? '✓' : ''}</span>${escapeHtml(it.label)}</button>`; }).join('')}${noneBtn}</div>
     <div class="flex flex-wrap items-center justify-between gap-2 mt-3">
       <span class="text-xs text-audit-muted"><span>${have.filter(id => shown.some(it => it.id === id)).length} of ${shown.length} present</span>${s.answered.j_access ? ` · <strong class="tabular-nums" style="color:${scoreToColorHex(s.scores.j_access)}">${s.scores.j_access}</strong>` : ''}</span>
       <span class="flex gap-2">
-        <button type="button" onclick="jnAccessDone(true)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200">None of these</button>
         ${have.length ? `<button type="button" onclick="jnAccessDone(false)" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover">Done</button>` : ''}
       </span>
     </div>`;
@@ -14605,7 +14626,8 @@ function jnPickPart(id, partId, optId) {
     s.issues = JUNCTION_ISSUES.map(o => o.id).filter(x => issues.has(x));
   }
   if (id === 'j_signal' && partId === 'green') s.autoGreen = false;
-  const sc = jnPartsScore(pm, s.parts[id], s);
+  let sc = jnPartsScore(pm, s.parts[id], s);
+  if (id === 'j_corners') sc = jnRefreshCorners(s) ? s.scores.j_corners : undefined;
   if (sc !== undefined) { s.scores[id] = sc; s.answered[id] = true; jnExpanded.delete(id); }
   else { delete s.scores[id]; delete s.answered[id]; jnExpanded.add(id); }
   jnMarkDirty();
@@ -14738,11 +14760,12 @@ function jnPartsHtml(pm, s) {
   const nTicked = (s.cornerItems || []).length;
   const ticks = pm.id === 'j_corners' ? `<div class="rounded-xl border border-gray-200 p-3 mb-3">
       <div class="flex items-center gap-2">
-        <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${nTicked ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${nTicked ? '✓' : '1'}</span>
-        <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">What obstructs the corners?</span>
+        <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${nTicked || ans.spread === 'o1' ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${nTicked || ans.spread === 'o1' ? '✓' : '1'}</span>
+        <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">What obstructs the corners?</span>${ans.spread && ans.spread !== 'o1' && !nTicked ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
       </div>
-      <p class="text-[11px] text-audit-muted mt-1 ml-7">Tick everything you see. Skip this if the corners are clear.</p>
-      <div class="flex flex-wrap gap-2 mt-2 ml-7">${JUNCTION_CORNER_ITEMS.map(o => { const on = (s.cornerItems || []).includes(o.id);
+      <p class="text-[11px] text-audit-muted mt-1 ml-7">Tick everything you see, or "None of these" if the corners are clear.</p>
+      <div class="flex flex-wrap gap-2 mt-2 ml-7">${(() => { const on = !nTicked && ans.spread === 'o1';
+        return `<button type="button" role="checkbox" aria-checked="${on}" onclick="jnToggleCornerItem('none')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${on ? 'bg-rose-100 text-rose-800 border-rose-400' : 'bg-white text-rose-700 border-rose-300 hover:bg-rose-50'}"><span class="w-3.5 h-3.5 rounded border-2 ${on ? 'border-rose-500 text-rose-700' : 'border-rose-400'} inline-flex items-center justify-center text-[9px]" aria-hidden="true">${on ? '✓' : ''}</span>None of these</button>`; })()}${JUNCTION_CORNER_ITEMS.map(o => { const on = (s.cornerItems || []).includes(o.id);
         return `<button type="button" role="checkbox" aria-checked="${on}" onclick="jnToggleCornerItem('${o.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${on ? 'bg-audit-ink text-white border-audit-ink' : 'bg-white text-audit-ink border-gray-300 hover:bg-gray-50'}"><span class="w-3.5 h-3.5 rounded border-2 ${on ? 'border-white' : 'border-gray-400'} inline-flex items-center justify-center text-[9px]" aria-hidden="true">${on ? '✓' : ''}</span>${escapeHtml(o.label)}</button>`; }).join('')}</div>
     </div>` : '';
   const shown = pm.parts.filter(pt => jnPartShown(pt, ans, s));
