@@ -13551,7 +13551,7 @@ const JUNCTION_PARAMETERS = [
       { id: 'desire', label: 'Desire line vs where people actually cross', sub: 'Are the crossings on the desire lines people take?', options: [
         { id: 'e1', score: 100, title: 'Crossings are on the desire lines', criteria: 'Crossings sit where people want to cross; nobody needs a detour.' },
         { id: 'e2', score: 70, title: 'Small detour', criteria: 'A short detour (under about 30 m) to reach a crossing; most people still use it.' },
-        { id: 'e3', score: 35, title: 'Long detour, many cross anyway', criteria: 'The zebra is set back from the corner, so many people cross directly through traffic instead.' },
+        { id: 'e3', score: 35, title: 'Long detour, many cross randomly', criteria: 'The zebra is set back from the corner, so many people cross directly through traffic instead.' },
         { id: 'e0', score: 0, title: 'Footbridge or subway only', criteria: 'No street-level crossing on the desire line; a footbridge or subway forces a long detour.' } ] }
     ] },
   { id: 'j_distance', group: 'crossing', name: 'Crossing distance and refuge islands', weight: 12,
