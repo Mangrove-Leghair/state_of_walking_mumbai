@@ -125,6 +125,8 @@ alter table public.junction_audits add column if not exists distance_corners num
 alter table public.junction_audits add column if not exists distance_raccess numeric;
 alter table public.junction_audits add column if not exists corners_spread numeric;
 alter table public.junction_audits add column if not exists corner_items text[];
+alter table public.junction_audits add column if not exists score_access numeric;
+alter table public.junction_audits add column if not exists access_items text[];
 alter table public.junction_audits add column if not exists ramps_rails numeric;
 alter table public.junction_audits add column if not exists ramps_obstr numeric;
 alter table public.junction_audits add column if not exists score_visibility numeric;
@@ -162,6 +164,9 @@ update public.junction_audits j set
   viaduct = coalesce(j.viaduct, j.audit_json->>'viaduct'),
   distance_corners = coalesce(j.distance_corners, public.sow_num(j.audit_json #>> '{subScores,j_distance_corners}')),
   distance_raccess = coalesce(j.distance_raccess, public.sow_num(j.audit_json #>> '{subScores,j_distance_raccess}')),
+  score_access = coalesce(j.score_access, public.sow_num(j.audit_json #>> '{scores,j_access}')),
+  access_items = coalesce(j.access_items, case when jsonb_typeof(j.audit_json->'accessItems') = 'array'
+    and jsonb_array_length(j.audit_json->'accessItems') > 0 then array(select jsonb_array_elements_text(j.audit_json->'accessItems')) end),
   corners_spread = coalesce(j.corners_spread, public.sow_num(j.audit_json #>> '{subScores,j_corners_spread}')),
   corner_items = coalesce(j.corner_items, case when jsonb_typeof(j.audit_json->'cornerItems') = 'array' and jsonb_array_length(j.audit_json->'cornerItems') > 0 then array(select jsonb_array_elements_text(j.audit_json->'cornerItems')) end),
   ramps_rails = coalesce(j.ramps_rails, public.sow_num(j.audit_json #>> '{subScores,j_ramps_rails}')),
