@@ -5948,7 +5948,8 @@ function updateAuditLineSummaryDom() {
     } else if (waypointPlacementPaused) {
       instrEl.textContent = 'Paused. Press Resume under the map to keep adding points.';
     } else if (pts.length === 0) {
-      instrEl.textContent = routeMethod === 'search' ? 'Search where you started and where you stopped.'
+      instrEl.textContent = routeMethod === 'live' ? 'Walk the stretch with this screen open; your route is drawn from GPS.'
+        : routeMethod === 'search' ? 'Search where you started and where you stopped.'
         : (routeMethod === 'trace' ? 'Tap the map where you started, then along the road to where you stopped.' : (addrPicks.start ? 'Now tap where you stopped (B).' : 'Tap the road where you started (A), then where you stopped (B).'));
     } else if (pts.length >= MAX_WAYPOINTS) {
       instrEl.textContent = `Maximum of ${MAX_WAYPOINTS} points reached.`;
@@ -5976,6 +5977,7 @@ function ensureLeafletEsriMap() {
       map.on('click', e => {
         if (isSessionReadOnly()) return;
         if (!e || !e.latlng) return;
+        if (routeMethod === 'live' && liveWalk && ['waiting', 'tracking', 'paused', 'matching'].includes(liveWalk.state)) return;
         if (isPinMode()) { placeRoutePinFromMap({ lat: e.latlng.lat, lng: e.latlng.lng }); return; }
         appendAuditWaypoint({ lat: e.latlng.lat, lng: e.latlng.lng });
       });
@@ -6659,7 +6661,11 @@ function toggleTraceByHand() {
 }
 
 function setRouteMethod(m) {
-  routeMethod = ['search', 'trace'].includes(m) ? m : 'map';
+  if (liveWalk && ['waiting', 'tracking', 'paused', 'matching'].includes(liveWalk.state) && m !== 'live') {
+    showToast('Stop or cancel your walk first.', 'warn');
+    return;
+  }
+  routeMethod = ['search', 'trace', 'live'].includes(m) ? m : 'map';
   const traceBtn = byId('route-trace-btn');
   if (traceBtn) { traceBtn.setAttribute('aria-pressed', routeMethod === 'trace' ? 'true' : 'false'); traceBtn.textContent = routeMethod === 'trace' ? 'Use A and B pins' : 'Trace by hand'; }
   if (routeMethod === 'trace') setAddrStatus('');
@@ -6668,8 +6674,11 @@ function setRouteMethod(m) {
     ? 'A landmark, building or junction works best. Search and routes by Ola Maps.'
     : 'A landmark, building or junction works best. Search by OpenStreetMap, routes by OSRM.';
   byId('address-route')?.classList.toggle('hidden', routeMethod !== 'search');
-  byId('route-method-map')?.setAttribute('aria-selected', routeMethod !== 'search' ? 'true' : 'false');
+  byId('route-method-map')?.setAttribute('aria-selected', !['search', 'live'].includes(routeMethod) ? 'true' : 'false');
   byId('route-method-search')?.setAttribute('aria-selected', routeMethod === 'search' ? 'true' : 'false');
+  byId('route-method-live')?.setAttribute('aria-selected', routeMethod === 'live' ? 'true' : 'false');
+  byId('live-route')?.classList.toggle('hidden', routeMethod !== 'live');
+  if (routeMethod === 'live') renderLiveWalk();
   if (isPinMode() && currentSession && !addrPicks.start && !addrPicks.stop) {
     const pts = getCurrentPathPoints();
     if (pts.length >= 2) {
@@ -6680,6 +6689,470 @@ function setRouteMethod(m) {
   if (currentSession && typeof syncAuditMapOverlays === 'function' && byId('audit-line-map')) { try { syncLeafletMapOverlays(false); } catch (_) {} }
   updateAuditLineSummaryDom();
   if (routeMethod === 'search') setTimeout(() => byId(addrPicks.start ? 'addr-stop-input' : 'addr-start-input')?.focus(), 30);
+}
+
+// ---------- Walk it live: draw the route from the phone's GPS while walking ----------
+// Positions are kept on the phone (and in this browser, so a reload doesn't lose the walk) and
+// only become the route line when the walk is stopped; nothing else about location is saved.
+const LIVE_KEY = 'sow_live_walk_v1';
+const LIVE_GOOD_FIX_M = 25;     // start once the GPS is this accurate
+const LIVE_MAX_ACC_M = 35;      // ignore readings worse than this
+const LIVE_MIN_STEP_M = 6;      // ignore jitter smaller than this
+const LIVE_MAX_SPEED = Number(window.__SOW_LIVE_MAX_SPEED) || 4;  // m/s; faster jumps are GPS errors (brisk walking is ~1.5)
+let liveWalk = null;            // { state, pts, startedAt, lastFix, lastAcc, watchId, msg, tone, matched }
+let liveLayers = null, liveTimer = null, liveWakeLock = null;
+
+function liveDist(a, b) {
+  const R = 6371000, toR = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * toR, dLng = (b.lng - a.lng) * toR;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function liveLen(pts) { let t = 0; for (let i = 1; i < pts.length; i++) t += liveDist(pts[i - 1], pts[i]); return t; }
+function liveSupported() { return !!(navigator.geolocation) && window.isSecureContext !== false; }
+function liveSave() {
+  try {
+    if (!liveWalk || !liveWalk.pts.length) { localStorage.removeItem(LIVE_KEY); return; }
+    localStorage.setItem(LIVE_KEY, JSON.stringify({ pts: liveWalk.pts.map(p => ({ lat: p.lat, lng: p.lng, t: p.t, acc: p.acc })), startedAt: liveWalk.startedAt }));
+  } catch (_) {}
+}
+function liveSaved() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LIVE_KEY) || 'null');
+    if (!v || !Array.isArray(v.pts) || v.pts.length < 2 || Date.now() - (v.startedAt || 0) > 3 * 3600 * 1000) return null;
+    return v;
+  } catch (_) { return null; }
+}
+async function liveKeepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      if (!liveWakeLock) { liveWakeLock = await navigator.wakeLock.request('screen'); liveWakeLock.addEventListener('release', () => { liveWakeLock = null; }); }
+    } else if (!on && liveWakeLock) { await liveWakeLock.release(); liveWakeLock = null; }
+  } catch (_) { liveWakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!liveWalk || !['waiting', 'tracking', 'paused'].includes(liveWalk.state)) return;
+  if (document.visibilityState === 'visible') {
+    liveKeepAwake(true);
+    if (liveWalk.hiddenAt && Date.now() - liveWalk.hiddenAt > 15000) {
+      liveWalk.msg = 'GPS stopped while the screen was off or another app was open. Any gap is joined with a straight line.';
+      liveWalk.tone = 'warn';
+    }
+    liveWalk.hiddenAt = null;
+    renderLiveWalk();
+  } else liveWalk.hiddenAt = Date.now();
+});
+
+function liveStartWatching() {
+  if (liveWalk.watchId != null) return;
+  liveWalk.watchId = navigator.geolocation.watchPosition(onLivePosition, onLiveError, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+  liveKeepAwake(true);
+  clearInterval(liveTimer);
+  liveTimer = setInterval(() => { const el = byId('live-time'); if (el && liveWalk) el.textContent = liveClock(); }, 1000);
+}
+function liveStopWatching() {
+  if (liveWalk && liveWalk.watchId != null) { try { navigator.geolocation.clearWatch(liveWalk.watchId); } catch (_) {} liveWalk.watchId = null; }
+  clearInterval(liveTimer); liveTimer = null;
+  liveKeepAwake(false);
+}
+function liveClock() {
+  if (!liveWalk || !liveWalk.startedAt) return '0:00';
+  const sec = Math.max(0, Math.round((Date.now() - liveWalk.startedAt) / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+function startLiveWalk(resume = false) {
+  if (!currentSession || isSessionReadOnly()) return;
+  if (!liveSupported()) {
+    liveWalk = { state: 'idle', pts: [], msg: "This browser can't use GPS. Use Tap the map or Search addresses instead.", tone: 'warn' };
+    renderLiveWalk(); return;
+  }
+  const saved = resume ? liveSaved() : null;
+  liveWalk = { state: saved ? 'tracking' : 'waiting', pts: saved ? saved.pts.map(p => ({ ...p })) : [], startedAt: saved ? saved.startedAt : Date.now(), lastFix: null, lastAcc: null, watchId: null, msg: '', tone: 'info' };
+  if (!saved) { try { localStorage.removeItem(LIVE_KEY); } catch (_) {} }
+  liveStartWatching();
+  liveDraw();
+  renderLiveWalk();
+}
+function onLivePosition(pos) {
+  if (!liveWalk || !['waiting', 'tracking', 'paused'].includes(liveWalk.state)) return;
+  const c = pos && pos.coords;
+  if (!c) return;
+  const acc = Math.round(Number(c.accuracy) || 999);
+  const p = { lat: Number(c.latitude.toFixed(6)), lng: Number(c.longitude.toFixed(6)), t: pos.timestamp || Date.now(), acc };
+  liveWalk.lastFix = p; liveWalk.lastAcc = acc;
+  if (!isPointWithinMMR(p)) {
+    liveWalk.msg = 'You seem to be outside the Mumbai region, so nothing is being recorded.'; liveWalk.tone = 'warn';
+    liveDraw(); renderLiveWalk(); return;
+  }
+  if (liveWalk.state === 'waiting') {
+    if (acc <= LIVE_GOOD_FIX_M) { liveWalk.state = 'tracking'; liveWalk.pts = [p]; liveWalk.startedAt = Date.now(); liveWalk.msg = ''; liveSave(); }
+    liveDraw(); renderLiveWalk(); return;
+  }
+  if (liveWalk.state === 'paused' || acc > LIVE_MAX_ACC_M) { liveDraw(); renderLiveStats(); return; }
+  const last = liveWalk.pts[liveWalk.pts.length - 1];
+  if (!last) { liveWalk.pts.push(p); liveSave(); liveDraw(); renderLiveStats(); return; }
+  const d = liveDist(last, p), dt = (p.t - last.t) / 1000;
+  if (d < LIVE_MIN_STEP_M) { liveDraw(); renderLiveStats(); return; }
+  if (dt > 0 && dt < 30 && d / dt > LIVE_MAX_SPEED) { liveDraw(); renderLiveStats(); return; }
+  liveWalk.pts.push(p);
+  liveSave();
+  liveDraw();
+  if (liveLen(liveWalk.pts) >= MAX_SEGMENT_M) { liveWalk.capped = true; stopLiveWalk(); return; }
+  // A good reading clears an earlier "waiting for GPS" note
+  if (liveWalk.msg && liveWalk.tone === 'info') { liveWalk.msg = ''; renderLiveWalk(); return; }
+  renderLiveStats();
+}
+function onLiveError(err) {
+  if (!liveWalk) return;
+  if (err && err.code === 1) {
+    liveStopWatching();
+    liveWalk.state = 'idle';
+    liveWalk.msg = 'Location is blocked for this site. Allow location in your browser settings (the lock or tune icon by the address), then try again.';
+    liveWalk.tone = 'warn';
+  } else {
+    liveWalk.msg = 'Waiting for GPS. Step away from tall buildings or flyovers if you can.';
+    liveWalk.tone = 'info';
+  }
+  renderLiveWalk();
+}
+function pauseLiveWalk() {
+  if (!liveWalk) return;
+  if (liveWalk.state === 'tracking') { liveWalk.state = 'paused'; liveWalk.msg = 'Paused. Nothing is recorded until you resume; the line then joins up straight.'; liveWalk.tone = 'info'; }
+  else if (liveWalk.state === 'paused') { liveWalk.state = 'tracking'; liveWalk.msg = ''; }
+  renderLiveWalk();
+}
+function cancelLiveWalk() {
+  liveStopWatching();
+  liveWalk = { state: 'idle', pts: [], msg: '', tone: 'info' };
+  try { localStorage.removeItem(LIVE_KEY); } catch (_) {}
+  liveDraw();
+  renderLiveWalk();
+}
+async function stopLiveWalk() {
+  if (!liveWalk) return;
+  liveStopWatching();
+  const raw = liveWalk.pts.slice();
+  if (raw.length < 2 || liveLen(raw) < 20) {
+    liveWalk.state = 'idle';
+    liveWalk.msg = 'That walk was too short to draw a route. Walk at least a few buildings along the road, then stop.';
+    liveWalk.tone = 'warn';
+    liveDraw(); renderLiveWalk(); return;
+  }
+  liveWalk.state = 'matching'; liveWalk.msg = ''; renderLiveWalk();
+  let result = null;
+  try { result = await matchWalkToRoad(raw); } catch (_) { result = null; }
+  const pts = result && result.pts.length >= 2 ? result.pts : raw.map(p => ({ lat: p.lat, lng: p.lng }));
+  if (!applyAddressRoute(pts)) {
+    liveWalk.state = 'idle'; liveWalk.msg = 'Your walk is outside the Mumbai region, so it could not be used.'; liveWalk.tone = 'warn';
+    renderLiveWalk(); return;
+  }
+  if (result && result.roadName && !String(currentSession.roadName || '').trim()) {
+    currentSession.roadName = result.roadName;
+    const ri = byId('input-road-name'); if (ri) ri.value = result.roadName;
+  }
+  const len = computePathLengthMeters(getCurrentPathPoints()) || Math.round(liveLen(pts));
+  const allMatched = result && result.matched === result.parts && result.parts > 0;
+  const someMatched = result && result.matched > 0 && !allMatched;
+  liveWalk.state = 'done';
+  liveWalk.tone = liveWalk.capped || !result || !result.matched ? 'warn' : 'ok';
+  liveWalk.msg = [
+    liveWalk.capped ? 'You reached 1 km, the most one rating can cover, so the walk stopped there.' : '',
+    allMatched ? `Route drawn from your walk (${len} m), matched to the road.`
+      : someMatched ? `Route drawn from your walk (${len} m), matched to the road where GPS was clear and following your GPS line elsewhere.`
+      : `Route drawn from your walk (${len} m), following your GPS line (we could not match it to a road).`,
+    'Check it on the map; switch to Tap the map to adjust it.'
+  ];
+  liveWalk.pts = [];
+  try { localStorage.removeItem(LIVE_KEY); } catch (_) {}
+  liveDraw();
+  renderLiveWalk();
+}
+
+// Turn a GPS trace into a route on the road centre line, as the other route tools do: route
+// between points about every 200 m of the walk and keep each piece only if it follows the walk.
+// Clean a GPS trace: drop spikes, smooth with more weight on accurate readings, then simplify.
+function liveDropSpikes(pts) {
+  let cur = pts.slice();
+  for (let pass = 0; pass < 3; pass++) {
+    const keep = [cur[0]];
+    for (let i = 1; i < cur.length - 1; i++) {
+      const prev = keep[keep.length - 1], p = cur[i], next = cur[i + 1];
+      const a = liveDist(prev, p), b = liveDist(p, next), c = liveDist(prev, next);
+      // A reading that juts out and comes straight back is noise, not a turn
+      if (a + b > c * 1.8 + 8 && Math.min(a, b) < 35) continue;
+      keep.push(p);
+    }
+    keep.push(cur[cur.length - 1]);
+    if (keep.length === cur.length) break;
+    cur = keep;
+  }
+  return cur;
+}
+function liveSmooth(pts) {
+  if (pts.length < 3) return pts.map(p => ({ lat: p.lat, lng: p.lng, acc: p.acc }));
+  const K = [1, 2, 4, 2, 1];
+  return pts.map((p, i) => {
+    if (i === 0 || i === pts.length - 1) return { lat: p.lat, lng: p.lng, acc: p.acc };
+    let wl = 0, sl = 0, sg = 0;
+    for (let k = -2; k <= 2; k++) {
+      const q = pts[i + k];
+      if (!q) continue;
+      const w = K[k + 2] / Math.pow(Math.max(Number(q.acc) || 15, 5), 2);
+      wl += w; sl += q.lat * w; sg += q.lng * w;
+    }
+    return { lat: sl / wl, lng: sg / wl, acc: p.acc };
+  });
+}
+function liveSimplify(pts, tol = 4) {
+  if (pts.length < 3) return pts;
+  const keep = new Array(pts.length).fill(false); keep[0] = keep[pts.length - 1] = true;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop();
+    let best = -1, bi = -1;
+    for (let k = i + 1; k < j; k++) { const d = liveDistToLine(pts[k], [pts[i], pts[j]]); if (d > best) { best = d; bi = k; } }
+    if (best > tol) { keep[bi] = true; stack.push([i, bi], [bi, j]); }
+  }
+  return pts.filter((_, k) => keep[k]);
+}
+function cleanWalkTrace(raw) {
+  const pts = raw.map(p => ({ lat: p.lat, lng: p.lng, acc: p.acc }));
+  if (pts.length < 3) return pts;
+  return liveSimplify(liveSmooth(liveSmooth(liveDropSpikes(pts))), 4);
+}
+
+// Snap the whole walk onto the road network: Ola's snap-to-road, else OSRM's map matching.
+function liveDownsample(pts, max) {
+  if (pts.length <= max) return pts;
+  const out = []; for (let i = 0; i < max; i++) out.push(pts[Math.round(i * (pts.length - 1) / (max - 1))]);
+  return out;
+}
+async function olaSnapToRoad(pts) {
+  const sample = liveDownsample(pts, 100);
+  const url = `https://api.olamaps.io/routing/v1/snapToRoad?points=${encodeURIComponent(sample.map(p => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`).join('|'))}&enhancePath=true&api_key=${encodeURIComponent(OLA_MAPS_API_KEY)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const list = data.snapped_points || data.snappedPoints || [];
+  const line = list.map(x => x.location || x).map(l => ({ lat: Number(l.lat ?? l.latitude), lng: Number(l.lng ?? l.longitude) })).filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  return line.length >= 2 ? line : null;
+}
+async function osrmMatch(pts) {
+  const sample = liveDownsample(pts, 90);
+  const coords = sample.map(p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+  const radiuses = sample.map(p => Math.round(Math.min(50, Math.max(15, (Number(p.acc) || 20) * 1.5)))).join(';');
+  const res = await fetch(`${OSRM_ROUTE_URL.replace('/route/v1', '/match/v1')}/driving/${coords}?overview=full&geometries=geojson&tidy=true&gaps=ignore&radiuses=${radiuses}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const line = [];
+  (data.matchings || []).forEach(m => (m.geometry?.coordinates || []).forEach(([lng, lat]) => line.push({ lat, lng })));
+  return line.length >= 2 ? line : null;
+}
+async function snapWalkToRoads(pts) {
+  const follows = line => line && pts.every(q => liveDistToLine(q, line) <= 35);
+  const tries = [];
+  if (useOlaMaps() && !olaSearchBroken) tries.push(olaSnapToRoad);
+  tries.push(osrmMatch);
+  for (const fn of tries) {
+    try {
+      const line = await withTimeout(fn(pts), 15000);
+      if (follows(line)) return line;
+    } catch (err) {
+      if (fn === olaSnapToRoad && /HTTP 40[13]/.test(String(err && err.message))) { try { markOlaRefused(err); } catch (_) {} }
+    }
+  }
+  return null;
+}
+// The part of a snapped line between the points nearest a and b
+function liveSliceBetween(line, a, b) {
+  const nearest = q => { let bi = 0, bd = Infinity; line.forEach((p, i) => { const d = liveDist(p, q); if (d < bd) { bd = d; bi = i; } }); return bi; };
+  const i = nearest(a), j = nearest(b);
+  if (i === j) return null;
+  const part = i < j ? line.slice(i, j + 1) : line.slice(j, i + 1).reverse();
+  return part.length >= 2 ? part : null;
+}
+function liveDistToLine(q, line) {
+  const kx = Math.cos(q.lat * Math.PI / 180) * 111320, ky = 110540;
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const ax = (line[i - 1].lng - q.lng) * kx, ay = (line[i - 1].lat - q.lat) * ky;
+    const bx = (line[i].lng - q.lng) * kx, by = (line[i].lat - q.lat) * ky;
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+function withTimeout(promise, ms) { return Promise.race([promise, new Promise(res => setTimeout(() => res(null), ms))]); }
+async function matchWalkToRoad(raw) {
+  const pts = cleanWalkTrace(raw);
+  const snapped = await snapWalkToRoads(pts);
+  const anchors = [0];
+  let run = 0;
+  for (let i = 1; i < pts.length; i++) { run += liveDist(pts[i - 1], pts[i]); if (run >= 200) { anchors.push(i); run = 0; } }
+  const lastI = pts.length - 1;
+  if (anchors[anchors.length - 1] !== lastI) {
+    if (anchors.length > 1 && liveDist(pts[anchors[anchors.length - 1]], pts[lastI]) < 40) anchors[anchors.length - 1] = lastI; else anchors.push(lastI);
+  }
+  let useOla = useOlaMaps() && !olaSearchBroken;
+  const osrm = (a, b, mode) => mode === 'walking' ? null : osrmRoute(a, b, 'driving');
+  routeDebug = [];
+  const out = []; let matched = 0, roadName = '';
+  for (let k = 1; k < anchors.length; k++) {
+    const segRaw = pts.slice(anchors[k - 1], anchors[k] + 1);
+    const a = segRaw[0], b = segRaw[segRaw.length - 1];
+    let seg = null;
+    // Ola first when set up, then OSRM; a piece is kept only if it follows the walk
+    for (const which of useOla ? ['ola', 'osrm'] : ['osrm']) {
+      try {
+        const r = await withTimeout(centreLineRoute(a, b, which === 'ola' ? olaRoute : osrm), 12000);
+        if (r && r.pts && r.pts.length >= 2) {
+          const segLen = liveLen(segRaw), rLen = liveLen(r.pts);
+          const follows = rLen <= segLen * 1.6 + 30 && segRaw.every(q => liveDistToLine(q, r.pts) <= 40);
+          if (follows) { seg = r.pts; roadName = roadName || r.roadName || ''; break; }
+        }
+      } catch (err) {
+        if (which === 'ola' && /HTTP 40[13]/.test(String(err && err.message))) { try { markOlaRefused(err); } catch (_) {} useOla = false; }
+      }
+    }
+    // Centre line didn't follow: use the road the walk was snapped to, else the cleaned GPS line
+    if (!seg && snapped) { const part = liveSliceBetween(snapped, a, b); if (part) seg = part; }
+    if (seg) matched++; else seg = liveSimplify(segRaw, 8);  // no road found: keep the cleaned GPS line, straightened a little more
+    out.push(...(out.length ? seg.slice(1) : seg));
+  }
+  let clean = out;
+  try { clean = simplifyRouteToLimit(removeZigzags(trimEndSpurs(out))); } catch (_) {}
+  return { pts: clean, matched, parts: anchors.length - 1, roadName };
+}
+
+function liveDraw() {
+  const map = leafletMapInstance;
+  if (!map || typeof window.L === 'undefined') return;
+  if (!liveLayers) liveLayers = { line: null, dot: null, ring: null };
+  const L = window.L;
+  const pts = (liveWalk && liveWalk.pts) || [];
+  if (pts.length >= 2) {
+    const ll = (pts.length >= 3 ? liveSmooth(liveDropSpikes(pts)) : pts).map(p => [p.lat, p.lng]);
+    if (!liveLayers.line) liveLayers.line = L.polyline(ll, { color: '#2563EB', weight: 5, opacity: 0.85, dashArray: '2 8', lineCap: 'round', interactive: false }).addTo(map);
+    else liveLayers.line.setLatLngs(ll);
+  } else if (liveLayers.line) { map.removeLayer(liveLayers.line); liveLayers.line = null; }
+  const fix = liveWalk && ['waiting', 'tracking', 'paused'].includes(liveWalk.state) ? liveWalk.lastFix : null;
+  if (fix) {
+    const at = [fix.lat, fix.lng];
+    if (!liveLayers.ring) liveLayers.ring = L.circle(at, { radius: liveWalk.lastAcc || 20, color: '#2563EB', weight: 1, fillColor: '#3B82F6', fillOpacity: 0.12, interactive: false }).addTo(map);
+    else { liveLayers.ring.setLatLng(at); liveLayers.ring.setRadius(liveWalk.lastAcc || 20); }
+    if (!liveLayers.dot) liveLayers.dot = L.circleMarker(at, { radius: 7, color: '#fff', weight: 3, fillColor: '#2563EB', fillOpacity: 1, interactive: false }).addTo(map);
+    else liveLayers.dot.setLatLng(at);
+    try {
+      if (!map._sowLiveCentred) { map.setView(at, Math.max(map.getZoom(), 17)); map._sowLiveCentred = true; }
+      else if (!map.getBounds().pad(-0.2).contains(at)) map.panTo(at);
+    } catch (_) {}
+  } else {
+    if (liveLayers.dot) { map.removeLayer(liveLayers.dot); liveLayers.dot = null; }
+    if (liveLayers.ring) { map.removeLayer(liveLayers.ring); liveLayers.ring = null; }
+    map._sowLiveCentred = false;
+  }
+}
+
+function liveAccChip() {
+  const acc = liveWalk && liveWalk.lastAcc;
+  if (!acc) return '<span class="text-audit-muted">—</span>';
+  const cls = acc <= 15 ? 'text-emerald-700' : acc <= LIVE_MAX_ACC_M ? 'text-amber-700' : 'text-rose-700';
+  return `<span class="${cls}">±${acc} m</span>`;
+}
+function renderLiveStats() {
+  const d = byId('live-dist'), a = byId('live-acc');
+  if (d && liveWalk) d.textContent = `${Math.round(liveLen(liveWalk.pts))} m`;
+  if (a) a.innerHTML = liveAccChip();
+  const weak = byId('live-weak');
+  if (weak && liveWalk) weak.classList.toggle('hidden', !(liveWalk.state === 'tracking' && liveWalk.lastAcc > LIVE_MAX_ACC_M));
+}
+function renderLiveWalk() {
+  const el = byId('live-route');
+  if (!el) return;
+  if (!liveWalk) liveWalk = { state: 'idle', pts: [], msg: '', tone: 'info' };
+  const w = liveWalk;
+  const msgParts = [].concat(w.msg || []).filter(Boolean);
+  const note = msgParts.length ? `<p class="text-[11px] font-semibold rounded-lg px-2.5 py-1.5 ${w.tone === 'warn' ? 'bg-rose-50 text-rose-900 border border-rose-200' : w.tone === 'ok' ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-audit-accentSoft text-audit-ink border border-audit-accent/60'}">${msgParts.map(m => `<span>${escapeHtml(m)}</span>`).join(' ')}</p>` : '';
+  const btn = (label, onclick, kind = 'ghost') => `<button type="button" onclick="${onclick}" class="px-4 py-2.5 rounded-xl text-sm font-extrabold transition ${kind === 'main' ? 'bg-audit-accent text-audit-ink hover:brightness-95' : kind === 'dark' ? 'bg-audit-ink text-audit-accent hover:bg-gray-800' : 'bg-white text-audit-ink border border-gray-300 hover:border-audit-ink'}">${label}</button>`;
+  if (w.state === 'idle' || w.state === 'done') {
+    const saved = w.state === 'idle' ? liveSaved() : null;
+    const lg = (window.sowI18n && window.sowI18n.lang) || 'en';
+    const savedTime = saved ? new Date(saved.startedAt).toLocaleTimeString(lg === 'en' ? 'en-IN' : `${lg}-IN-u-nu-latn`, { hour: 'numeric', minute: '2-digit' }) : '';
+    el.innerHTML = `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2.5">
+      ${w.state === 'done' ? note : `
+      <p class="text-xs text-audit-slate">Walk the stretch with this screen open and your route is drawn from your phone's GPS. Tap Start where the stretch begins and Stop where it ends.</p>
+      <ul class="text-[11px] text-audit-muted space-y-1 list-disc pl-4">
+        <li>Keep this screen on and the site open: phones stop GPS when the screen is off.</li>
+        <li>Your location is only used to draw this line. Nothing else about where you are is saved.</li>
+        <li>Up to 1 km per rating.</li>
+      </ul>
+      ${note}
+      ${saved ? `<div class="rounded-lg border border-audit-accent/60 bg-audit-accentSoft px-3 py-2 text-xs text-audit-ink space-y-2">
+          <div>You have an unfinished walk (${Math.round(liveLen(saved.pts))} m), started at <span data-no-i18n>${escapeHtml(savedTime)}</span>.</div>
+          <div class="flex flex-wrap gap-2">${btn('Continue walking', 'startLiveWalk(true)', 'dark')}${btn('Use it as the route', "liveWalk = { state: 'tracking', pts: liveSaved().pts, startedAt: liveSaved().startedAt }; stopLiveWalk()")}${btn('Discard', 'cancelLiveWalk()')}</div>
+        </div>` : ''}`}
+      <div class="flex flex-wrap gap-2">${btn(w.state === 'done' ? 'Walk again' : 'Start walking', 'startLiveWalk()', 'main')}</div>
+    </div>`;
+    return;
+  }
+  if (w.state === 'matching') {
+    el.innerHTML = `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 flex items-center gap-3 text-xs font-bold text-audit-ink">
+      <span class="w-4 h-4 rounded-full border-2 border-audit-ink border-t-transparent animate-spin" aria-hidden="true"></span>Matching your walk to the road…</div>`;
+    return;
+  }
+  const waiting = w.state === 'waiting', paused = w.state === 'paused';
+  el.innerHTML = `<div class="rounded-xl border-2 ${paused ? 'border-amber-300 bg-amber-50/50' : 'border-blue-300 bg-blue-50/40'} p-3 space-y-3">
+    <div class="flex items-center gap-2 text-xs font-extrabold ${paused ? 'text-amber-800' : 'text-blue-800'}">
+      <span class="relative flex w-2.5 h-2.5">${paused ? '' : '<span class="absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75 animate-ping"></span>'}<span class="relative inline-flex rounded-full w-2.5 h-2.5 ${paused ? 'bg-amber-500' : 'bg-blue-600'}"></span></span>
+      ${waiting ? 'Getting a GPS fix…' : paused ? 'Paused' : 'Recording your walk'}
+    </div>
+    <div class="grid grid-cols-3 gap-2 text-center">
+      <div class="rounded-lg bg-white border border-gray-200 py-2"><div id="live-dist" class="text-lg font-extrabold text-audit-ink tabular-nums">${Math.round(liveLen(w.pts))} m</div><div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Walked</div></div>
+      <div class="rounded-lg bg-white border border-gray-200 py-2"><div id="live-time" class="text-lg font-extrabold text-audit-ink tabular-nums">${liveClock()}</div><div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">Time</div></div>
+      <div class="rounded-lg bg-white border border-gray-200 py-2"><div id="live-acc" class="text-lg font-extrabold tabular-nums">${liveAccChip()}</div><div class="text-[10px] font-bold uppercase tracking-wider text-audit-muted">GPS</div></div>
+    </div>
+    ${waiting ? `<p class="text-[11px] text-audit-slate">Recording starts once GPS is accurate to about ${LIVE_GOOD_FIX_M} m. Open sky helps.</p>` : ''}
+    <p id="live-weak" class="${w.state === 'tracking' && w.lastAcc > LIVE_MAX_ACC_M ? '' : 'hidden'} text-[11px] font-semibold text-amber-800">Weak GPS here, so these readings are skipped. Keep walking.</p>
+    ${note}
+    <div class="flex flex-wrap gap-2">
+      ${waiting ? '' : btn('Stop and use this route', 'stopLiveWalk()', 'dark')}
+      ${waiting ? '' : btn(paused ? 'Resume recording' : 'Pause recording', 'pauseLiveWalk()')}
+      ${btn('Cancel', 'cancelLiveWalk()')}
+    </div>
+  </div>`;
+}
+
+// ---------- Junction: place the pin at the phone's location ----------
+let jnLocating = false;
+function locateForJunction() {
+  if (!junctionSession || jnLocating) return;
+  const label = byId('jn-locate-label'), note = byId('jn-where-note');
+  const say = (...parts) => { if (note) note.innerHTML = parts.filter(Boolean).map(t => `<span>${escapeHtml(t)}</span>`).join(' '); };
+  if (!liveSupported()) { say("This browser can't use GPS. Tap the junction on the map or search for it."); return; }
+  jnLocating = true;
+  if (label) label.textContent = 'Finding you…';
+  let best = null, watchId = null, done = false;
+  const finish = (why) => {
+    if (done) return; done = true; jnLocating = false;
+    if (watchId != null) try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
+    if (label) label.textContent = "I'm at the junction: use my location";
+    if (why === 'denied') { say('Location is blocked for this site. Allow location in your browser settings, or tap the junction on the map.'); return; }
+    if (!best) { say("Couldn't get your location. Tap the junction on the map or search for it."); return; }
+    if (!isPointWithinMMR(best)) { say('You seem to be outside the Mumbai region. Tap the junction on the map instead.'); return; }
+    placeJunctionPin({ lat: best.lat, lng: best.lng });
+    try { if (jnMap) jnMap.setView([junctionSession.point.lat, junctionSession.point.lng], 18); } catch (_) {}
+    const snapped = junctionSession.junctionId ? 'It matched a junction that is already rated.' : '';
+    setTimeout(() => say(`Placed at your location (±${best.acc} m).`, snapped, "Drag the pin if it isn't the centre of the junction."), 0);
+  };
+  watchId = navigator.geolocation.watchPosition(pos => {
+    const c = pos.coords; const acc = Math.round(Number(c.accuracy) || 999);
+    if (!best || acc < best.acc) best = { lat: Number(c.latitude.toFixed(6)), lng: Number(c.longitude.toFixed(6)), acc };
+    say(`Finding you… GPS accurate to ±${acc} m so far.`);
+    if (acc <= 15) finish('good');
+  }, err => { if (err && err.code === 1) finish('denied'); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  setTimeout(() => finish('timeout'), 20000);
 }
 
 function mmrViewbox() {

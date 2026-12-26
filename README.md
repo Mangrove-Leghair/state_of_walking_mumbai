@@ -39,6 +39,12 @@ Each parameter is scored 0–100; the total is the weighted sum. Roads with seve
 
 Ratings made before a parameter existed or was split keep their scores; the overall score uses whichever parameters a rating has.
 
+### Walk it live (GPS)
+
+On Submit rating, the route can be drawn three ways: tap the map, search addresses, or **Walk it (GPS)**. In GPS mode the reviewer taps Start, walks the stretch with the screen on, and taps Stop. Readings less accurate than 35 m, steps under 6 m and jumps faster than 4 m/s are skipped; recording starts once GPS is accurate to about 25 m, can be paused, and stops at 1 km. The walk is saved in the browser while it is in progress, so a reload offers to continue it. On Stop, the trace is cleaned (spikes that jut out and come straight back are dropped, then it is smoothed with more weight on accurate readings and simplified) and snapped onto the road network with Ola Maps' snap-to-road, or OSRM's map matching. It is then matched to the road centre line in pieces of about 200 m using the same routing as the address search (Ola Maps, then OSRM). A piece where the centre line doesn't follow the walk uses the snapped road instead, and keeps the cleaned GPS line only if neither works. The screen is kept awake with the Wake Lock API where the browser supports it.
+
+For junctions, **I'm at the junction: use my location** places the pin at the phone's position (waiting up to 20 s for about 15 m accuracy) and snaps to an already rated junction if one is close.
+
 ### Scores in Supabase
 
 Every parameter score and every part score has its own column in `road_audits`, so they can be queried directly. Run `supabase-scores.sql` once in the Supabase SQL editor to add the columns and fill them in for ratings already saved; it is safe to run again.
