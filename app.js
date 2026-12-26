@@ -1634,7 +1634,7 @@ function computeCrossingScore(d) {
 // audit_json.subScores. A part marked "none" or "can't tell" is null.
 const SCORE_COLUMNS = ['score_footpath', 'score_clear_path', 'score_level', 'score_surface', 'score_crossing', 'score_shade',
   'score_cleanliness', 'score_noise', 'safety_lighting_score', 'crossing_across', 'crossing_along', 'shade_cover', 'shade_rest',
-  'level_ramps', 'level_path', 'access_wheels', 'access_sight', 'crossing_where', 'access_checked'];
+  'level_ramps', 'level_path', 'access_wheels', 'access_sight', 'crossing_where', 'access_checked', 'surface_unpaved'];
 function subScoresOf(sub) {
   const num = v => (hasRecordedScore(v) ? Number(v) : null);
   const optScore = (list, id) => { const o = list.find(x => x.id === id); return o && o.score !== null && o.score !== undefined ? o.score : null; };
@@ -1659,7 +1659,9 @@ function subScoresOf(sub) {
     access_wheels: optScore(ACCESS_MOVE_OPTIONS, ad.move),
     access_sight: optScore(ACCESS_SIGHT_OPTIONS, ad.sight),
     crossing_where: sub.crossingWhere || null,
-    access_checked: Array.isArray(sub.accessChecked) && sub.accessChecked.length ? sub.accessChecked.slice() : null
+    access_checked: Array.isArray(sub.accessChecked) && sub.accessChecked.length ? sub.accessChecked.slice() : null,
+    // No footpath and the road edge is bare soil or gravel (Surface Quality); false otherwise
+    surface_unpaved: sub.widthBandCode === 'none' && sub.surfaceUnpaved === true
   };
 }
 
@@ -2480,6 +2482,7 @@ function createBlankSession(options = {}) {
     // Existing roads keep their road size, unless they never had one
     roadSizeFromRoad: Boolean(opts.isExistingRoad && ROAD_SIZE_IDS.includes(opts.roadSize)),
     pedestrianStreet: opts.roadSize === 'pedestrian' || opts.widthBandCode === 'pedestrian',
+    surfaceUnpaved: opts.widthBandCode === 'none' && opts.surfaceUnpaved === true,
     crossingWhere: ['junction', 'midblock', 'both', 'none'].includes(opts.crossingWhere) ? opts.crossingWhere : null,
     accessChecked: normalizeAccessChecked(opts.accessChecked),
     pathCoords,
@@ -2618,6 +2621,7 @@ function normalizeSubmission(raw) {
     noFootpath: inferredBand === 'none',
     roadSize: normRoadSize,
     pedestrianStreet: normRoadSize === 'pedestrian',
+    surfaceUnpaved: raw.widthBandCode === 'none' && raw.surfaceUnpaved === true && Number(raw.scores?.surface) === 25,
     crossingWhere: ['junction', 'midblock', 'both', 'none'].includes(raw.crossingWhere) ? raw.crossingWhere : null,
     accessChecked: normalizeAccessChecked(raw.accessChecked),
     sideMode: raw.sideMode === 'one' ? 'one' : 'both',
@@ -8620,6 +8624,7 @@ function updateParameterScore(paramId, rawVal) {
     // No footpath: continuity is 0. Going back to a real width clears that automatic 0.
     if (currentSession.noFootpath) currentSession.scores.continuity = 0;
     else if (wasNone) currentSession.scores.continuity = null;
+    if (!currentSession.noFootpath && currentSession.surfaceUnpaved) { currentSession.surfaceUnpaved = false; currentSession.scores.surface = null; }
     // No footpath: no kerbs or footpath levels to judge, so Level & Step-free is left out of the score
     currentSession.scores.level = currentSession.noFootpath ? null : computeLevelScore(currentSession.levelDetail);
   } else {
@@ -9089,7 +9094,23 @@ function withParamFlow(paramId, fn) {
   settleAfterPick(cardId, before, isParamDone(paramId) && !paramExpanded.has(paramId), 'wizard-stepper');
 }
 
-function pickParamLevel(paramId, value) { withParamFlow(paramId, () => pickParamLevelNow(paramId, value)); }
+// Surface with no footpath: the road edge may be bare soil or gravel rather than paving
+const UNPAVED_EDGE = { score: 25, title: 'Unpaved edge: soil or gravel', criteria: 'No paving at the road edge: bare soil or gravel, dusty in the dry season and muddy in the rain.' };
+function pickSurfaceUnpaved() {
+  withParamFlow('surface', () => {
+    if (isSessionReadOnly() || !currentSession || !currentSession.noFootpath) return;
+    markAuditFormDirty();
+    currentSession.surfaceUnpaved = true;
+    currentSession.scores.surface = UNPAVED_EDGE.score;
+    paramExpanded.delete('surface');
+    renderLiveScoreSummary();
+    renderParameterCards();
+  });
+}
+function pickParamLevel(paramId, value) {
+  if (paramId === 'surface' && currentSession) currentSession.surfaceUnpaved = false;
+  withParamFlow(paramId, () => pickParamLevelNow(paramId, value));
+}
 function pickParamLevelNow(paramId, value) {
   if (isSessionReadOnly() || !currentSession) return;
   if (paramId === 'personal_safety') updateSafetyDetail('eyes', value);
@@ -9225,6 +9246,7 @@ function renderParameterCards() {
       const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
       chosen = `Lighting: ${light ? light.label : '—'} · Eyes on street: ${eyes ? stripLevelNumber(eyes.title) : '—'}`;
     } else if (hasScore) chosen = stripLevelNumber((levels.find(l => l.score === Number(rawScore)) || {}).title || '');
+    if (id === 'surface' && noFootpath && currentSession.surfaceUnpaved && hasScore) chosen = UNPAVED_EDGE.title;
     if (id === 'level' && done && !lockedByNoFootpath) {
       const ld = currentSession.levelDetail || {};
       const r = LEVEL_RAMP_OPTIONS.find(o => o.id === ld.ramps), pth = LEVEL_PATH_OPTIONS.find(o => o.id === ld.path);
@@ -9458,10 +9480,11 @@ function renderParameterCards() {
       else if (!safetyDetail.lighting) explain = 'Now pick lighting, at the top of this card.';
       else explain = eyes ? eyes.criteria : '';
     } else {
+      const unpavedOn = id === 'surface' && noFootpath && currentSession.surfaceUnpaved;
       optionsHtml = `<div role="radiogroup" aria-label="${escapeAttr(paramDef.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
-        on: hasScore && Number(rawScore) === l.score, disabled: false, onclick: `pickParamLevel('${id}', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria
-      })).join('')}</div>`;
-      const sel = hasScore ? levels.find(l => l.score === Number(rawScore)) : null;
+        on: hasScore && !unpavedOn && Number(rawScore) === l.score, disabled: false, onclick: `pickParamLevel('${id}', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria
+      })).join('')}${id === 'surface' && noFootpath ? paramOptionButton({ on: unpavedOn, disabled: false, onclick: 'pickSurfaceUnpaved()', score: UNPAVED_EDGE.score, title: UNPAVED_EDGE.title, hint: UNPAVED_EDGE.criteria }) : ''}</div>`;
+      const sel = unpavedOn ? UNPAVED_EDGE : (hasScore ? levels.find(l => l.score === Number(rawScore)) : null);
       if (sel) explain = sel.criteria;
     }
 
@@ -12162,6 +12185,7 @@ function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safe
   if (noFootpath && paramDef.id === 'level') return 'Not asked: no footpath';
   if (!hasRecordedScore(scoreVal)) return 'Unrecorded';
   if (noFootpath && paramDef.id === 'continuity') return '0 · No footpath';
+  if (noFootpath && paramDef.id === 'surface' && sub.surfaceUnpaved) return `${UNPAVED_EDGE.score} · ${UNPAVED_EDGE.title}`;
   if (paramDef.id === 'footpath' && sub && WIDTH_DENSITY_MATRIX.some(b => b.code === sub.widthBandCode)) {
     return `Width Band: ${getWidthBandByCode(sub.widthBandCode).fullLabel}`;
   }

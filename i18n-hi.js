@@ -2145,4 +2145,6 @@ window.SOW_I18N.hi = {
  "Where you cross a road, side street or entrance: is there a kerb ramp, and can you actually use it?": "जहाँ सड़क, साइड गली या प्रवेश-द्वार पार करते हैं: क्या कर्ब रैंप है, और क्या वह सच में इस्तेमाल हो सकता है?",
  "Now pick on the footpath, at the top of this card.": "अब इस कार्ड में ऊपर, फ़ुटपाथ पर चुनें.",
  "Now pick at crossings.": "अब क्रॉसिंग पर चुनें.",
+ "Unpaved edge: soil or gravel": "कच्चा किनारा: मिट्टी या बजरी",
+ "No paving at the road edge: bare soil or gravel, dusty in the dry season and muddy in the rain.": "सड़क के किनारे पक्की सतह नहीं: खुली मिट्टी या बजरी, सूखे मौसम में धूल और बारिश में कीचड़.",
 };

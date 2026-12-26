@@ -62,6 +62,7 @@ Every parameter score and every part score has its own column in `road_audits`, 
 | `level_ramps`, `level_path` | Level & Step-free parts |
 | `access_wheels`, `access_sight` | Accessibility parts |
 | `crossing_where`, `access_checked` | Optional choices |
+| `surface_unpaved` | No footpath, and the road edge is bare soil or gravel |
 
 A part is empty when it was marked "none" or "can't tell", or the rating was made before the split. The same numbers are also saved in `audit_json.subScores`, so nothing is lost if the columns haven't been added yet.
 

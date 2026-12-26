@@ -2145,4 +2145,6 @@ window.SOW_I18N.mr = {
  "Where you cross a road, side street or entrance: is there a kerb ramp, and can you actually use it?": "जिथे रस्ता, बाजूची गल्ली किंवा प्रवेशद्वार ओलांडता: कर्ब रॅम्प आहे का, आणि तो प्रत्यक्षात वापरता येतो का?",
  "Now pick on the footpath, at the top of this card.": "आता या कार्डच्या वर, फूटपाथवर निवडा.",
  "Now pick at crossings.": "आता क्रॉसिंगवर निवडा.",
+ "Unpaved edge: soil or gravel": "कच्ची कडा: माती किंवा खडी",
+ "No paving at the road edge: bare soil or gravel, dusty in the dry season and muddy in the rain.": "रस्त्याच्या कडेला फरशी नाही: उघडी माती किंवा खडी, कोरड्या दिवसांत धूळ आणि पावसात चिखल.",
 };

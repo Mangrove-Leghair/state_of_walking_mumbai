@@ -598,6 +598,7 @@ grant update (status, resolved_at, resolved_by) on public.audit_flags to authent
 -- Choices:
 --   crossing_where  junction | midblock | both | none
 --   access_checked  any of wheelchair, pram, stick, sight
+--   surface_unpaved true when there is no footpath and the road edge is bare soil or gravel
 
 alter table public.road_audits add column if not exists score_footpath numeric;
 alter table public.road_audits add column if not exists score_clear_path numeric;
@@ -618,6 +619,7 @@ alter table public.road_audits add column if not exists access_wheels numeric;
 alter table public.road_audits add column if not exists access_sight numeric;
 alter table public.road_audits add column if not exists crossing_where text;
 alter table public.road_audits add column if not exists access_checked text[];
+alter table public.road_audits add column if not exists surface_unpaved boolean;
 
 -- Fill in ratings already saved, from what is stored in audit_json.
 -- A text value that isn't a number becomes empty instead of stopping the script.
@@ -652,13 +654,15 @@ update public.road_audits a set
   crossing_where = coalesce(a.crossing_where, nullif(a.audit_json ->> 'crossingWhere', '')),
   access_checked = coalesce(a.access_checked, case when jsonb_typeof(a.audit_json -> 'accessChecked') = 'array'
       and jsonb_array_length(a.audit_json -> 'accessChecked') > 0
-      then array(select jsonb_array_elements_text(a.audit_json -> 'accessChecked')) end);
+      then array(select jsonb_array_elements_text(a.audit_json -> 'accessChecked')) end),
+  surface_unpaved = coalesce(a.surface_unpaved, a.audit_json ->> 'widthBandCode' = 'none' and coalesce((a.audit_json ->> 'surfaceUnpaved')::boolean, false));
 
 -- Check: how many ratings now have each score
 select count(*) as ratings,
   count(score_footpath) as footpath, count(score_clear_path) as clear_path, count(score_level) as level,
   count(score_crossing) as crossing, count(crossing_along) as crossing_along,
-  count(shade_cover) as shade_cover, count(access_wheels) as access_wheels
+  count(shade_cover) as shade_cover, count(access_wheels) as access_wheels,
+  count(*) filter (where surface_unpaved) as unpaved_edges
 from public.road_audits;
 
 
