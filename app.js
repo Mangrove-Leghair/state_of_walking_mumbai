@@ -13144,7 +13144,91 @@ const JUNCTION_UNSIGNALISED = ['none', 'roundabout', 'police'];
 // Questions shown depend on how the junction is controlled (forTypes). A question with parts
 // scores the average of its parts; a part answered "can't tell" or "not needed" is left out.
 const JUNCTION_PARAMETERS = [
-  { id: 'j_signal', forTypes: ['signal'], name: 'Signals for people on foot', weight: 15,
+  { id: 'j_ramps', group: 'corner', name: 'Kerb ramps and obstructions', weight: 10,
+    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails or clutter get in the way?',
+    parts: [
+      { id: 'ramps', label: 'Kerb ramps', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Flush ramps lined up with each crossing, with tactile paving at the edge.', options: [
+        { id: 'k1', score: 100, title: 'Flush ramp at every crossing', criteria: 'Ramps lined up with every crossing, flush with the road, with tactile warning paving.' },
+        { id: 'k2', score: 70, title: 'Most crossings', criteria: 'Some ramps are steep, off to one side, or have no tactile paving.' },
+        { id: 'k3', score: 35, title: 'Few, or ending in a step or lip', criteria: 'Only a few ramps, or they end in a step or lip, or are broken.' },
+        { id: 'k0', score: 0, title: 'No ramps: high kerbs', criteria: 'High kerbs you have to step or lift over.' } ] },
+      { id: 'rails', label: 'Guard rails', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Railings along the kerb at the corners: do they leave a way through to the crossing?', options: [
+        { id: 'g1', score: 100, title: 'No rails, or not needed', criteria: 'No guard rails at the corners, or none that get in the way.' },
+        { id: 'g2', score: 70, title: 'Rails open at the crossings', criteria: 'There are guard rails, but the openings line up with the crossings.' },
+        { id: 'g3', score: 30, title: 'Openings away from the crossings', criteria: 'The openings are off to one side, so people walk in the road to reach the crossing.' },
+        { id: 'g0', score: 0, title: 'Rails block the crossings', criteria: 'No opening near the crossings; people climb over or walk round in the road.' } ] },
+      { id: 'obstr', label: 'Clutter', sub: 'Poles, junction boxes, bollards or parked vehicles in the way of reaching the crossing.', options: [
+        { id: 'o1', score: 100, title: 'None', criteria: 'Nothing in the way at any corner.' },
+        { id: 'o2', score: 60, title: 'At 1–2 corners', criteria: 'Something is in the way at one or two corners.' },
+        { id: 'o3', score: 25, title: 'At most corners', criteria: 'Something is in the way at most corners.' },
+        { id: 'o0', score: 0, title: 'Blocks every corner', criteria: 'Something is in the way at every corner.' } ] }
+    ] },
+  { id: 'j_corners', group: 'corner', name: 'Encroachment at corners', weight: 6,
+    hint: 'Are the corners and approaches taken over by vendors, auto or taxi stands, two-wheeler parking, debris or deliveries?',
+    levels: [
+      { score: 100, title: 'Corners clear', criteria: 'Corners and approaches are clear.' },
+      { score: 70, title: 'Minor obstruction', criteria: 'A little clutter, but you can still wait and walk on the footpath.' },
+      { score: 35, title: 'Pushed into the road', criteria: 'Vendors, parking, stands or debris push people into the road or block the view.' },
+      { score: 0, title: 'Corners taken over', criteria: 'Corners are fully occupied: nowhere safe to wait.' }
+    ] },
+  { id: 'j_waiting', group: 'waiting', name: 'Waiting space at kerbs', weight: 7,
+    hint: 'Is there enough room on the footpath for everyone waiting to cross, even at the busiest time?',
+    levels: [
+      { score: 100, title: 'Room for a crowd', criteria: 'Plenty of clear space to wait on every corner, even at peak times.' },
+      { score: 70, title: 'Enough, crowded at peak', criteria: 'Fine most of the time; at peak times people bunch up at the edge.' },
+      { score: 35, title: 'Small: people spill onto the road', criteria: 'Too little space, so people wait in the carriageway.' },
+      { score: 0, title: 'No space: you wait in the road', criteria: 'No footpath space at the corners at all.' }
+    ] },
+  { id: 'j_visibility', group: 'waiting', name: 'Blind spots and sightlines', weight: 9,
+    hint: 'Standing at the kerb, can you see vehicles coming in time, and can drivers see you, even a small child?',
+    levels: [
+      { score: 100, title: 'You see them, they see you', criteria: 'From the kerb you can see vehicles coming from every direction well before they reach you, and drivers can see you.' },
+      { score: 70, title: 'One blind spot', criteria: 'Mostly clear, but at one corner a bus stop, tree, hoarding or parked car hides traffic until it is close.' },
+      { score: 35, title: 'You have to lean out to look', criteria: 'Parked vehicles, kiosks, foliage or hoardings block the view: you step into the road just to see, and a child would be hidden.' },
+      { score: 0, title: 'You step out blind', criteria: 'You cannot see oncoming traffic until you are already in the road.' }
+    ] },
+  { id: 'j_shade', group: 'waiting', name: 'Shade while waiting to cross', weight: 6,
+    hint: 'Where people stand to wait (corners, refuges, signal poles), is there shade from trees, awnings or shelters? Choose "Can\'t tell" if you visited after dark.',
+    levels: [
+      { score: 100, title: 'Shaded where you wait', criteria: 'Trees, awnings or shelters shade the waiting spots on most corners and refuges.' },
+      { score: 70, title: 'Some shade', criteria: 'Shade at some corners, or only for part of the day.' },
+      { score: 35, title: 'Little shade', criteria: 'Mostly exposed, with a tree or awning here and there.' },
+      { score: 0, title: 'No shade', criteria: 'Waiting spots and refuges are fully exposed to the sun.' },
+      { score: null, title: "Can't tell (visited after dark)", criteria: 'Left out of the score.' }
+    ] },
+  { id: 'j_markings', group: 'crossing', name: 'Road markings and desire lines', weight: 12,
+    hint: 'Are the crossings clearly marked, and are they where people actually want to walk?',
+    explain: 'A desire line is the path people naturally want to take: the shortest, most direct way across. You can spot it by watching where people actually cross, worn tracks, gaps cut in railings, or a crowd crossing away from the zebra. When crossings sit off the desire line, many people skip the detour and cross through traffic, and a zebra set back from the corner is often where vehicles stop.',
+    parts: [
+      { id: 'zebra', label: 'Zebra crossings', sub: 'Clear, high-contrast zebra markings on each road that meets here.', options: [
+        { id: 'z1', score: 100, title: 'Clear zebra on every arm', criteria: 'Fresh, bright markings on every road that meets here.' },
+        { id: 'z2', score: 70, title: 'On most arms', criteria: 'One arm is missing a crossing, or one is badly worn.' },
+        { id: 'z4', score: 70, title: 'Unmarked, but quiet and slow', criteria: 'No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.' },
+        { id: 'z3', score: 35, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
+        { id: 'z0', score: 0, title: 'None', criteria: 'No marked crossings: people cross wherever they can.' } ] },
+      { id: 'desire', label: 'Where people walk', sub: 'Are the crossings on the direct routes people take?', options: [
+        { id: 'e1', score: 100, title: 'Crossings are where people walk', criteria: 'Crossings sit on the direct routes; nobody needs a detour.' },
+        { id: 'e2', score: 70, title: 'Small detour', criteria: 'A short detour (under about 30 m) to reach a crossing; most people still use it.' },
+        { id: 'e3', score: 35, title: 'Long detour, many cross anyway', criteria: 'The zebra is set back from the corner, so many people cross directly through traffic instead.' },
+        { id: 'e0', score: 0, title: 'Blocked: railings, footbridge or subway only', criteria: 'No crossing at street level on the direct path; railings, a footbridge or a subway force a long detour.' } ] }
+    ] },
+  { id: 'j_distance', group: 'crossing', name: 'Crossing distance and refuge islands', weight: 12,
+    hint: 'How far do you cross in one go, and is there somewhere safe to wait in the middle?',
+    parts: [
+      { id: 'lanes', label: 'Distance in one go', sub: 'The widest stretch you cross without a place to stop.', options: [
+        { id: 'd1', score: 100, title: 'Two lanes or less', criteria: 'Short crossings everywhere.' },
+        { id: 'd2', score: 70, title: 'Three or four lanes', criteria: 'A medium crossing on at least one arm.' },
+        { id: 'd3', score: 35, title: 'Five or six lanes', criteria: 'A long crossing; slower walkers are exposed for a long time.' },
+        { id: 'd0', score: 0, title: 'More than six lanes', criteria: 'A very long crossing in one go.' } ] },
+      { id: 'refuge', label: 'Refuge islands', showIf: ans => !!ans.lanes && ans.lanes !== 'd1', sub: 'On the wide crossings: is there a safe place in the middle, big enough to wait on and protected from turning and U-turning vehicles?', options: [
+        { id: 'f1', score: 100, title: 'Wide refuges, clear to wait on', criteria: 'Big enough for a wheelchair, a pram or a group, with a raised kerb or nose that turning and U-turning vehicles cannot cut through.' },
+        { id: 'f2', score: 60, title: 'Refuges, but small or partly blocked', criteria: 'Too narrow for a pram or a group, or partly blocked by poles or signs.' },
+        { id: 'f4', score: 40, title: 'Informal refuge, open to U-turns', criteria: 'People wait in a divider gap, a painted median or at the end of the divider, but vehicles U-turn or turn through that spot, so it is not protected.' },
+        { id: 'f3', score: 25, title: 'Planted, fenced or taken over', criteria: 'The median is landscaped, railed off, or used for parking, vendors or poles, so you cannot wait on it.' },
+        { id: 'f0', score: 0, title: 'No refuge on wide crossings', criteria: 'Nowhere to stop in the middle of a wide road.' },
+        { id: 'fna', score: null, title: 'Not needed: short crossings only', criteria: 'No crossing is wide enough to need a refuge. Left out of the score.' } ] }
+    ] },
+  { id: 'j_signal', group: 'crossing', forTypes: ['signal'], name: 'Signals for people on foot', weight: 15,
     hint: 'How the signals work for someone crossing: the wait, the time to cross, and whether vehicles keep to it.',
     parts: [
       { id: 'wait', label: 'Waiting time', sub: 'How long you wait for the walk signal (the red man).', options: [
@@ -13169,7 +13253,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'a3', score: 30, title: 'There, but not working', criteria: 'Buttons or speakers are fitted but broken or switched off.' },
         { id: 'a0', score: 0, title: 'Neither', criteria: 'No push button and no sound.' } ] }
     ] },
-  { id: 'j_calming', forTypes: JUNCTION_UNSIGNALISED, name: 'Vehicles slowing for people on foot', weight: 15,
+  { id: 'j_calming', group: 'crossing', forTypes: JUNCTION_UNSIGNALISED, name: 'Vehicles slowing for people on foot', weight: 15,
     hint: 'With no walk signal, do vehicles slow down enough for people to cross, and should the junction have signals?',
     parts: [
       { id: 'yield', label: 'Do vehicles slow down?', sub: 'Watch a few people cross. Do vehicles slow and let them through, with or without a warden?', options: [
@@ -13188,39 +13272,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'n0', score: 0, title: 'Yes: too big or busy without signals', criteria: 'Too many lanes or too much traffic to cross safely without signals.' },
         { id: 'nna', score: null, title: "Can't tell", criteria: 'Left out of the score.' } ] }
     ] },
-  { id: 'j_distance', name: 'Crossing distance and refuge islands', weight: 12,
-    hint: 'How far do you cross in one go, and is there somewhere safe to wait in the middle?',
-    parts: [
-      { id: 'lanes', label: 'Distance in one go', sub: 'The widest stretch you cross without a place to stop.', options: [
-        { id: 'd1', score: 100, title: 'Two lanes or less', criteria: 'Short crossings everywhere.' },
-        { id: 'd2', score: 70, title: 'Three or four lanes', criteria: 'A medium crossing on at least one arm.' },
-        { id: 'd3', score: 35, title: 'Five or six lanes', criteria: 'A long crossing; slower walkers are exposed for a long time.' },
-        { id: 'd0', score: 0, title: 'More than six lanes', criteria: 'A very long crossing in one go.' } ] },
-      { id: 'refuge', label: 'Refuge islands', showIf: ans => !!ans.lanes && ans.lanes !== 'd1', sub: 'On the wide crossings: is there a safe place in the middle, big enough to wait on and protected from turning and U-turning vehicles?', options: [
-        { id: 'f1', score: 100, title: 'Wide refuges, clear to wait on', criteria: 'Big enough for a wheelchair, a pram or a group, with a raised kerb or nose that turning and U-turning vehicles cannot cut through.' },
-        { id: 'f2', score: 60, title: 'Refuges, but small or partly blocked', criteria: 'Too narrow for a pram or a group, or partly blocked by poles or signs.' },
-        { id: 'f4', score: 40, title: 'Informal refuge, open to U-turns', criteria: 'People wait in a divider gap, a painted median or at the end of the divider, but vehicles U-turn or turn through that spot, so it is not protected.' },
-        { id: 'f3', score: 25, title: 'Planted, fenced or taken over', criteria: 'The median is landscaped, railed off, or used for parking, vendors or poles, so you cannot wait on it.' },
-        { id: 'f0', score: 0, title: 'No refuge on wide crossings', criteria: 'Nowhere to stop in the middle of a wide road.' },
-        { id: 'fna', score: null, title: 'Not needed: short crossings only', criteria: 'No crossing is wide enough to need a refuge. Left out of the score.' } ] }
-    ] },
-  { id: 'j_markings', name: 'Road markings and desire lines', weight: 12,
-    hint: 'Are the crossings clearly marked, and are they where people actually want to walk?',
-    explain: 'A desire line is the path people naturally want to take: the shortest, most direct way across. You can spot it by watching where people actually cross, worn tracks, gaps cut in railings, or a crowd crossing away from the zebra. When crossings sit off the desire line, many people skip the detour and cross through traffic, and a zebra set back from the corner is often where vehicles stop.',
-    parts: [
-      { id: 'zebra', label: 'Zebra crossings', sub: 'Clear, high-contrast zebra markings on each road that meets here.', options: [
-        { id: 'z1', score: 100, title: 'Clear zebra on every arm', criteria: 'Fresh, bright markings on every road that meets here.' },
-        { id: 'z2', score: 70, title: 'On most arms', criteria: 'One arm is missing a crossing, or one is badly worn.' },
-        { id: 'z4', score: 70, title: 'Unmarked, but quiet and slow', criteria: 'No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.' },
-        { id: 'z3', score: 35, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
-        { id: 'z0', score: 0, title: 'None', criteria: 'No marked crossings: people cross wherever they can.' } ] },
-      { id: 'desire', label: 'Where people walk', sub: 'Are the crossings on the direct routes people take?', options: [
-        { id: 'e1', score: 100, title: 'Crossings are where people walk', criteria: 'Crossings sit on the direct routes; nobody needs a detour.' },
-        { id: 'e2', score: 70, title: 'Small detour', criteria: 'A short detour (under about 30 m) to reach a crossing; most people still use it.' },
-        { id: 'e3', score: 35, title: 'Long detour, many cross anyway', criteria: 'The zebra is set back from the corner, so many people cross directly through traffic instead.' },
-        { id: 'e0', score: 0, title: 'Blocked: railings, footbridge or subway only', criteria: 'No crossing at street level on the direct path; railings, a footbridge or a subway force a long detour.' } ] }
-    ] },
-  { id: 'j_turning', name: 'Turning speed of vehicles', weight: 12,
+  { id: 'j_turning', group: 'crossing', name: 'Turning speed of vehicles', weight: 12,
     hint: 'How fast do turning vehicles cut across the crossings? Wide, sweeping corners and free left turns make them fast.',
     levels: [
       { score: 100, title: 'Slow turns', criteria: 'Tight corners or raised crossings: vehicles turn slowly and give way.' },
@@ -13228,50 +13280,7 @@ const JUNCTION_PARAMETERS = [
       { score: 35, title: 'Fast turns', criteria: 'Wide corners or free left turns: vehicles turn fast across people crossing.' },
       { score: 0, title: 'Free left slip lanes', criteria: 'High-speed slip lanes cut through the crossings; vehicles rarely slow down.' }
     ] },
-  { id: 'j_ramps', name: 'Kerb ramps and obstructions', weight: 10,
-    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails or clutter get in the way?',
-    parts: [
-      { id: 'ramps', label: 'Kerb ramps', sub: 'Flush ramps lined up with each crossing, with tactile paving at the edge.', options: [
-        { id: 'k1', score: 100, title: 'Flush ramp at every crossing', criteria: 'Ramps lined up with every crossing, flush with the road, with tactile warning paving.' },
-        { id: 'k2', score: 70, title: 'Most crossings', criteria: 'Some ramps are steep, off to one side, or have no tactile paving.' },
-        { id: 'k3', score: 35, title: 'Few, or ending in a step or lip', criteria: 'Only a few ramps, or they end in a step or lip, or are broken.' },
-        { id: 'k0', score: 0, title: 'No ramps: high kerbs', criteria: 'High kerbs you have to step or lift over.' } ] },
-      { id: 'rails', label: 'Guard rails', sub: 'Railings along the kerb at the corners: do they leave a way through to the crossing?', options: [
-        { id: 'g1', score: 100, title: 'No rails, or not needed', criteria: 'No guard rails at the corners, or none that get in the way.' },
-        { id: 'g2', score: 70, title: 'Rails open at the crossings', criteria: 'There are guard rails, but the openings line up with the crossings.' },
-        { id: 'g3', score: 30, title: 'Openings away from the crossings', criteria: 'The openings are off to one side, so people walk in the road to reach the crossing.' },
-        { id: 'g0', score: 0, title: 'Rails block the crossings', criteria: 'No opening near the crossings; people climb over or walk round in the road.' } ] },
-      { id: 'obstr', label: 'Clutter', sub: 'Poles, junction boxes, bollards or parked vehicles in the way of reaching the crossing.', options: [
-        { id: 'o1', score: 100, title: 'None', criteria: 'Nothing in the way at any corner.' },
-        { id: 'o2', score: 60, title: 'At 1–2 corners', criteria: 'Something is in the way at one or two corners.' },
-        { id: 'o3', score: 25, title: 'At most corners', criteria: 'Something is in the way at most corners.' },
-        { id: 'o0', score: 0, title: 'Blocks every corner', criteria: 'Something is in the way at every corner.' } ] }
-    ] },
-  { id: 'j_visibility', name: 'Blind spots and sightlines', weight: 9,
-    hint: 'Standing at the kerb, can you see vehicles coming in time, and can drivers see you, even a small child?',
-    levels: [
-      { score: 100, title: 'You see them, they see you', criteria: 'From the kerb you can see vehicles coming from every direction well before they reach you, and drivers can see you.' },
-      { score: 70, title: 'One blind spot', criteria: 'Mostly clear, but at one corner a bus stop, tree, hoarding or parked car hides traffic until it is close.' },
-      { score: 35, title: 'You have to lean out to look', criteria: 'Parked vehicles, kiosks, foliage or hoardings block the view: you step into the road just to see, and a child would be hidden.' },
-      { score: 0, title: 'You step out blind', criteria: 'You cannot see oncoming traffic until you are already in the road.' }
-    ] },
-  { id: 'j_waiting', name: 'Waiting space at kerbs', weight: 7,
-    hint: 'Is there enough room on the footpath for everyone waiting to cross, even at the busiest time?',
-    levels: [
-      { score: 100, title: 'Room for a crowd', criteria: 'Plenty of clear space to wait on every corner, even at peak times.' },
-      { score: 70, title: 'Enough, crowded at peak', criteria: 'Fine most of the time; at peak times people bunch up at the edge.' },
-      { score: 35, title: 'Small: people spill onto the road', criteria: 'Too little space, so people wait in the carriageway.' },
-      { score: 0, title: 'No space: you wait in the road', criteria: 'No footpath space at the corners at all.' }
-    ] },
-  { id: 'j_corners', name: 'Encroachment at corners', weight: 6,
-    hint: 'Are the corners and approaches taken over by vendors, auto or taxi stands, two-wheeler parking, debris or deliveries?',
-    levels: [
-      { score: 100, title: 'Corners clear', criteria: 'Corners and approaches are clear.' },
-      { score: 70, title: 'Minor obstruction', criteria: 'A little clutter, but you can still wait and walk on the footpath.' },
-      { score: 35, title: 'Pushed into the road', criteria: 'Vendors, parking, stands or debris push people into the road or block the view.' },
-      { score: 0, title: 'Corners taken over', criteria: 'Corners are fully occupied: nowhere safe to wait.' }
-    ] },
-  { id: 'j_lighting', name: 'Lighting at night', weight: 6,
+  { id: 'j_lighting', group: 'overall', name: 'Lighting at night', weight: 6,
     hint: 'Are the crossings, corners, ramps and refuges lit evenly after dark, not just the middle of the road? Choose "Can\'t tell" if you visited in daylight.',
     levels: [
       { score: 100, title: 'Well lit', criteria: 'Crossings, corners, ramps and refuges are brightly and evenly lit, without glare.' },
@@ -13280,16 +13289,7 @@ const JUNCTION_PARAMETERS = [
       { score: 0, title: 'Dark', criteria: 'Little or no lighting at the crossings.' },
       { score: null, title: "Can't tell (visited in daylight)", criteria: 'Left out of the score.' }
     ] },
-  { id: 'j_shade', name: 'Shade while waiting to cross', weight: 6,
-    hint: 'Where people stand to wait (corners, refuges, signal poles), is there shade from trees, awnings or shelters? Choose "Can\'t tell" if you visited after dark.',
-    levels: [
-      { score: 100, title: 'Shaded where you wait', criteria: 'Trees, awnings or shelters shade the waiting spots on most corners and refuges.' },
-      { score: 70, title: 'Some shade', criteria: 'Shade at some corners, or only for part of the day.' },
-      { score: 35, title: 'Little shade', criteria: 'Mostly exposed, with a tree or awning here and there.' },
-      { score: 0, title: 'No shade', criteria: 'Waiting spots and refuges are fully exposed to the sun.' },
-      { score: null, title: "Can't tell (visited after dark)", criteria: 'Left out of the score.' }
-    ] },
-  { id: 'j_surface', name: 'Surface and drainage', weight: 5, seasons: ['monsoon'],
+  { id: 'j_surface', group: 'overall', name: 'Surface and drainage', weight: 5, seasons: ['monsoon'],
     hint: 'Monsoon only. Is the surface of the crossings, ramps and corners even and non-slip, and does water drain away when it rains?',
     levels: [
       { score: 100, title: 'Even and drains well', criteria: 'Smooth, non-slip surface; no standing water after rain.' },
@@ -13313,16 +13313,23 @@ function jnApplies(pm, rec) {
 }
 // Drop answers to questions that no longer apply (type or date changed)
 function jnPruneAnswers(s) {
-  JUNCTION_PARAMETERS.forEach(pm => { if (!jnApplies(pm, s)) { delete s.scores[pm.id]; delete s.answered[pm.id]; if (s.parts) delete s.parts[pm.id]; } });
+  JUNCTION_PARAMETERS.forEach(pm => {
+    if (!jnApplies(pm, s)) { delete s.scores[pm.id]; delete s.answered[pm.id]; if (s.parts) delete s.parts[pm.id]; return; }
+    if (pm.parts && s.parts?.[pm.id]) {   // a part may have appeared or gone (footpaths changed)
+      const sc = jnPartsScore(pm, s.parts[pm.id], s);
+      if (sc !== undefined) { s.scores[pm.id] = sc; s.answered[pm.id] = true; } else { delete s.scores[pm.id]; delete s.answered[pm.id]; }
+    }
+  });
+  if (s.footpaths === 'none') { s.scores.j_waiting = 0; s.answered.j_waiting = true; }
 }
 function jnParamsFor(rec) { return JUNCTION_PARAMETERS.filter(pm => jnApplies(pm, rec)); }
 // Score of a question with parts: average of the parts answered with a score; undefined until all parts are answered
-function jnPartShown(pt, ans) { return !pt.showIf || pt.showIf(ans || {}); }
-function jnPartsScore(pm, ans) {
+function jnPartShown(pt, ans, rec) { return !pt.showIf || pt.showIf(ans || {}, rec || {}); }
+function jnPartsScore(pm, ans, rec) {
   if (!pm.parts) return undefined;
   const vals = [];
   for (const pt of pm.parts) {
-    if (!jnPartShown(pt, ans)) continue;  // e.g. no refuge question for a two-lane crossing
+    if (!jnPartShown(pt, ans, rec)) continue;  // e.g. no refuge question for a two-lane crossing
     const o = pt.options.find(x => x.id === ans?.[pt.id]);
     if (!o) return undefined;
     if (o.score !== null) vals.push(o.score);
@@ -13331,9 +13338,10 @@ function jnPartsScore(pm, ans) {
 }
 // The chosen answer as text, for reviews, the inspector and reports
 function jnAnswerText(pm, rec) {
+  if (pm.id === 'j_waiting' && rec?.footpaths === 'none') return JN_NO_FOOTPATH_WAIT;
   if (pm.parts) {
     const ans = rec?.parts?.[pm.id];
-    const bits = pm.parts.filter(pt => jnPartShown(pt, ans)).map(pt => { const o = pt.options.find(x => x.id === ans?.[pt.id]); return o ? `${pt.label}: ${o.title}` : null; }).filter(Boolean);
+    const bits = pm.parts.filter(pt => jnPartShown(pt, ans, rec)).map(pt => { const o = pt.options.find(x => x.id === ans?.[pt.id]); return o ? `${pt.label}: ${o.title}` : null; }).filter(Boolean);
     if (pm.id === 'j_signal' && rec?.timing) {
       if (hasRecordedScore(rec.timing.waitSec)) bits.push(`Measured wait: ${rec.timing.waitSec} s`);
       if (hasRecordedScore(rec.timing.greenSec)) bits.push(`Measured walk time: ${rec.timing.greenSec} s`);
@@ -13347,12 +13355,12 @@ function jnAnswerText(pm, rec) {
 // Columns in junction_audits: one per question and one per part (supabase-scores.sql)
 const JN_COL = id => id.replace(/^j_/, '');
 function jnScoreColumns(rec) {
-  const out = { junction_type: rec?.junctionType || null, arms: rec?.arms || null };
+  const out = { junction_type: rec?.junctionType || null, arms: rec?.arms || null, footpaths: rec?.footpaths || null };
   JUNCTION_PARAMETERS.forEach(pm => {
     const v = rec?.scores?.[pm.id];
     out[`score_${JN_COL(pm.id)}`] = jnApplies(pm, rec) && hasRecordedScore(v) ? Number(v) : null;
     (pm.parts || []).forEach(pt => {
-      const o = jnApplies(pm, rec) && jnPartShown(pt, rec?.parts?.[pm.id]) ? pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]) : null;
+      const o = jnApplies(pm, rec) && jnPartShown(pt, rec?.parts?.[pm.id], rec) ? pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]) : null;
       out[`${JN_COL(pm.id)}_${pt.id}`] = o && o.score !== null ? o.score : null;
     });
   });
@@ -13366,7 +13374,7 @@ function jnSubScores(rec) {
   const out = {};
   JUNCTION_PARAMETERS.forEach(pm => {
     if (!pm.parts || !jnApplies(pm, rec)) return;
-    pm.parts.forEach(pt => { const o = jnPartShown(pt, rec?.parts?.[pm.id]) ? pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]) : null; out[`${pm.id}_${pt.id}`] = o ? o.score : null; });
+    pm.parts.forEach(pt => { const o = jnPartShown(pt, rec?.parts?.[pm.id], rec) ? pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]) : null; out[`${pm.id}_${pt.id}`] = o ? o.score : null; });
   });
   if (rec?.junctionType === 'signal' && rec?.timing) { out.j_signal_wait_seconds = rec.timing.waitSec ?? null; out.j_signal_walk_seconds = rec.timing.greenSec ?? null; }
   return out;
@@ -13378,6 +13386,16 @@ const JUNCTION_TYPES = [
   { id: 'roundabout', label: 'Roundabout or rotary' },
   { id: 'police', label: 'Traffic police' }
 ];
+// Asked first: are there footpaths at the corners? With none, kerb ramps and guard rails don't apply,
+// and the waiting space is the road itself (scored 0)
+const JUNCTION_FOOTPATHS = [
+  { id: 'all', label: 'Yes, on every corner' },
+  { id: 'some', label: 'On some corners' },
+  { id: 'none', label: 'No footpaths' }
+];
+// The questions follow a walk through the junction: reach the corner, wait, cross; then things that cover it all
+const JUNCTION_GROUPS = { corner: 'Getting to the corner', waiting: 'Waiting to cross', crossing: 'Crossing', overall: 'All around the junction' };
+const JN_NO_FOOTPATH_WAIT = 'No footpaths: people wait in the road.';
 const JUNCTION_ARMS = [
   { id: '3', label: '3 roads (T or Y)' },
   { id: '4', label: '4 roads' },
@@ -13415,6 +13433,7 @@ function blankJunctionSession() {
     timingSlot: null,
     junctionType: null,
     arms: null,
+    footpaths: null,
     scores: {},
     answered: {},
     parts: {},
@@ -13436,13 +13455,14 @@ function normalizeJunctionRating(raw) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const scores = {}, answered = {}, parts = {};
   const jType = JUNCTION_TYPES.some(t => t.id === raw.junctionType) ? raw.junctionType : null;
+  const fp = JUNCTION_FOOTPATHS.some(f => f.id === raw.footpaths) ? raw.footpaths : null;
   JUNCTION_PARAMETERS.forEach(pm => {
     if (pm.forTypes && jType && !pm.forTypes.includes(jType)) return;  // question doesn't apply to this junction
     if (pm.parts) {
       const ans = {};
       pm.parts.forEach(pt => { const id = raw.parts?.[pm.id]?.[pt.id]; if (pt.options.some(o => o.id === id)) ans[pt.id] = id; });
       if (Object.keys(ans).length) parts[pm.id] = ans;
-      const sc = jnPartsScore(pm, ans);
+      const sc = jnPartsScore(pm, ans, { footpaths: fp });
       if (sc !== undefined) { scores[pm.id] = sc; answered[pm.id] = true; return; }
       if (Object.keys(ans).length) return;  // partly answered
     }
@@ -13450,6 +13470,7 @@ function normalizeJunctionRating(raw) {
     if (v === null && raw.answered?.[pm.id]) { scores[pm.id] = null; answered[pm.id] = true; }
     else if (hasRecordedScore(v)) { scores[pm.id] = Number(v); answered[pm.id] = true; }
   });
+  if (fp === 'none') { scores.j_waiting = 0; answered.j_waiting = true; }
   const secs = v => { const n = Number(v); return v !== '' && v !== null && v !== undefined && Number.isFinite(n) && n >= 0 && n <= 600 ? Math.round(n) : null; };
   const timing = raw.timing && typeof raw.timing === 'object' ? { waitSec: secs(raw.timing.waitSec), greenSec: secs(raw.timing.greenSec) } : {};
   return {
@@ -13462,6 +13483,7 @@ function normalizeJunctionRating(raw) {
     timingSlot: TIMING_SLOTS.some(t => t.id === raw.timingSlot) ? raw.timingSlot : null,
     junctionType: jType,
     arms: JUNCTION_ARMS.some(a => a.id === raw.arms) ? raw.arms : null,
+    footpaths: fp,
     scores, answered, parts, timing,
     notes: raw.notes && typeof raw.notes === 'object' ? { ...raw.notes } : {},
     reviewerName: String(raw.reviewerName || '').slice(0, 60),
@@ -13512,7 +13534,7 @@ function rebuildJunctions() {
     const latest = recs[0];
     return {
       junctionId: id, name: latest.junctionName || `Junction #${id}`, point: { lat, lng },
-      junctionType: latest.junctionType, arms: latest.arms,
+      junctionType: latest.junctionType, arms: latest.arms, footpaths: latest.footpaths,
       ratings: recs, ratingCount: current.length, median: scores.length ? computeMedian(scores) : null,
       paramMedians, lastRatedDate: latest.auditDate, stale: current.length === 0
     };
@@ -13792,6 +13814,8 @@ function rateExistingJunction(junctionId) {
   junctionSession.point = { ...j.point };
   junctionSession.junctionType = j.junctionType;
   junctionSession.arms = j.arms;
+  junctionSession.footpaths = j.footpaths || null;
+  if (junctionSession.footpaths) jnPruneAnswers(junctionSession);
   jnStep = 2;
   jnDirty = false;
   setRateKind('junction');
@@ -13842,6 +13866,7 @@ function renderJunctionForm() {
   const chips = (list, cur, fn) => list.map(o => `<button type="button" role="radio" aria-checked="${cur === o.id}" onclick="${fn}('${o.id}')"
       class="px-3 py-2 rounded-xl border text-xs sm:text-sm font-bold transition ${cur === o.id ? 'bg-audit-accentSoft border-audit-ink ring-1 ring-audit-ink text-audit-ink' : 'bg-white border-gray-300 text-audit-slate hover:bg-gray-50'}">${escapeHtml(o.label)}</button>`).join('');
   const typeBox = byId('jn-type'); if (typeBox) typeBox.innerHTML = chips(JUNCTION_TYPES, s.junctionType, 'jnSetType');
+  const fpBox = byId('jn-footpaths'); if (fpBox) fpBox.innerHTML = chips(JUNCTION_FOOTPATHS, s.footpaths, 'jnSetFootpaths');
   const armsBox = byId('jn-arms'); if (armsBox) armsBox.innerHTML = chips(JUNCTION_ARMS, s.arms, 'jnSetArms');
   const slotBox = byId('jn-slot'); if (slotBox) slotBox.innerHTML = chips(TIMING_SLOTS.map(t => ({ id: t.id, label: t.label })), s.timingSlot, 'jnSetSlot');
   // Signed in: start with the account name (people can still change it)
@@ -13883,6 +13908,10 @@ function jnSetType(v) {
   jnPruneAnswers(s);
   jnMarkDirty(); renderJunctionForm();
 }
+function jnSetFootpaths(v) {
+  const s = junctionSession;
+  if (s.footpaths === 'none' && v !== 'none') { delete s.scores.j_waiting; delete s.answered.j_waiting; }  // was fixed at 0: ask it now
+  s.footpaths = v; jnPruneAnswers(s); jnMarkDirty(); renderJunctionForm(); }
 function jnSetArms(v) { junctionSession.arms = v; jnMarkDirty(); renderJunctionForm(); }
 function jnSetSlot(v) { junctionSession.timingSlot = v; jnMarkDirty(); renderJunctionForm(); }
 function jnInput(field, v) {
@@ -13952,6 +13981,7 @@ function jnValidate(step) {
     if (s.auditDate > getTodayIsoDate()) return jnFail('The date cannot be in the future.', byId('jn-date'));
   }
   if (step === 2) {
+    if (!s.footpaths) return jnFail('Please say whether there are footpaths at this junction.', byId('jn-footpaths'));
     if (!s.junctionType) return jnFail('Please choose how the junction is controlled.', byId('jn-type'));
     if (!s.arms) return jnFail('Please choose how many roads meet here.', byId('jn-arms'));
     if (!s.timingSlot) return jnFail('Please choose the time of day you were there.', byId('jn-slot'));
@@ -14022,6 +14052,7 @@ function placeJunctionPin(latlng, dragged = false) {
     s.junctionName = existing.name;
     if (!s.junctionType) s.junctionType = existing.junctionType;
     if (!s.arms) s.arms = existing.arms;
+    if (!s.footpaths && existing.footpaths) { s.footpaths = existing.footpaths; jnPruneAnswers(s); }
   } else {
     const wasExisting = s.junctionId;
     s.junctionId = null;
@@ -14090,7 +14121,7 @@ function jnPickPart(id, partId, optId) {
   const before = cardTopNow(`jn-card-${id}`);
   if (!s.parts) s.parts = {};
   s.parts[id] = { ...(s.parts[id] || {}), [partId]: optId };
-  const sc = jnPartsScore(pm, s.parts[id]);
+  const sc = jnPartsScore(pm, s.parts[id], s);
   if (sc !== undefined) { s.scores[id] = sc; s.answered[id] = true; jnExpanded.delete(id); }
   else { delete s.scores[id]; delete s.answered[id]; jnExpanded.add(id); }
   jnMarkDirty();
@@ -14220,9 +14251,10 @@ function desireLineExplainerHtml(pm) {
 
 function jnPartsHtml(pm, s) {
   const ans = (s.parts && s.parts[pm.id]) || {};
-  const shown = pm.parts.filter(pt => jnPartShown(pt, ans));
+  const shown = pm.parts.filter(pt => jnPartShown(pt, ans, s));
   const answeredCount = shown.filter(pt => ans[pt.id]).length;
-  const hiddenNote = pm.id === 'j_distance' && ans.lanes === 'd1' ? '<p class="text-[11px] text-audit-muted mt-2">No refuge island question: a crossing of two lanes or less doesn\'t need one.</p>' : '';
+  const hiddenNote = pm.id === 'j_distance' && ans.lanes === 'd1' ? '<p class="text-[11px] text-audit-muted mt-2">No refuge island question: a crossing of two lanes or less doesn\'t need one.</p>'
+    : pm.id === 'j_ramps' && s.footpaths === 'none' ? '<p class="text-[11px] text-audit-muted mt-2">No kerb ramp or guard rail questions: there are no footpaths here.</p>' : '';
   const html = shown.map((pt, i) => {
     const cur = ans[pt.id];
     const sel = pt.options.find(o => o.id === cur);
@@ -14258,7 +14290,25 @@ function renderJunctionParams() {
   const box = byId('jn-params');
   const s = junctionSession;
   if (!box || !s) return;
+  let lastGroup = null;
   box.innerHTML = jnParamsFor(s).map((pm, idx) => {
+    const head = pm.group !== lastGroup && JUNCTION_GROUPS[pm.group]
+      ? `<h3 class="text-[11px] font-extrabold uppercase tracking-wider text-audit-slate px-1 ${idx ? 'pt-3' : ''}">${escapeHtml(JUNCTION_GROUPS[pm.group])}</h3>` : '';
+    lastGroup = pm.group;
+    return head + jnCardHtml(pm, idx, s);
+  }).join('') + (seasonOf(s.auditDate) !== 'monsoon'
+    ? '<p class="text-[11px] text-audit-muted px-1 pt-1">Surface and drainage is rated only in the monsoon (1 Jun – 15 Oct), when water and slippery surfaces matter most.</p>' : '');
+}
+
+function jnCardHtml(pm, idx, s) {
+    if (pm.id === 'j_waiting' && s.footpaths === 'none') {
+      return `<article id="jn-card-${pm.id}" data-done="1" class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3 flex items-center gap-3">
+        <span class="w-7 h-7 rounded-full bg-gray-400 text-white flex items-center justify-center shrink-0 text-xs font-extrabold">✓</span>
+        <div class="flex-1 min-w-0"><div class="text-sm font-bold text-audit-ink">${escapeHtml(pm.name)} <span class="text-[11px] font-semibold text-audit-muted">${pm.weight}%</span></div>
+          <div class="text-xs text-audit-muted">${escapeHtml(JN_NO_FOOTPATH_WAIT)}</div></div>
+        <span class="text-base font-extrabold tabular-nums" style="color:${scoreToColorHex(0)}">0</span>
+      </article>`;
+    }
     const done = Boolean(s.answered[pm.id]);
     const v = s.scores[pm.id];
     const lv = (pm.levels || []).find(l => l.score === (v === undefined ? undefined : v));
@@ -14288,8 +14338,6 @@ function renderJunctionParams() {
         <input type="text" maxlength="200" value="${escapeAttr(s.notes[pm.id] || '')}" oninput="jnNote('${pm.id}', this.value)" placeholder="Optional note"
           class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent"></label>
     </article>`;
-  }).join('') + (seasonOf(s.auditDate) !== 'monsoon'
-    ? '<p class="text-[11px] text-audit-muted px-1 pt-1">Surface and drainage is rated only in the monsoon (1 Jun – 15 Oct), when water and slippery surfaces matter most.</p>' : '');
 }
 
 function renderJunctionReview() {
@@ -14312,7 +14360,7 @@ function renderJunctionReview() {
         </div>
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
           <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">The junction</span><button type="button" onclick="jnGoTo(2)" class="text-xs font-bold text-audit-slate underline">Edit</button></div>
-          ${row('Name', escapeHtml(s.junctionName))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}${row('Control', escapeHtml(type))}${row('Roads meeting', escapeHtml(arms))}${row('Time of day', escapeHtml(slot))}
+          ${row('Name', escapeHtml(s.junctionName))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}${row('Control', escapeHtml(type))}${row('Roads meeting', escapeHtml(arms))}${row('Footpaths', escapeHtml((JUNCTION_FOOTPATHS.find(f => f.id === s.footpaths) || {}).label || '—'))}${row('Time of day', escapeHtml(slot))}
         </div>
       </div>
       <div class="lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
@@ -14733,7 +14781,7 @@ async function buildJunctionReportPdf(submissionId) {
     chips: [type, arms, ...issues],
     score, bandWord: 'junction safety',
     mapImg, mapTitle: 'Location', mapCaption: `${rec.point.lat.toFixed(5)}, ${rec.point.lng.toFixed(5)}`,
-    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Type', type], ['Roads meeting', arms], ['Season', seasonLabel], ['Problems seen', issues.length ? String(issues.length) : 'None noted']],
+    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Type', type], ['Roads meeting', arms], ['Footpaths', (JUNCTION_FOOTPATHS.find(f => f.id === rec.footpaths) || {}).label || '-'], ['Season', seasonLabel], ['Problems seen', issues.length ? String(issues.length) : 'None noted']],
     median: { label: 'Junction median', value: junction && hasRecordedScore(junction.median) ? junction.median : null, sub: `${junction ? junction.ratingCount : 1} rating(s) in the last two years, by time of day:` },
     slots: TIMING_SLOTS.map(sl => { const v = scored.filter(x => x.r.timingSlot === sl.id).map(x => x.s); return { label: sl.label, value: v.length ? computeMedian(v) : null, current: sl.id === rec.timingSlot }; }),
     paramsTitle: 'Parameter breakdown',

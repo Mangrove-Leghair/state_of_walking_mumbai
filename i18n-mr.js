@@ -2206,5 +2206,17 @@ window.SOW_I18N.mr = {
   "Poles, junction boxes, bollards or parked vehicles in the way of reaching the crossing.": "क्रॉसिंगपर्यंत पोहोचताना आड येणारे खांब, जंक्शन बॉक्स, बोलार्ड किंवा उभी वाहने.",
   "At 1–2 corners": "1–2 कोपऱ्यांवर",
   "At most corners": "बहुतेक कोपऱ्यांवर",
-  "Blocks every corner": "प्रत्येक कोपरा अडवते"
+  "Blocks every corner": "प्रत्येक कोपरा अडवते",
+  "Are there footpaths at this junction? *": "या जंक्शनवर फूटपाथ आहेत का? *",
+  "Yes, on every corner": "हो, प्रत्येक कोपऱ्यावर",
+  "On some corners": "काही कोपऱ्यांवर",
+  "No footpaths": "फूटपाथ नाहीत",
+  "No footpaths: people wait in the road.": "फूटपाथ नाहीत: लोक रस्त्यावर थांबतात.",
+  "Getting to the corner": "कोपऱ्यापर्यंत पोहोचणे",
+  "Waiting to cross": "ओलांडण्यासाठी थांबणे",
+  "Crossing": "ओलांडणे",
+  "All around the junction": "संपूर्ण जंक्शन",
+  "Footpaths": "फूटपाथ",
+  "Please say whether there are footpaths at this junction.": "या जंक्शनवर फूटपाथ आहेत का ते सांगा.",
+  "No kerb ramp or guard rail questions: there are no footpaths here.": "कर्ब रॅम्प किंवा रेलिंगचे प्रश्न नाहीत: इथे फूटपाथ नाहीत."
 };

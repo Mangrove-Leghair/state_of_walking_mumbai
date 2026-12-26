@@ -118,6 +118,7 @@ alter table public.junction_audits add column if not exists markings_desire nume
 alter table public.junction_audits add column if not exists score_turning numeric;
 alter table public.junction_audits add column if not exists score_ramps numeric;
 alter table public.junction_audits add column if not exists ramps_ramps numeric;
+alter table public.junction_audits add column if not exists footpaths text;
 alter table public.junction_audits add column if not exists ramps_rails numeric;
 alter table public.junction_audits add column if not exists ramps_obstr numeric;
 alter table public.junction_audits add column if not exists score_visibility numeric;
@@ -150,6 +151,7 @@ update public.junction_audits j set
   score_turning = coalesce(j.score_turning, public.sow_num(j.audit_json #>> '{scores,j_turning}')),
   score_ramps = coalesce(j.score_ramps, public.sow_num(j.audit_json #>> '{scores,j_ramps}')),
   ramps_ramps = coalesce(j.ramps_ramps, public.sow_num(j.audit_json #>> '{subScores,j_ramps_ramps}')),
+  footpaths = coalesce(j.footpaths, j.audit_json->>'footpaths'),
   ramps_rails = coalesce(j.ramps_rails, public.sow_num(j.audit_json #>> '{subScores,j_ramps_rails}')),
   ramps_obstr = coalesce(j.ramps_obstr, public.sow_num(j.audit_json #>> '{subScores,j_ramps_obstr}')),
   score_visibility = coalesce(j.score_visibility, public.sow_num(j.audit_json #>> '{scores,j_visibility}')),
