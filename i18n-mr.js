@@ -2164,5 +2164,10 @@ window.SOW_I18N.mr = {
  "No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.": "खुणा नाहीत, पण शांत वस्तीतला चौक: कमी वाहतूक आणि स्पीड ब्रेकरमुळे वाहने हळू चालतात, म्हणून ओलांडणे सोपे आहे.",
  "No refuge island question: a crossing of two lanes or less doesn't need one.": "रेफ्युज आयलंडचा प्रश्न नाही: दोन किंवा कमी लेनच्या क्रॉसिंगला त्याची गरज नसते.",
  "Along the way means the side streets, lanes and building entrances you cross while walking along this road, like the side street at this junction. What matters is whether turning drivers slow down and give way to you.": "चालण्याच्या वाटेवर म्हणजे या रस्त्याच्या कडेने चालताना ओलांडाव्या लागणाऱ्या बाजूच्या गल्ल्या, लेन आणि इमारतींची प्रवेशद्वारे, जसे या चौकातील बाजूची गल्ली. महत्त्वाचे हे की वळणारे चालक हळू होऊन तुम्हाला जाऊ देतात का.",
-  "railings along kerbs": "सर्व कडांलगत रेलिंग"
+  "railings along kerbs": "सर्व कडांलगत रेलिंग",
+  "On the wide crossings: is there a safe place in the middle, big enough to wait on and protected from turning and U-turning vehicles?": "रुंद क्रॉसिंगवर: मध्ये थांबायला पुरेशी मोठी आणि वळणाऱ्या व U-टर्न घेणाऱ्या वाहनांपासून सुरक्षित जागा आहे का?",
+  "Big enough for a wheelchair, a pram or a group, with a raised kerb or nose that turning and U-turning vehicles cannot cut through.": "व्हीलचेअर, प्रॅम किंवा गटासाठी पुरेशी मोठी, आणि उंच कडा किंवा टोक असल्याने वळणारी व U-टर्न घेणारी वाहने त्यातून जाऊ शकत नाहीत.",
+  "Informal refuge, open to U-turns": "अनौपचारिक रेफ्युज, U-टर्नसाठी खुला",
+  "People wait in a divider gap, a painted median or at the end of the divider, but vehicles U-turn or turn through that spot, so it is not protected.": "लोक दुभाजकातील फटीत, रंगवलेल्या दुभाजकावर किंवा दुभाजकाच्या टोकाला थांबतात, पण वाहने त्याच जागेतून U-टर्न घेतात किंवा वळतात, त्यामुळे ती सुरक्षित नाही.",
+  "Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded, there is no refuge island, or the only place to wait in the middle is a divider gap that vehicles use for U-turns.": "क्रॉसिंग किंवा खुणा आहेत, पण चालक पादचाऱ्यांसाठी क्वचितच थांबतात; खुणा फिकट असू शकतात, आश्रय बेट नसते, किंवा मध्ये थांबायची एकमेव जागा म्हणजे वाहने U-टर्नसाठी वापरतात ती दुभाजकातील फट."
 };

@@ -1350,7 +1350,7 @@ const PARAMETERS = [
     levels: [
       { score: 100, title: '100 · Signalled, refuge island, drivers stop', criteria: 'Clear crossings with signals or traffic calming, a refuge island on wide roads, and drivers who stop for walkers.' },
       { score: 75, title: '75 · Marked crossing, refuge, traffic slows', criteria: 'Visible crossings, with a refuge island where needed; vehicles generally slow down for walkers.' },
-      { score: 50, title: '50 · Marked but un-enforced', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded or there is no refuge island.' },
+      { score: 50, title: '50 · Marked but un-enforced', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded, there is no refuge island, or the only place to wait in the middle is a divider gap that vehicles use for U-turns.' },
       { score: 25, title: '25 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast or turning traffic, or tight sightlines.' },
       { score: 0, title: '0 · Unsafe crossings', criteria: 'No safe way to cross, at a junction or mid-block: no crossing, no refuge, and heavy conflict with traffic.' }
     ]
@@ -13196,9 +13196,10 @@ const JUNCTION_PARAMETERS = [
         { id: 'd2', score: 70, title: 'Three or four lanes', criteria: 'A medium crossing on at least one arm.' },
         { id: 'd3', score: 35, title: 'Five or six lanes', criteria: 'A long crossing; slower walkers are exposed for a long time.' },
         { id: 'd0', score: 0, title: 'More than six lanes', criteria: 'A very long crossing in one go.' } ] },
-      { id: 'refuge', label: 'Refuge islands', showIf: ans => !!ans.lanes && ans.lanes !== 'd1', sub: 'On the wide crossings: is there an island in the middle, big enough and clear to wait on?', options: [
-        { id: 'f1', score: 100, title: 'Wide refuges, clear to wait on', criteria: 'Big enough for a wheelchair, a pram or a group, and out of the way of turning vehicles.' },
+      { id: 'refuge', label: 'Refuge islands', showIf: ans => !!ans.lanes && ans.lanes !== 'd1', sub: 'On the wide crossings: is there a safe place in the middle, big enough to wait on and protected from turning and U-turning vehicles?', options: [
+        { id: 'f1', score: 100, title: 'Wide refuges, clear to wait on', criteria: 'Big enough for a wheelchair, a pram or a group, with a raised kerb or nose that turning and U-turning vehicles cannot cut through.' },
         { id: 'f2', score: 60, title: 'Refuges, but small or partly blocked', criteria: 'Too narrow for a pram or a group, or partly blocked by poles or signs.' },
+        { id: 'f4', score: 40, title: 'Informal refuge, open to U-turns', criteria: 'People wait in a divider gap, a painted median or at the end of the divider, but vehicles U-turn or turn through that spot, so it is not protected.' },
         { id: 'f3', score: 25, title: 'Planted, fenced or taken over', criteria: 'The median is landscaped, railed off, or used for parking, vendors or poles, so you cannot wait on it.' },
         { id: 'f0', score: 0, title: 'No refuge on wide crossings', criteria: 'Nowhere to stop in the middle of a wide road.' },
         { id: 'fna', score: null, title: 'Not needed: short crossings only', criteria: 'No crossing is wide enough to need a refuge. Left out of the score.' } ] }

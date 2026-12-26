@@ -2164,5 +2164,10 @@ window.SOW_I18N.hi = {
  "No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.": "निशान नहीं, पर शांत मोहल्ले का चौराहा: कम ट्रैफ़िक और स्पीड ब्रेकर गाड़ियों को धीमा रखते हैं, इसलिए पार करना आसान है.",
  "No refuge island question: a crossing of two lanes or less doesn't need one.": "रिफ़्यूज आइलैंड का सवाल नहीं: दो या कम लेन की क्रॉसिंग को इसकी ज़रूरत नहीं.",
  "Along the way means the side streets, lanes and building entrances you cross while walking along this road, like the side street at this junction. What matters is whether turning drivers slow down and give way to you.": "रास्ते में का मतलब है इस सड़क के किनारे चलते हुए पार की जाने वाली साइड गलियाँ, लेन और इमारतों के प्रवेश-द्वार, जैसे इस चौराहे की साइड गली. ज़रूरी यह है कि मुड़ते ड्राइवर धीमे होकर आपको जाने देते हैं या नहीं.",
-  "railings along kerbs": "सभी किनारों पर रेलिंग"
+  "railings along kerbs": "सभी किनारों पर रेलिंग",
+  "On the wide crossings: is there a safe place in the middle, big enough to wait on and protected from turning and U-turning vehicles?": "चौड़ी क्रॉसिंग पर: क्या बीच में रुकने के लिए काफ़ी बड़ी और मुड़ने व U-टर्न लेने वाले वाहनों से सुरक्षित जगह है?",
+  "Big enough for a wheelchair, a pram or a group, with a raised kerb or nose that turning and U-turning vehicles cannot cut through.": "व्हीलचेयर, प्रैम या समूह के लिए काफ़ी बड़ी, और ऊँचे किनारे या सिरे की वजह से मुड़ने व U-टर्न लेने वाले वाहन उसमें से नहीं निकल सकते।",
+  "Informal refuge, open to U-turns": "अनौपचारिक रिफ़्यूज, U-टर्न के लिए खुला",
+  "People wait in a divider gap, a painted median or at the end of the divider, but vehicles U-turn or turn through that spot, so it is not protected.": "लोग डिवाइडर के गैप में, पेंट किए डिवाइडर पर या डिवाइडर के सिरे पर रुकते हैं, पर वाहन उसी जगह से U-टर्न लेते या मुड़ते हैं, इसलिए वह सुरक्षित नहीं है।",
+  "Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded, there is no refuge island, or the only place to wait in the middle is a divider gap that vehicles use for U-turns.": "क्रॉसिंग या निशान हैं, पर चालक पैदल चलने वालों के लिए शायद ही रुकते हैं; निशान फीके हो सकते हैं, शरण द्वीप नहीं होता, या बीच में रुकने की एकमात्र जगह डिवाइडर का वह गैप है जिसे वाहन U-टर्न के लिए इस्तेमाल करते हैं।"
 };
