@@ -5966,7 +5966,7 @@ function updateAuditLineSummaryDom() {
     } else if (pts.length === 1) {
       instrEl.textContent = 'Start placed. Tap along the road to follow its bends.';
     } else {
-      instrEl.textContent = isPinMode() ? 'Check the line follows the road you walked. Drag the A or B pin to adjust.' : 'Keep tapping to extend the route, or move on when it matches the road you walked.';
+      instrEl.textContent = isPinMode() ? 'Check the line follows your road; drag A or B to adjust.' : 'Keep tapping to extend the route, or move on when it matches the road you walked.';
     }
   }
 }
@@ -7467,8 +7467,8 @@ async function buildRouteFromAddresses() {
       const ri = byId('input-road-name'); if (ri) ri.value = roadName;
     }
     if (lastRouteCut) setAddrStatus(`Route drawn up to 1 km, the most one rating can cover, so B was moved to where it stops. Longer roads change along the way, and one score would hide their bad parts. Rate the rest of the road as a new stretch.`, 'warn');
-    else setAddrStatus(`Route drawn (${len} m)${hadLine ? ', replacing your earlier line' : ''}. Drag the A or B pin to adjust, or use Trace by hand under the map.`
-      + (ROUTE_DEBUG ? ` [debug: ${useOlaMaps() && !olaSearchBroken ? 'Ola' : 'OSRM'} · ${routeDebug.join(' · ')}]` : ''), len > 1500 ? 'warn' : 'ok');
+    // A drawn route speaks for itself (the line, its length and the instruction above); only debug output is shown here
+    else setAddrStatus(ROUTE_DEBUG ? `[debug: ${useOlaMaps() && !olaSearchBroken ? 'Ola' : 'OSRM'} · ${routeDebug.join(' · ')}]` : '');
   } else if (applyAddressRoute([s, e])) {
     setAddrStatus("Couldn't find a road route, so we drew a straight line. Use Trace by hand under the map to follow the road you walked.", 'warn');
   } else {
@@ -7874,10 +7874,9 @@ function renderLongRouteNote() {
   const len = isNew ? (computePathLengthMeters(getCurrentPathPoints()) || 0) : 0;
   const show = len > LONG_ROUTE_M;
   box.classList.toggle('hidden', !show);
-  box.innerHTML = show ? `<div class="rounded-xl border border-audit-line bg-gray-50 px-3.5 py-2.5 text-xs text-audit-slate">
-      <strong class="text-audit-ink">Long stretch (${len >= 1000 ? (len / 1000).toFixed(1) + ' km' : len + ' m'}).</strong>
-      Ratings are most useful for one block at a time, junction to junction, ideally under ${LONG_ROUTE_M} m. If conditions change along the way, consider rating it as separate stretches.
-    </div>` : '';
+  box.classList.toggle('inline-flex', show);
+  // A small tag beside the length; the advice is in its pop-up
+  box.innerHTML = show ? `<span class="inline-flex items-center rounded-full bg-amber-50 border border-amber-300 px-2 py-0.5 text-[11px] font-bold text-amber-800">Long stretch<button type="button" class="ctx-hint" data-hint="Ratings are most useful for one block at a time, junction to junction, ideally under ${LONG_ROUTE_M} m. If conditions change along the way, consider rating it as separate stretches." aria-label="About long stretches" onclick="showCtxHint(event, this)">i</button></span>` : '';
 }
 
 function syncAuditMapOverlays(fitToLine = false) {

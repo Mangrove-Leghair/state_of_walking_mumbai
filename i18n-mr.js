@@ -2135,4 +2135,8 @@ window.SOW_I18N.mr = {
  "Please choose a username without offensive words.": "कृपया आक्षेपार्ह शब्द नसलेले वापरकर्तानाव निवडा.",
  "Please remove offensive language from your note.": "कृपया तुमच्या टिपेतून आक्षेपार्ह भाषा काढा.",
  "Please choose a reviewer name without offensive words.": "कृपया आक्षेपार्ह शब्द नसलेले समीक्षकाचे नाव निवडा.",
+ "Long stretch": "लांब टप्पा",
+ "About long stretches": "लांब टप्प्यांबद्दल",
+ "Already rated": "आधीच रेट केलेले",
+ "Check the line follows your road; drag A or B to adjust.": "रेषा तुमच्या रस्त्यानुसार आहे का ते तपासा; बदलण्यासाठी A किंवा B ओढा.",
 };

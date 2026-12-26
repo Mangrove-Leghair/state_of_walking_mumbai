@@ -2135,4 +2135,8 @@ window.SOW_I18N.hi = {
  "Please choose a username without offensive words.": "कृपया बिना अपमानजनक शब्दों वाला यूज़रनेम चुनें.",
  "Please remove offensive language from your note.": "कृपया अपने नोट से अपमानजनक भाषा हटाएँ.",
  "Please choose a reviewer name without offensive words.": "कृपया बिना अपमानजनक शब्दों वाला समीक्षक का नाम चुनें.",
+ "Long stretch": "लंबा हिस्सा",
+ "About long stretches": "लंबे हिस्सों के बारे में",
+ "Already rated": "पहले से रेट किया गया",
+ "Check the line follows your road; drag A or B to adjust.": "जाँचें कि रेखा आपकी सड़क के साथ है; बदलने के लिए A या B खींचें.",
 };

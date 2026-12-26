@@ -1036,7 +1036,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261226m" />
+  <link rel="stylesheet" href="tailwind.css?v=20261226n" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1669,19 +1669,18 @@
                   <div id="live-route" class="hidden" aria-live="polite"></div>
 
                   <p id="addr-route-status" class="hidden text-[11px] font-semibold rounded-lg px-2.5 py-1.5"></p>
-                  <div id="long-route-note" class="hidden"></div>
                   <div id="overlap-warning" class="hidden"></div>
-                  <div id="existing-roads-legend" class="hidden items-center gap-2 text-[11px] text-audit-slate">
-                    <span class="inline-block w-6 h-1.5 rounded-full" style="background:#3B82F6;opacity:.6"></span>
-                    Blue lines are roads that are already rated. Trace yours along the road you walked.
-                  </div>
                   <div id="audit-line-map" class="h-[360px] sm:h-[320px] lg:h-[440px] rounded-xl border border-gray-300 overflow-hidden bg-gray-100"></div>
 
                   <!-- One slim row under the map: what's drawn, and the tools -->
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="text-xs text-audit-slate tabular-nums">
-                      <span id="line-length-display" class="font-bold text-audit-ink">—</span>
-                      <span id="stop-coord-display"></span>
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-audit-slate tabular-nums">
+                      <span><span id="line-length-display" class="font-bold text-audit-ink">—</span>
+                      <span id="stop-coord-display"></span></span>
+                      <span id="long-route-note" class="hidden"></span>
+                      <span id="existing-roads-legend" class="hidden items-center gap-1.5 text-[11px] text-audit-muted" title="Blue lines are roads that are already rated. Trace yours along the road you walked.">
+                        <span class="inline-block w-5 h-1.5 rounded-full" style="background:#3B82F6;opacity:.6" aria-hidden="true"></span>Already rated
+                      </span>
                     </div>
                     <div id="path-edit-controls" class="flex items-center gap-1 flex-wrap">
                       <button id="route-trace-btn" type="button" onclick="toggleTraceByHand()" aria-pressed="false" class="route-tool" title="Tap every bend yourself instead of using A and B pins">Trace by hand</button>
@@ -2507,7 +2506,7 @@
     </form>
   </div>
 
-  <script src="i18n.js?v=20261226m"></script>
-  <script src="app.js?v=20261226m"></script>
+  <script src="i18n.js?v=20261226n"></script>
+  <script src="app.js?v=20261226n"></script>
 </body>
 </html>
