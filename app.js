@@ -1104,6 +1104,7 @@ function getParameterLevels(paramDef, density = 'Medium Density') {
   if (paramDef.id === 'footpath') {
     return getWidthLevelsForDensity(density);
   }
+  if (paramDef.id === 'intersection') return crossingAcrossLevels(currentSession?.roadSize);
   return Array.isArray(paramDef.levels) ? paramDef.levels : [];
 }
 
@@ -1476,6 +1477,21 @@ function normalizeSafetyDetail(raw, legacyScore) {
     d.lighting = 'na';
   }
   return d;
+}
+
+// Crossing a road of two lanes or fewer: no refuge island is needed, and on a quiet street speed
+// breakers and light traffic can make crossing easy without any markings. Same scores as the wide-road
+// levels in PARAMETERS, so only the wording changes with the road size.
+const CROSSING_NARROW_LEVELS = [
+  { score: 100, title: '100 · Easy: traffic slow, drivers stop', criteria: 'A short crossing where vehicles are slow (signal, raised crossing or speed breakers) and drivers stop for walkers.' },
+  { score: 75, title: '75 · Marked crossing, or calm without one', criteria: 'A marked crossing where traffic slows, or a quiet street where speed breakers and light, slow traffic make crossing easy without markings.' },
+  { score: 50, title: '50 · Traffic rarely slows', criteria: 'Markings or not, drivers rarely slow down; you wait for a gap.' },
+  { score: 25, title: '25 · Fast traffic or poor sightlines', criteria: 'Vehicles move fast, or parked cars and bends hide oncoming traffic.' },
+  { score: 0, title: '0 · Unsafe to cross', criteria: 'Heavy, fast traffic and nowhere safe to cross.' }
+];
+const NARROW_ROAD_SIZES = ['lane', '2', 'pedestrian'];
+function crossingAcrossLevels(roadSize) {
+  return NARROW_ROAD_SIZES.includes(roadSize) ? CROSSING_NARROW_LEVELS : (PARAMETERS.find(p => p.id === 'intersection')?.levels || []);
 }
 
 // Crossing Safety has two halves, like Personal Safety: crossing the road (across) and crossing the
@@ -6570,7 +6586,7 @@ function renderReviewSummary() {
       detail = `Shade: <span class="text-audit-slate font-semibold">${escapeHtml(sh ? sh.label : 'Not picked')}</span>
         <span class="text-gray-300 mx-1">·</span>Places to rest: <span class="text-audit-slate font-semibold">${escapeHtml(re ? re.label : 'Not picked')}</span>`;
     } else if (p.id === 'intersection' && s.crossingDetail) {
-      const lv = (p.levels || []).find(l => l.score === s.crossingDetail.across);
+      const lv = crossingAcrossLevels(s.roadSize).find(l => l.score === s.crossingDetail.across);
       const lo = CROSSING_ALONG_OPTIONS.find(o => o.id === s.crossingDetail.along);
       detail = `Across the road: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span>
         <span class="text-gray-300 mx-1">·</span>Along the way: <span class="text-audit-slate font-semibold">${escapeHtml(lo ? lo.label : (s.crossingDetail.along === 'na' ? 'Not asked' : 'Not picked'))}</span>`;
@@ -9426,7 +9442,8 @@ function renderParameterCards() {
       optionsHtml = `
         ${pedestrianStreet ? '' : crossingWhereHtml()}
         <div class="rounded-xl border ${needAcross ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
-          ${subHead('1', 'Across the road', 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
+          ${subHead('1', 'Across the road', NARROW_ROAD_SIZES.includes(currentSession.roadSize) ? 'Getting from one side of this road to the other. On a road this narrow, no refuge island is needed.' : 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
+          ${crossingExplainerHtml('across')}
           <div role="radiogroup" aria-label="Across the road" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
             on: crossingDetail.across === l.score, disabled: false, onclick: `pickParamLevel('intersection', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria
           })).join('')}</div>
@@ -9434,6 +9451,7 @@ function renderParameterCards() {
         </div>
         <div class="rounded-xl border ${needAlong ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
           ${subHead('2', 'Along the way', 'Side streets, lanes and building entrances you cross while walking along this road. Kerb ramps are rated under Level & Step-free.', !!crossingDetail.along, needAlong)}
+          ${crossingExplainerHtml('along')}
           <div role="radiogroup" aria-label="Along the way" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${CROSSING_ALONG_OPTIONS.map(o => paramOptionButton({
             on: crossingDetail.along === o.id, disabled: false, onclick: `pickCrossingAlong('${o.id}')`, score: o.score, title: o.label, hint: o.criteria
           })).join('')}</div>
@@ -12208,7 +12226,7 @@ function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safe
     return `Shade: ${sh ? `${sh.label} (${sh.score})` : '-'} | Places to rest: ${re ? `${re.label} (${re.score})` : '-'}`;
   }
   if (paramDef.id === 'intersection' && sub && sub.crossingDetail && hasRecordedScore(sub.crossingDetail.across)) {
-    const acrossLvl = paramDef.levels.find(l => Number(l.score) === Number(sub.crossingDetail.across));
+    const acrossLvl = crossingAcrossLevels(sub.roadSize).find(l => Number(l.score) === Number(sub.crossingDetail.across));
     const along = CROSSING_ALONG_OPTIONS.find(o => o.id === sub.crossingDetail.along);
     const alongTxt = !along ? 'not assessed' : (along.score === null ? along.label : `${along.label} (${along.score})`);
     return `Across the road: ${acrossLvl ? acrossLvl.title : sub.crossingDetail.across} | Along the way: ${alongTxt}`;
@@ -13178,7 +13196,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'd2', score: 70, title: 'Three or four lanes', criteria: 'A medium crossing on at least one arm.' },
         { id: 'd3', score: 35, title: 'Five or six lanes', criteria: 'A long crossing; slower walkers are exposed for a long time.' },
         { id: 'd0', score: 0, title: 'More than six lanes', criteria: 'A very long crossing in one go.' } ] },
-      { id: 'refuge', label: 'Refuge islands', sub: 'On the wide crossings: is there an island in the middle, big enough and clear to wait on?', options: [
+      { id: 'refuge', label: 'Refuge islands', showIf: ans => !!ans.lanes && ans.lanes !== 'd1', sub: 'On the wide crossings: is there an island in the middle, big enough and clear to wait on?', options: [
         { id: 'f1', score: 100, title: 'Wide refuges, clear to wait on', criteria: 'Big enough for a wheelchair, a pram or a group, and out of the way of turning vehicles.' },
         { id: 'f2', score: 60, title: 'Refuges, but small or partly blocked', criteria: 'Too narrow for a pram or a group, or partly blocked by poles or signs.' },
         { id: 'f3', score: 25, title: 'Planted, fenced or taken over', criteria: 'The median is landscaped, railed off, or used for parking, vendors or poles, so you cannot wait on it.' },
@@ -13192,6 +13210,7 @@ const JUNCTION_PARAMETERS = [
       { id: 'zebra', label: 'Zebra crossings', sub: 'Clear, high-contrast zebra markings on each road that meets here.', options: [
         { id: 'z1', score: 100, title: 'Clear zebra on every arm', criteria: 'Fresh, bright markings on every road that meets here.' },
         { id: 'z2', score: 70, title: 'On most arms', criteria: 'One arm is missing a crossing, or one is badly worn.' },
+        { id: 'z4', score: 70, title: 'Unmarked, but quiet and slow', criteria: 'No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.' },
         { id: 'z3', score: 35, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
         { id: 'z0', score: 0, title: 'None', criteria: 'No marked crossings: people cross wherever they can.' } ] },
       { id: 'desire', label: 'Where people walk', sub: 'Are the crossings on the direct routes people take?', options: [
@@ -13283,10 +13302,12 @@ const JUNCTION_WEIGHT_TOTAL = JUNCTION_PARAMETERS.filter(p => !p.forTypes || p.f
 function jnApplies(pm, rec) { return !pm.forTypes || pm.forTypes.includes(rec?.junctionType); }
 function jnParamsFor(rec) { return JUNCTION_PARAMETERS.filter(pm => jnApplies(pm, rec)); }
 // Score of a question with parts: average of the parts answered with a score; undefined until all parts are answered
+function jnPartShown(pt, ans) { return !pt.showIf || pt.showIf(ans || {}); }
 function jnPartsScore(pm, ans) {
   if (!pm.parts) return undefined;
   const vals = [];
   for (const pt of pm.parts) {
+    if (!jnPartShown(pt, ans)) continue;  // e.g. no refuge question for a two-lane crossing
     const o = pt.options.find(x => x.id === ans?.[pt.id]);
     if (!o) return undefined;
     if (o.score !== null) vals.push(o.score);
@@ -13297,7 +13318,7 @@ function jnPartsScore(pm, ans) {
 function jnAnswerText(pm, rec) {
   if (pm.parts) {
     const ans = rec?.parts?.[pm.id];
-    const bits = pm.parts.map(pt => { const o = pt.options.find(x => x.id === ans?.[pt.id]); return o ? `${pt.label}: ${o.title}` : null; }).filter(Boolean);
+    const bits = pm.parts.filter(pt => jnPartShown(pt, ans)).map(pt => { const o = pt.options.find(x => x.id === ans?.[pt.id]); return o ? `${pt.label}: ${o.title}` : null; }).filter(Boolean);
     if (pm.id === 'j_signal' && rec?.timing) {
       if (hasRecordedScore(rec.timing.waitSec)) bits.push(`Measured wait: ${rec.timing.waitSec} s`);
       if (hasRecordedScore(rec.timing.greenSec)) bits.push(`Measured walk time: ${rec.timing.greenSec} s`);
@@ -13316,7 +13337,7 @@ function jnScoreColumns(rec) {
     const v = rec?.scores?.[pm.id];
     out[`score_${JN_COL(pm.id)}`] = jnApplies(pm, rec) && hasRecordedScore(v) ? Number(v) : null;
     (pm.parts || []).forEach(pt => {
-      const o = jnApplies(pm, rec) ? pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]) : null;
+      const o = jnApplies(pm, rec) && jnPartShown(pt, rec?.parts?.[pm.id]) ? pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]) : null;
       out[`${JN_COL(pm.id)}_${pt.id}`] = o && o.score !== null ? o.score : null;
     });
   });
@@ -13330,7 +13351,7 @@ function jnSubScores(rec) {
   const out = {};
   JUNCTION_PARAMETERS.forEach(pm => {
     if (!pm.parts || !jnApplies(pm, rec)) return;
-    pm.parts.forEach(pt => { const o = pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]); out[`${pm.id}_${pt.id}`] = o ? o.score : null; });
+    pm.parts.forEach(pt => { const o = jnPartShown(pt, rec?.parts?.[pm.id]) ? pt.options.find(x => x.id === rec?.parts?.[pm.id]?.[pt.id]) : null; out[`${pm.id}_${pt.id}`] = o ? o.score : null; });
   });
   if (rec?.junctionType === 'signal' && rec?.timing) { out.j_signal_wait_seconds = rec.timing.waitSec ?? null; out.j_signal_walk_seconds = rec.timing.greenSec ?? null; }
   return out;
@@ -14070,6 +14091,57 @@ function jnTiming(field, v) {
 function jnChange(id) { jnExpanded.add(id); renderJunctionParams(); }
 function jnNote(id, v) { junctionSession.notes[id] = v; jnMarkDirty(); }
 
+// Small drawings under "What does this mean?" for the two halves of Crossing Safety
+function crossingExplainerHtml(kind) {
+  const across = kind === 'across';
+  // Both drawings share one layout: a main road running left to right, with a footpath on each side
+  const base = `<rect x="0" y="0" width="240" height="170" fill="#E5E7EB"/>
+      <rect x="0" y="50" width="240" height="16" fill="#F3F4F6"/><rect x="0" y="114" width="240" height="16" fill="#F3F4F6"/>
+      <rect x="0" y="66" width="240" height="48" fill="#4B5563"/>`;
+  const centreLine = (from, to) => `<line x1="${from}" y1="90" x2="${to}" y2="90" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>`;
+  const svg = across ? `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a main road seen from above: a zebra crossing goes from the footpath on one side to the footpath on the other, through a refuge island in the middle.">
+      ${base}${centreLine(0, 240)}
+      ${[0, 1, 2, 3, 4].map(i => `<rect x="${104 + i * 7}" y="68" width="4" height="17" fill="#fff"/><rect x="${104 + i * 7}" y="95" width="4" height="17" fill="#fff"/>`).join('')}
+      <rect x="96" y="85" width="48" height="10" rx="3" fill="#A3E635" stroke="#4D7C0F" stroke-width="1"/>
+      <path d="M120 30 L120 146" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="5 3"/>
+      <path d="M114 140 L120 148 L126 140" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="120" cy="26" r="5" fill="#111827"/>
+      <text x="8" y="62" font-size="8" font-weight="700" fill="#6B7280">footpath</text>
+      <text x="8" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">main road</text>
+      <text x="150" y="80" font-size="8.5" font-weight="800" fill="#FDE68A">zebra</text>
+      <text x="150" y="104" font-size="8.5" font-weight="800" fill="#D9F99D">refuge island</text>
+      <text x="128" y="160" font-size="9" font-weight="800" fill="#0F766E">across the road</text>
+    </svg>` : `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way junction seen from above: the same main road with a side street crossing it. Walking along the footpath, you cross the side street on a raised crossing at footpath level, while a car turning into the side street waits.">
+      ${base}
+      <rect x="112" y="0" width="40" height="170" fill="#4B5563"/>
+      <rect x="98" y="0" width="14" height="50" fill="#F3F4F6"/><rect x="152" y="0" width="14" height="50" fill="#F3F4F6"/>
+      <rect x="98" y="130" width="14" height="40" fill="#F3F4F6"/><rect x="152" y="130" width="14" height="40" fill="#F3F4F6"/>
+      ${centreLine(0, 112)}${centreLine(152, 240)}
+      <line x1="132" y1="0" x2="132" y2="50" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
+      <line x1="132" y1="130" x2="132" y2="170" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
+      <rect x="112" y="50" width="40" height="16" fill="#FCD34D"/>
+      ${[0, 1, 2, 3, 4, 5].map(i => `<rect x="${115 + i * 6}" y="52" width="3" height="12" fill="#fff"/>`).join('')}
+      <rect x="62" y="71" width="20" height="11" rx="3" fill="#DC2626"/>
+      <path d="M84 76 C110 76 120 72 121 36" fill="none" stroke="#DC2626" stroke-width="2" stroke-dasharray="3 2"/>
+      <path d="M117 41 L121 34 L125 41" fill="none" stroke="#DC2626" stroke-width="2"/>
+      <path d="M10 58 L226 58" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="5 3"/>
+      <path d="M220 52 L228 58 L220 64" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
+      <circle cx="8" cy="58" r="5" fill="#111827"/>
+      <text x="168" y="104" font-size="8.5" font-weight="800" fill="#F3F4F6">main road</text>
+      <text x="156" y="20" font-size="8.5" font-weight="800" fill="#374151">side street</text>
+      <text x="170" y="36" font-size="8.5" font-weight="800" fill="#B45309">footpath</text>
+      <text x="170" y="46" font-size="8.5" font-weight="800" fill="#B45309">carries on</text>
+      <text x="8" y="150" font-size="9" font-weight="800" fill="#0F766E">along the way</text>
+    </svg>`;
+  const text = across
+    ? 'Across the road means getting from one footpath to the other: at a zebra, a signal, or wherever people cross between junctions. On roads wider than two lanes, a refuge island in the middle lets people cross one direction of traffic at a time.'
+    : 'Along the way means the side streets, lanes and building entrances you cross while walking along this road. The best ones keep the footpath level and unbroken across the opening, so turning drivers slow down and give way.';
+  return `<details class="mt-2 mb-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
+      <summary class="cursor-pointer text-xs font-extrabold text-audit-ink list-none flex items-center gap-1.5"><span class="inline-flex w-4 h-4 rounded-full bg-audit-ink text-audit-accent text-[10px] items-center justify-center">?</span>What does this mean?</summary>
+      <div class="mt-2 flex flex-col sm:flex-row gap-3 items-start">${svg}<p class="text-xs leading-relaxed text-audit-slate">${escapeHtml(text)}</p></div>
+    </details>`;
+}
+
 // "What's a desire line?" with a small drawing: the zebra off to one side, and the path people take
 function desireLineExplainerHtml(pm) {
   return `<details class="mt-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 group">
@@ -14100,12 +14172,14 @@ function desireLineExplainerHtml(pm) {
 
 function jnPartsHtml(pm, s) {
   const ans = (s.parts && s.parts[pm.id]) || {};
-  const answeredCount = pm.parts.filter(pt => ans[pt.id]).length;
-  const html = pm.parts.map((pt, i) => {
+  const shown = pm.parts.filter(pt => jnPartShown(pt, ans));
+  const answeredCount = shown.filter(pt => ans[pt.id]).length;
+  const hiddenNote = pm.id === 'j_distance' && ans.lanes === 'd1' ? '<p class="text-[11px] text-audit-muted mt-2">No refuge island question: a crossing of two lanes or less doesn\'t need one.</p>' : '';
+  const html = shown.map((pt, i) => {
     const cur = ans[pt.id];
     const sel = pt.options.find(o => o.id === cur);
     const needed = answeredCount > 0 && !cur;
-    return `<div class="rounded-xl border ${needed ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${i < pm.parts.length - 1 ? 'mb-3' : ''}">
+    return `<div class="rounded-xl border ${needed ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${i < shown.length - 1 ? 'mb-3' : ''}">
         <div class="mb-2"><div class="flex items-center gap-2">
           <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${cur ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${cur ? '✓' : i + 1}</span>
           <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${escapeHtml(pt.label)}</span>
@@ -14128,8 +14202,8 @@ function jnPartsHtml(pm, s) {
       </div>
       <p class="text-[11px] text-audit-muted mt-2">Saved with the rating; the score comes from the choices above.</p>
     </div>` : '';
-  const prompt = answeredCount === 0 ? `Answer all ${pm.parts.length} parts. The score is their average.` : answeredCount < pm.parts.length ? `${pm.parts.length - answeredCount} more to pick.` : '';
-  return html + timing + (prompt ? `<p class="text-[11px] text-audit-muted mt-2">${prompt}</p>` : '');
+  const prompt = answeredCount === 0 ? `Answer all ${shown.length} parts. The score is their average.` : answeredCount < shown.length ? `${shown.length - answeredCount} more to pick.` : '';
+  return html + hiddenNote + timing + (prompt ? `<p class="text-[11px] text-audit-muted mt-2">${prompt}</p>` : '');
 }
 
 function renderJunctionParams() {
