@@ -14096,31 +14096,33 @@ function crossingExplainerHtml(kind) {
   const across = kind === 'across';
   // Both drawings share one layout: a main road running left to right, with a footpath on each side
   const base = `<rect x="0" y="0" width="240" height="170" fill="#E5E7EB"/>
-      <rect x="0" y="50" width="240" height="16" fill="#F3F4F6"/><rect x="0" y="114" width="240" height="16" fill="#F3F4F6"/>
-      <rect x="0" y="66" width="240" height="48" fill="#4B5563"/>`;
+      <rect x="0" y="50" width="240" height="16" fill="#C3C8D0"/><rect x="0" y="114" width="240" height="16" fill="#C3C8D0"/>
+      <rect x="0" y="66" width="240" height="48" fill="#4B5563"/>
+      <line x1="0" y1="66" x2="240" y2="66" stroke="#9CA3AF" stroke-width="1.2"/><line x1="0" y1="114" x2="240" y2="114" stroke="#9CA3AF" stroke-width="1.2"/>`;
   const centreLine = (from, to) => `<line x1="${from}" y1="90" x2="${to}" y2="90" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>`;
   const svg = across ? `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a main road seen from above: a zebra crossing goes from the footpath on one side to the footpath on the other, through a refuge island in the middle.">
       ${base}${centreLine(0, 240)}
-      ${[0, 1, 2, 3, 4].map(i => `<rect x="${104 + i * 7}" y="68" width="4" height="17" fill="#fff"/><rect x="${104 + i * 7}" y="95" width="4" height="17" fill="#fff"/>`).join('')}
+      ${[68, 74, 80, 98, 104, 110].map(y => `<rect x="102" y="${y}" width="36" height="3" fill="#fff"/>`).join('')}
       <rect x="96" y="85" width="48" height="10" rx="3" fill="#A3E635" stroke="#4D7C0F" stroke-width="1"/>
       <path d="M120 30 L120 146" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="5 3"/>
       <path d="M114 140 L120 148 L126 140" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
       <circle cx="120" cy="26" r="5" fill="#111827"/>
-      <text x="8" y="62" font-size="8" font-weight="700" fill="#6B7280">footpath</text>
+      <text x="8" y="61" font-size="8" font-weight="800" fill="#374151">footpath</text>
       <text x="8" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">main road</text>
-      <text x="150" y="80" font-size="8.5" font-weight="800" fill="#FDE68A">zebra</text>
+      <text x="150" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">zebra</text>
       <text x="150" y="104" font-size="8.5" font-weight="800" fill="#D9F99D">refuge island</text>
       <text x="128" y="160" font-size="9" font-weight="800" fill="#0F766E">across the road</text>
-    </svg>` : `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way junction seen from above: the same main road with a side street crossing it. Walking along the footpath, you cross the side street on a raised crossing at footpath level, while a car turning into the side street waits.">
+    </svg>` : `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way junction seen from above: the same main road with a side street crossing it. Walking along the footpath, you cross the side street on a zebra, while a car turning into the side street waits.">
       ${base}
       <rect x="112" y="0" width="40" height="170" fill="#4B5563"/>
-      <rect x="98" y="0" width="14" height="50" fill="#F3F4F6"/><rect x="152" y="0" width="14" height="50" fill="#F3F4F6"/>
-      <rect x="98" y="130" width="14" height="40" fill="#F3F4F6"/><rect x="152" y="130" width="14" height="40" fill="#F3F4F6"/>
+      <rect x="98" y="0" width="14" height="50" fill="#C3C8D0"/><rect x="152" y="0" width="14" height="50" fill="#C3C8D0"/>
+      <rect x="98" y="130" width="14" height="40" fill="#C3C8D0"/><rect x="152" y="130" width="14" height="40" fill="#C3C8D0"/>
+      <line x1="112" y1="0" x2="112" y2="50" stroke="#9CA3AF" stroke-width="1.2"/><line x1="152" y1="0" x2="152" y2="50" stroke="#9CA3AF" stroke-width="1.2"/>
+      <line x1="112" y1="130" x2="112" y2="170" stroke="#9CA3AF" stroke-width="1.2"/><line x1="152" y1="130" x2="152" y2="170" stroke="#9CA3AF" stroke-width="1.2"/>
       ${centreLine(0, 112)}${centreLine(152, 240)}
       <line x1="132" y1="0" x2="132" y2="50" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
       <line x1="132" y1="130" x2="132" y2="170" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
-      <rect x="112" y="50" width="40" height="16" fill="#FCD34D"/>
-      ${[0, 1, 2, 3, 4, 5].map(i => `<rect x="${115 + i * 6}" y="52" width="3" height="12" fill="#fff"/>`).join('')}
+      ${[0, 1, 2, 3, 4].map(i => `<rect x="${114 + i * 8}" y="51" width="4" height="14" fill="#fff"/>`).join('')}
       <rect x="62" y="71" width="20" height="11" rx="3" fill="#DC2626"/>
       <path d="M84 76 C110 76 120 72 121 36" fill="none" stroke="#DC2626" stroke-width="2" stroke-dasharray="3 2"/>
       <path d="M117 41 L121 34 L125 41" fill="none" stroke="#DC2626" stroke-width="2"/>
@@ -14129,13 +14131,12 @@ function crossingExplainerHtml(kind) {
       <circle cx="8" cy="58" r="5" fill="#111827"/>
       <text x="168" y="104" font-size="8.5" font-weight="800" fill="#F3F4F6">main road</text>
       <text x="156" y="20" font-size="8.5" font-weight="800" fill="#374151">side street</text>
-      <text x="170" y="36" font-size="8.5" font-weight="800" fill="#B45309">footpath</text>
-      <text x="170" y="46" font-size="8.5" font-weight="800" fill="#B45309">carries on</text>
+      <text x="170" y="44" font-size="8.5" font-weight="800" fill="#374151">zebra</text>
       <text x="8" y="150" font-size="9" font-weight="800" fill="#0F766E">along the way</text>
     </svg>`;
   const text = across
     ? 'Across the road means getting from one footpath to the other: at a zebra, a signal, or wherever people cross between junctions. On roads wider than two lanes, a refuge island in the middle lets people cross one direction of traffic at a time.'
-    : 'Along the way means the side streets, lanes and building entrances you cross while walking along this road. The best ones keep the footpath level and unbroken across the opening, so turning drivers slow down and give way.';
+    : 'Along the way means the side streets, lanes and building entrances you cross while walking along this road, like the side street at this junction. What matters is whether turning drivers slow down and give way to you.';
   return `<details class="mt-2 mb-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
       <summary class="cursor-pointer text-xs font-extrabold text-audit-ink list-none flex items-center gap-1.5"><span class="inline-flex w-4 h-4 rounded-full bg-audit-ink text-audit-accent text-[10px] items-center justify-center">?</span>What does this mean?</summary>
       <div class="mt-2 flex flex-col sm:flex-row gap-3 items-start">${svg}<p class="text-xs leading-relaxed text-audit-slate">${escapeHtml(text)}</p></div>
@@ -14143,6 +14144,33 @@ function crossingExplainerHtml(kind) {
 }
 
 // "What's a desire line?" with a small drawing: the zebra off to one side, and the path people take
+// Railings along every kerb of the desire-line drawing: a black double rail with square posts,
+// open only where a zebra meets the footpath. Each arm has a zebra set back the same distance.
+function desireRailings() {
+  const C = '#111827';
+  const rail = (x0, y0, x1, y1, ox, oy) => {          // one straight run; (ox, oy) points onto the footpath
+    const len = Math.hypot(x1 - x0, y1 - y0); if (len < 4) return '';
+    let d = `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="${C}" stroke-width="1.2"/>`
+          + `<line x1="${x0 + ox * 3.5}" y1="${y0 + oy * 3.5}" x2="${x1 + ox * 3.5}" y2="${y1 + oy * 3.5}" stroke="${C}" stroke-width="1.2"/>`;
+    const n = Math.max(1, Math.round(len / 10));
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, x = x0 + (x1 - x0) * t + ox * 1.75, y = y0 + (y1 - y0) * t + oy * 1.75;
+      d += `<rect x="${(x - 1.6).toFixed(1)}" y="${(y - 1.6).toFixed(1)}" width="3.2" height="3.2" fill="${C}"/>`;
+    }
+    return d;
+  };
+  // runs with the zebra openings cut out: along x (horizontal kerb) or along y (vertical kerb)
+  const hRun = (a, b, y, oy, gap) => rail(a, y, gap[0], y, 0, oy) + rail(gap[1], y, b, y, 0, oy);
+  const vRun = (a, b, x, ox, gap) => rail(x, a, x, gap[0], ox, 0) + rail(x, gap[1], x, b, ox, 0);
+  const L = [6, 32], R = [198, 224], T = [0, 26], B = [144, 170];   // the four zebra openings
+  return [
+    hRun(0, 90, 60, -1, L), hRun(140, 240, 60, -1, R),
+    hRun(0, 90, 110, 1, L), hRun(140, 240, 110, 1, R),
+    vRun(0, 60, 90, -1, T), vRun(110, 170, 90, -1, B),
+    vRun(0, 60, 140, 1, T), vRun(110, 170, 140, 1, B)
+  ].join('');
+}
+
 function desireLineExplainerHtml(pm) {
   return `<details class="mt-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 group">
       <summary class="cursor-pointer text-xs font-extrabold text-audit-ink list-none flex items-center gap-1.5"><span class="inline-flex w-4 h-4 rounded-full bg-audit-ink text-audit-accent text-[10px] items-center justify-center">?</span>What's a desire line?</summary>
@@ -14150,20 +14178,24 @@ function desireLineExplainerHtml(pm) {
         <svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way intersection: the zebra crossing is set back far from the corner, so people cross straight at the corner instead, along the desire line.">
           <rect x="0" y="0" width="240" height="170" fill="#E5E7EB"/>
           <rect x="0" y="62" width="240" height="46" fill="#4B5563"/>
+          <rect x="0" y="52" width="240" height="10" fill="#C3C8D0"/><rect x="0" y="108" width="240" height="10" fill="#C3C8D0"/>
+          <rect x="82" y="0" width="10" height="170" fill="#C3C8D0"/><rect x="138" y="0" width="10" height="170" fill="#C3C8D0"/>
+          <rect x="0" y="62" width="240" height="46" fill="#4B5563"/>
           <rect x="92" y="0" width="46" height="170" fill="#4B5563"/>
+          <g stroke="#9CA3AF" stroke-width="1.2"><line x1="0" y1="62" x2="92" y2="62"/><line x1="138" y1="62" x2="240" y2="62"/><line x1="0" y1="108" x2="92" y2="108"/><line x1="138" y1="108" x2="240" y2="108"/>
+          <line x1="92" y1="0" x2="92" y2="62"/><line x1="138" y1="0" x2="138" y2="62"/><line x1="92" y1="108" x2="92" y2="170"/><line x1="138" y1="108" x2="138" y2="170"/></g>
           <line x1="0" y1="85" x2="92" y2="85" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
           <line x1="138" y1="85" x2="240" y2="85" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
           <line x1="115" y1="0" x2="115" y2="62" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
           <line x1="115" y1="108" x2="115" y2="170" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>
-          ${[0, 1, 2, 3, 4].map(i => `<rect x="205" y="${65 + i * 9}" width="22" height="5" fill="#fff"/>`).join('')}
-          <line x1="140" y1="110" x2="198" y2="110" stroke="#B45309" stroke-width="2.5"/>
-          ${[0, 1, 2, 3, 4, 5, 6].map(i => `<line x1="${143 + i * 9}" y1="110" x2="${143 + i * 9}" y2="114" stroke="#B45309" stroke-width="1.5"/>`).join('')}
-          <path d="M150 48 L216 48 L216 120 L150 120" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
+          ${[0, 1, 2, 3, 4].map(i => `<rect x="9" y="${65 + i * 9}" width="20" height="5" fill="#fff"/><rect x="201" y="${65 + i * 9}" width="20" height="5" fill="#fff"/><rect x="${95 + i * 9}" y="3" width="5" height="20" fill="#fff"/><rect x="${95 + i * 9}" y="147" width="5" height="20" fill="#fff"/>`).join('')}
+          ${desireRailings()}
+          <path d="M150 48 L211 48 L211 120 L150 120" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
           <path d="M150 48 L150 120" fill="none" stroke="#DC2626" stroke-width="2.5" stroke-dasharray="5 4"/>
           <circle cx="150" cy="42" r="5" fill="#111827"/><circle cx="150" cy="126" r="5" fill="#111827"/>
-          <text x="154" y="98" font-size="9" font-weight="800" fill="#FECACA">desire line</text>
+          <text x="146" y="98" text-anchor="end" font-size="9" font-weight="800" fill="#FECACA">desire line</text>
           <text x="160" y="40" font-size="8.5" font-weight="800" fill="#0F766E">detour to zebra</text>
-          <text x="160" y="142" font-size="8" font-weight="700" fill="#B45309">railing along kerb</text>
+          <text x="152" y="138" font-size="8" font-weight="700" fill="#111827">railings along kerbs</text>
         </svg>
         <p class="text-xs leading-relaxed text-audit-slate">${escapeHtml(pm.explain)}</p>
       </div>

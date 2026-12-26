@@ -2163,4 +2163,6 @@ window.SOW_I18N.mr = {
  "Unmarked, but quiet and slow": "खुणा नाहीत, पण शांत आणि हळू",
  "No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.": "खुणा नाहीत, पण शांत वस्तीतला चौक: कमी वाहतूक आणि स्पीड ब्रेकरमुळे वाहने हळू चालतात, म्हणून ओलांडणे सोपे आहे.",
  "No refuge island question: a crossing of two lanes or less doesn't need one.": "रेफ्युज आयलंडचा प्रश्न नाही: दोन किंवा कमी लेनच्या क्रॉसिंगला त्याची गरज नसते.",
+ "Along the way means the side streets, lanes and building entrances you cross while walking along this road, like the side street at this junction. What matters is whether turning drivers slow down and give way to you.": "चालण्याच्या वाटेवर म्हणजे या रस्त्याच्या कडेने चालताना ओलांडाव्या लागणाऱ्या बाजूच्या गल्ल्या, लेन आणि इमारतींची प्रवेशद्वारे, जसे या चौकातील बाजूची गल्ली. महत्त्वाचे हे की वळणारे चालक हळू होऊन तुम्हाला जाऊ देतात का.",
+  "railings along kerbs": "सर्व कडांलगत रेलिंग"
 };

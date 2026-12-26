@@ -2163,4 +2163,6 @@ window.SOW_I18N.hi = {
  "Unmarked, but quiet and slow": "निशान नहीं, पर शांत और धीमा",
  "No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.": "निशान नहीं, पर शांत मोहल्ले का चौराहा: कम ट्रैफ़िक और स्पीड ब्रेकर गाड़ियों को धीमा रखते हैं, इसलिए पार करना आसान है.",
  "No refuge island question: a crossing of two lanes or less doesn't need one.": "रिफ़्यूज आइलैंड का सवाल नहीं: दो या कम लेन की क्रॉसिंग को इसकी ज़रूरत नहीं.",
+ "Along the way means the side streets, lanes and building entrances you cross while walking along this road, like the side street at this junction. What matters is whether turning drivers slow down and give way to you.": "रास्ते में का मतलब है इस सड़क के किनारे चलते हुए पार की जाने वाली साइड गलियाँ, लेन और इमारतों के प्रवेश-द्वार, जैसे इस चौराहे की साइड गली. ज़रूरी यह है कि मुड़ते ड्राइवर धीमे होकर आपको जाने देते हैं या नहीं.",
+  "railings along kerbs": "सभी किनारों पर रेलिंग"
 };
