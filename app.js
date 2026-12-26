@@ -1654,8 +1654,8 @@ function subScoresOf(sub) {
     crossing_along: optScore(CROSSING_ALONG_OPTIONS, cd.along),
     shade_cover: optScore(SHADE_PART_OPTIONS, sd.shade),
     shade_rest: optScore(REST_PART_OPTIONS, sd.rest),
-    level_ramps: optScore(LEVEL_RAMP_OPTIONS, ld.ramps),
-    level_path: optScore(LEVEL_PATH_OPTIONS, ld.path),
+    level_ramps: sub.widthBandCode === 'none' ? null : optScore(LEVEL_RAMP_OPTIONS, ld.ramps),
+    level_path: sub.widthBandCode === 'none' ? null : optScore(LEVEL_PATH_OPTIONS, ld.path),
     access_wheels: optScore(ACCESS_MOVE_OPTIONS, ad.move),
     access_sight: optScore(ACCESS_SIGHT_OPTIONS, ad.sight),
     crossing_where: sub.crossingWhere || null,
@@ -2448,7 +2448,7 @@ function createBlankSession(options = {}) {
     : normalizeAccessDetail(null, hasRecordedScore(opts.scores?.accessibility) ? opts.scores.accessibility : null);
   if (hasRecordedScore(computeAccessScore(accessDetail))) mergedScores.accessibility = computeAccessScore(accessDetail);
   const levelDetail = normalizeLevelDetail(opts.levelDetail);
-  mergedScores.level = computeLevelScore(levelDetail);
+  mergedScores.level = opts.widthBandCode === 'none' ? null : computeLevelScore(levelDetail);
 
   return {
     submissionId: primaryId,
@@ -2582,7 +2582,7 @@ function normalizeSubmission(raw) {
       scores.accessibility = computeAccessScore(accessDetail);
     } else if (p.id === 'level') {
       levelDetail = normalizeLevelDetail(raw.levelDetail);
-      scores.level = computeLevelScore(levelDetail);
+      scores.level = (raw.widthBandCode === 'none' || raw.noFootpath) ? null : computeLevelScore(levelDetail);
     } else {
       const validScores = getParameterLevels(p, density).map(l => l.score);
       const rawScore = raw.scores?.[p.id] ?? raw.params?.[p.id]?.score;
@@ -6553,8 +6553,8 @@ function renderReviewSummary() {
         <span class="text-gray-300 mx-1">·</span>Eyes on street: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span>`;
     } else if (p.id === 'level' && s.levelDetail && (s.levelDetail.ramps || s.levelDetail.path)) {
       const r = LEVEL_RAMP_OPTIONS.find(o => o.id === s.levelDetail.ramps), pth = LEVEL_PATH_OPTIONS.find(o => o.id === s.levelDetail.path);
-      detail = `Kerb ramps: <span class="text-audit-slate font-semibold">${escapeHtml(r ? r.label : 'Not picked')}</span>
-        <span class="text-gray-300 mx-1">·</span>Along the footpath: <span class="text-audit-slate font-semibold">${escapeHtml(pth ? pth.label : 'Not picked')}</span>`;
+      detail = `On the footpath: <span class="text-audit-slate font-semibold">${escapeHtml(pth ? pth.label : 'Not picked')}</span>
+        <span class="text-gray-300 mx-1">·</span>At crossings: <span class="text-audit-slate font-semibold">${escapeHtml(r ? r.label : 'Not picked')}</span>`;
     } else if (p.id === 'accessibility' && s.accessDetail && (s.accessDetail.move || s.accessDetail.sight)) {
       const a = ACCESS_MOVE_OPTIONS.find(o => o.id === s.accessDetail.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === s.accessDetail.sight);
       const who = (s.accessChecked || []).map(id => (ACCESS_CHECKED.find(o => o.id === id) || {}).label).filter(Boolean);
@@ -8550,7 +8550,7 @@ function pickShadePartNow(field, id) {
 
 function pickLevelPart(field, id) { withParamFlow('level', () => pickLevelPartNow(field, id)); }
 function pickLevelPartNow(field, id) {
-  if (isSessionReadOnly() || !currentSession) return;
+  if (isSessionReadOnly() || !currentSession || currentSession.noFootpath) return;
   markAuditFormDirty();
   if (!currentSession.levelDetail) currentSession.levelDetail = { ramps: null, path: null };
   const d = currentSession.levelDetail;
@@ -8604,6 +8604,7 @@ function updateParameterScore(paramId, rawVal) {
       if (currentSession.noFootpath) currentSession.scores.continuity = null;
       currentSession.widthBandCode = null;
       currentSession.noFootpath = false;
+      currentSession.scores.level = computeLevelScore(currentSession.levelDetail);
     }
   } else if (paramId === 'footpath') {
     if (currentSession.pedestrianStreet) return;
@@ -8619,6 +8620,8 @@ function updateParameterScore(paramId, rawVal) {
     // No footpath: continuity is 0. Going back to a real width clears that automatic 0.
     if (currentSession.noFootpath) currentSession.scores.continuity = 0;
     else if (wasNone) currentSession.scores.continuity = null;
+    // No footpath: no kerbs or footpath levels to judge, so Level & Step-free is left out of the score
+    currentSession.scores.level = currentSession.noFootpath ? null : computeLevelScore(currentSession.levelDetail);
   } else {
     if (paramId === 'continuity' && currentSession.noFootpath) return;
     const levels = getParameterLevels(paramDef, currentSession.density);
@@ -9125,6 +9128,7 @@ function isParamDone(paramId) {
     return d.eyes !== null && d.eyes !== undefined && d.lighting !== null && d.lighting !== undefined;
   }
   if (paramId === 'level') {
+    if (currentSession.noFootpath) return true;  // not asked without a footpath
     const d = currentSession.levelDetail || {};
     return Boolean(d.ramps && d.path);
   }
@@ -9201,7 +9205,7 @@ function renderParameterCards() {
     const rawScore = currentSession.scores?.[id];
     const hasScore = hasRecordedScore(rawScore);
     const noteVal = currentSession.notes?.[id] || '';
-    const lockedByNoFootpath = noFootpath && id === 'continuity';
+    const lockedByNoFootpath = noFootpath && (id === 'continuity' || id === 'level');
     const lockedByPedestrian = isWidthParam && pedestrianStreet;
     const locked = lockedByNoFootpath || lockedByPedestrian;
     const done = isParamDone(id) || locked;
@@ -9214,17 +9218,17 @@ function renderParameterCards() {
     // What was chosen, in a few words
     let chosen = '';
     if (lockedByPedestrian) chosen = 'Pedestrian-only street (set by Road size)';
-    else if (lockedByNoFootpath) chosen = 'No footpath (set by Footpath width)';
+    else if (lockedByNoFootpath) chosen = id === 'level' ? 'Not asked: no footpath or kerbs (set by Footpath width)' : 'No footpath (set by Footpath width)';
     else if (isWidthParam && activeBandCode) chosen = (WIDTH_DENSITY_MATRIX.find(b => b.code === activeBandCode) || {}).fullLabel || '';
     else if (isSafetyParam && done) {
       const eyes = levels.find(l => l.score === safetyDetail.eyes);
       const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
       chosen = `Lighting: ${light ? light.label : '—'} · Eyes on street: ${eyes ? stripLevelNumber(eyes.title) : '—'}`;
     } else if (hasScore) chosen = stripLevelNumber((levels.find(l => l.score === Number(rawScore)) || {}).title || '');
-    if (id === 'level' && done) {
+    if (id === 'level' && done && !lockedByNoFootpath) {
       const ld = currentSession.levelDetail || {};
       const r = LEVEL_RAMP_OPTIONS.find(o => o.id === ld.ramps), pth = LEVEL_PATH_OPTIONS.find(o => o.id === ld.path);
-      if (r && pth) chosen = `Kerb ramps: ${r.label} · Along the footpath: ${pth.label}`;
+      if (r && pth) chosen = `On the footpath: ${pth.label} · At crossings: ${r.label}`;
     }
     if (id === 'accessibility' && done) {
       const ad = currentSession.accessDetail || {};
@@ -9276,7 +9280,7 @@ function renderParameterCards() {
     }
 
     // ---- Open: tap a level ----
-    const contextNote = noFootpath && (id === 'surface' || id === 'accessibility' || id === 'level')
+    const contextNote = noFootpath && (id === 'surface' || id === 'accessibility')
       ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">No footpath here: ${id === 'surface' ? 'rate the surface at the edge of the road, where people actually walk.' : (id === 'level' ? 'rate the road edge where people actually walk, and the ramps where they cross.' : 'rate how usable the road edge is for wheelchairs, prams and walking aids.')}</p>`
       : (pedestrianStreet && PED_NOTES[id] ? `<p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mb-2">${PED_NOTES[id]}</p>` : '');
 
@@ -9300,19 +9304,19 @@ function renderParameterCards() {
           on: cur === o.id, disabled: false, onclick: `pickLevelPart('${field}', '${o.id}')`, score: o.score, title: o.label, hint: o.criteria })).join('')}</div>`;
       const rSel = LEVEL_RAMP_OPTIONS.find(o => o.id === ld.ramps), pSel = LEVEL_PATH_OPTIONS.find(o => o.id === ld.path);
       optionsHtml = `
-        <div class="rounded-xl border ${needRamps ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
-          ${head('1', 'Kerb ramps', 'Where you cross a road, side street or entrance: is there a ramp, and can you actually use it?', !!ld.ramps, needRamps)}
-          ${group('ramps', LEVEL_RAMP_OPTIONS, ld.ramps, 'Kerb ramps')}
-          ${rSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(rSel.criteria)}</p>` : ''}
-        </div>
-        <div class="rounded-xl border ${needPath ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
-          ${head('2', 'Along the footpath', 'Steps, high edges, and dips or property ramp obstructions at property entrances while walking along.', !!ld.path, needPath)}
-          ${group('path', LEVEL_PATH_OPTIONS, ld.path, 'Along the footpath')}
+        <div class="rounded-xl border ${needPath ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
+          ${head('1', 'On the footpath', 'Steps, high edges, and dips or property ramp obstructions at property entrances while walking along.', !!ld.path, needPath)}
+          ${group('path', LEVEL_PATH_OPTIONS, ld.path, 'On the footpath')}
           ${pSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(pSel.criteria)}</p>` : ''}
+        </div>
+        <div class="rounded-xl border ${needRamps ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
+          ${head('2', 'At crossings', 'Where you cross a road, side street or entrance: is there a kerb ramp, and can you actually use it?', !!ld.ramps, needRamps)}
+          ${group('ramps', LEVEL_RAMP_OPTIONS, ld.ramps, 'At crossings')}
+          ${rSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(rSel.criteria)}</p>` : ''}
         </div>`;
       if (!ld.ramps && !ld.path) explain = 'Pick both. The score is the average of the two.';
-      else if (!ld.ramps) explain = 'Now pick kerb ramps, at the top of this card.';
-      else if (!ld.path) explain = 'Now pick along the footpath.';
+      else if (!ld.path) explain = 'Now pick on the footpath, at the top of this card.';
+      else if (!ld.ramps) explain = 'Now pick at crossings.';
     } else if (id === 'accessibility') {
       const ad = currentSession.accessDetail || { move: null, sight: null };
       const legacyOnly = ad.legacy !== undefined && !ad.move && !ad.sight;
@@ -9484,14 +9488,18 @@ function renderParameterCards() {
 
 function getMissingParameters() {
   return PARAMETERS.filter(param => {
+    // Level & Step-free: not asked without a footpath, and ratings saved before it existed can be edited without it
+    if (param.id === 'level') {
+      if (currentSession?.noFootpath) return false;
+      if (currentSession?.isEditingSavedEntry && !currentSession?.levelDetail?.ramps && !currentSession?.levelDetail?.path) return false;
+      return !isParamDone('level');
+    }
     if (!hasRecordedScore(currentSession?.scores?.[param.id])) return true;
     // Personal safety needs both halves: eyes on street and lighting
     if (param.id === 'personal_safety') { const d = currentSession?.safetyDetail; return !!d && (d.lighting === null || d.lighting === undefined); }
     if (param.id === 'intersection') { const d = currentSession?.crossingDetail; return !!d && (d.along === null || d.along === undefined); }
     if (param.id === 'shade') return !isParamDone('shade');
     if (param.id === 'accessibility') return !isParamDone('accessibility');
-    // Ratings saved before Level & Step-free existed can be edited without adding it
-    if (param.id === 'level') return !isParamDone('level') && !(currentSession?.isEditingSavedEntry && !currentSession?.levelDetail?.ramps && !currentSession?.levelDetail?.path);
     return false;
   });
 }
@@ -12150,8 +12158,9 @@ function seeSubmissionOnMap(submissionId) {
 }
 
 function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safetyDetail = null, sub = null) {
-  if (!hasRecordedScore(scoreVal)) return 'Unrecorded';
   const noFootpath = Boolean(sub && (sub.noFootpath || sub.widthBandCode === 'none'));
+  if (noFootpath && paramDef.id === 'level') return 'Not asked: no footpath';
+  if (!hasRecordedScore(scoreVal)) return 'Unrecorded';
   if (noFootpath && paramDef.id === 'continuity') return '0 · No footpath';
   if (paramDef.id === 'footpath' && sub && WIDTH_DENSITY_MATRIX.some(b => b.code === sub.widthBandCode)) {
     return `Width Band: ${getWidthBandByCode(sub.widthBandCode).fullLabel}`;
@@ -12164,7 +12173,7 @@ function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safe
   }
   if (paramDef.id === 'level' && sub && sub.levelDetail && sub.levelDetail.ramps && sub.levelDetail.path) {
     const r = LEVEL_RAMP_OPTIONS.find(o => o.id === sub.levelDetail.ramps), pth = LEVEL_PATH_OPTIONS.find(o => o.id === sub.levelDetail.path);
-    return `Kerb ramps: ${r ? (r.score === null ? r.label : `${r.label} (${r.score})`) : '-'} | Along the footpath: ${pth ? `${pth.label} (${pth.score})` : '-'}`;
+    return `On the footpath: ${pth ? `${pth.label} (${pth.score})` : '-'} | At crossings: ${r ? (r.score === null ? r.label : `${r.label} (${r.score})`) : '-'}`;
   }
   if (paramDef.id === 'accessibility' && sub && sub.accessDetail && sub.accessDetail.move && sub.accessDetail.sight) {
     const a = ACCESS_MOVE_OPTIONS.find(o => o.id === sub.accessDetail.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === sub.accessDetail.sight);

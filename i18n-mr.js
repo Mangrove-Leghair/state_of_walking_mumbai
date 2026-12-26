@@ -2139,4 +2139,10 @@ window.SOW_I18N.mr = {
  "About long stretches": "लांब टप्प्यांबद्दल",
  "Already rated": "आधीच रेट केलेले",
  "Check the line follows your road; drag A or B to adjust.": "रेषा तुमच्या रस्त्यानुसार आहे का ते तपासा; बदलण्यासाठी A किंवा B ओढा.",
+ "Not asked: no footpath or kerbs (set by Footpath width)": "विचारले नाही: फूटपाथ किंवा कडा नाहीत (फूटपाथ रुंदीनुसार ठरले)",
+ "Not asked: no footpath": "विचारले नाही: फूटपाथ नाही",
+ "At crossings": "क्रॉसिंगवर",
+ "Where you cross a road, side street or entrance: is there a kerb ramp, and can you actually use it?": "जिथे रस्ता, बाजूची गल्ली किंवा प्रवेशद्वार ओलांडता: कर्ब रॅम्प आहे का, आणि तो प्रत्यक्षात वापरता येतो का?",
+ "Now pick on the footpath, at the top of this card.": "आता या कार्डच्या वर, फूटपाथवर निवडा.",
+ "Now pick at crossings.": "आता क्रॉसिंगवर निवडा.",
 };
