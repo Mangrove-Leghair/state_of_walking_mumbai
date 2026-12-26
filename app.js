@@ -1295,17 +1295,32 @@ const PARAMETERS = [
   },
   {
     id: 'continuity',
-    name: 'Continuity, Kerbs & Obstacles',
-    weight: 13,
-    hint: 'Common obstacles: vendors, parking, bus stops, poles, entrance ramps. Count them only if they get in the way of walking. Ramps count only at crossings and junctions. Where the footpath is missing for part of the stretch, treat each gap as a place you must step off.',
-    textFieldLabel: 'Continuity, Kerbs & Obstacles Notes',
-    textFieldPlaceholder: 'Note gaps in the footpath, missing crossing ramps, or what is in the way...',
+    name: 'Clear Path',
+    weight: 10,
+    hint: 'Can you keep walking without stopping or stepping off? Common obstacles: vendors, parking, bus stops, poles. Count them only if they get in the way. Where the footpath is missing for part of the stretch, treat each gap as a place you must step off. Kerb ramps are rated under Level & Step-free.',
+    textFieldLabel: 'Clear Path Notes',
+    textFieldPlaceholder: 'Note gaps in the footpath or what is in the way...',
     levels: [
-      { score: 100, title: '100 · Clear path, ramps at every crossing', criteria: 'Unbroken footpath with a kerb ramp at every crossing and nothing in the way.' },
-      { score: 75, title: '75 · One or two easy obstacles, most crossings ramped', criteria: 'One or two easy-to-pass obstacles (a vendor, parked vehicle or pole), and kerb ramps at most crossings.' },
-      { score: 50, title: '50 · Frequent obstacles, some crossing ramps', criteria: 'Vendors, parked vehicles or poles appear often but can be stepped around, and only some crossings have kerb ramps.' },
-      { score: 25, title: '25 · Must step off, few or no crossing ramps', criteria: 'Regular obstacles force walkers to step off the footpath, with few or no kerb ramps at crossings.' },
+      { score: 100, title: '100 · Clear all the way', criteria: 'Unbroken footpath with nothing in the way.' },
+      { score: 75, title: '75 · One or two easy obstacles', criteria: 'One or two easy-to-pass obstacles, such as a vendor, parked vehicle or pole.' },
+      { score: 50, title: '50 · Frequent obstacles', criteria: 'Vendors, parked vehicles or poles appear often but can be stepped around.' },
+      { score: 25, title: '25 · Must step off often', criteria: 'Obstacles or gaps in the footpath regularly force walkers onto the road.' },
       { score: 0, title: '0 · Footpath unusably blocked', criteria: 'The footpath is blocked and cannot be used.' }
+    ]
+  },
+  {
+    id: 'level',
+    name: 'Level & Step-free',
+    weight: 8,
+    hint: 'Can you walk the whole way without stepping up or down? This helps everyone: older people, prams, suitcases, trolleys, and anyone who might trip.',
+    textFieldLabel: 'Level & Step-free Notes',
+    textFieldPlaceholder: 'e.g. no ramp at the side lane, steep dips or property ramp obstructions at property entrances, two steps near the temple...',
+    levels: [
+      { score: 100, title: '100 · Level and ramped all the way', criteria: 'Usable kerb ramps wherever you cross, and the footpath stays level.' },
+      { score: 75, title: '75 · Mostly level', criteria: 'Ramps at most crossings and only a few gentle dips or property ramp obstructions.' },
+      { score: 50, title: '50 · Some steps or missing ramps', criteria: 'Ramps in some places only, or frequent dips or property ramp obstructions and a few steps.' },
+      { score: 25, title: '25 · Many steps, few ramps', criteria: 'High kerbs and steps at most crossings and property entrances.' },
+      { score: 0, title: '0 · Up and down all the way', criteria: 'No ramps and constant steps; many people walk on the road instead.' }
     ]
   },
   {
@@ -1399,8 +1414,8 @@ const PARAMETERS = [
   {
     id: 'accessibility',
     name: 'Accessibility',
-    weight: 10,
-    hint: 'Two parts: getting along on wheels or with a walking aid, and getting around with little or no sight.',
+    weight: 5,
+    hint: 'Does it work for people who need more? Two parts: room for a wheelchair or walking aid, and help for blind and low-vision walkers.',
     textFieldLabel: 'Accessibility Notes',
     textFieldPlaceholder: 'e.g. bollards too close for a wheelchair, open drain cover near the bus stop, tactile paving runs into a pole...',
     levels: [
@@ -1415,7 +1430,7 @@ const PARAMETERS = [
 ];
 
 // Display order of the parameters on the form, report and breakdowns.
-const PARAMETER_DISPLAY_ORDER = ['footpath', 'continuity', 'surface', 'intersection', 'accessibility', 'shade', 'personal_safety', 'cleanliness', 'noise'];
+const PARAMETER_DISPLAY_ORDER = ['footpath', 'continuity', 'level', 'surface', 'intersection', 'accessibility', 'shade', 'personal_safety', 'cleanliness', 'noise'];
 PARAMETERS.sort((a, b) => PARAMETER_DISPLAY_ORDER.indexOf(a.id) - PARAMETER_DISPLAY_ORDER.indexOf(b.id));
 
 const TOTAL_WEIGHT = PARAMETERS.reduce((sum, p) => sum + p.weight, 0);
@@ -1505,13 +1520,44 @@ function computeShadeScore(d) {
   return null;
 }
 
+// Level & Step-free has two halves: kerb ramps where you cross, and how level the footpath stays. Score = average.
+const LEVEL_RAMP_OPTIONS = [
+  { id: 'k100', score: 100, label: 'Usable ramp at every crossing', criteria: 'Gentle kerb ramps with no lip at the bottom wherever you cross a road or side street, and nothing parked on them.' },
+  { id: 'k75', score: 75, label: 'Ramps at most crossings', criteria: 'Ramps at most crossings and side streets; one or two are steep or have a small lip.' },
+  { id: 'k50', score: 50, label: 'Some ramps, some steep or blocked', criteria: 'Ramps in some places only, or often steep, broken, or blocked by parked bikes and vendors.' },
+  { id: 'k25', score: 25, label: 'Few ramps', criteria: 'Ramps are rare; you step down and up a high kerb at most crossings.' },
+  { id: 'k0', score: 0, label: 'No ramps', criteria: 'No kerb ramps anywhere on this stretch.' },
+  { id: 'none', score: null, label: 'Nothing to cross on this stretch', criteria: 'No crossings or side streets, so only how level the footpath is counts.' }
+];
+const LEVEL_PATH_OPTIONS = [
+  { id: 'l100', score: 100, label: 'Level all the way', criteria: 'The footpath stays at one level: no steps, and property entrances cross at footpath height.' },
+  { id: 'l75', score: 75, label: 'A few gentle dips or property ramp obstructions', criteria: 'A few gentle dips or property ramp obstructions at property entrances, easy to walk.' },
+  { id: 'l50', score: 50, label: 'Frequent dips or property ramp obstructions, or a few steps', criteria: 'The footpath has dips or property ramp obstructions at many property entrances, or a few steps up or down.' },
+  { id: 'l25', score: 25, label: 'Steps and high edges', criteria: 'Repeated steps, high footpath edges, or steep dips or property ramp obstructions; awkward even for able walkers.' },
+  { id: 'l0', score: 0, label: 'Up and down all the way', criteria: 'Constant steps and drops; many people walk on the road instead.' }
+];
+function normalizeLevelDetail(raw) {
+  const d = { ramps: null, path: null };
+  if (raw && typeof raw === 'object') {
+    if (LEVEL_RAMP_OPTIONS.some(o => o.id === raw.ramps)) d.ramps = raw.ramps;
+    if (LEVEL_PATH_OPTIONS.some(o => o.id === raw.path)) d.path = raw.path;
+  }
+  return d;
+}
+function computeLevelScore(d) {
+  if (!d) return null;
+  const r = LEVEL_RAMP_OPTIONS.find(o => o.id === d.ramps), pth = LEVEL_PATH_OPTIONS.find(o => o.id === d.path);
+  if (!r || !pth) return null;
+  return r.score === null ? pth.score : Math.round((r.score + pth.score) / 2);
+}
+
 // Accessibility has two halves: on wheels or with a walking aid, and with little or no sight.
 const ACCESS_MOVE_OPTIONS = [
-  { id: 'm100', score: 100, label: 'Step-free and wide all the way', criteria: 'No steps, gentle ramps with no lip at the bottom, and wide enough for a wheelchair everywhere.' },
-  { id: 'm75', score: 75, label: 'Mostly step-free', criteria: 'One or two awkward spots, such as a steep ramp or a narrow gap between bollards, but passable.' },
-  { id: 'm50', score: 50, label: 'Doable with help', criteria: 'Several steps, steep or broken ramps, or narrow spots; a wheelchair user would need help.' },
-  { id: 'm25', score: 25, label: 'Pushed onto the road', criteria: 'Repeated steps, high kerbs or blocked ramps push wheelchairs and prams onto the road.' },
-  { id: 'm0', score: 0, label: 'Not usable on wheels', criteria: 'No usable step-free path at all.' }
+  { id: 'm100', score: 100, label: 'Plenty of room all the way', criteria: 'Wide enough for a wheelchair everywhere, wide gaps between bollards, and no steep sideways tilt.' },
+  { id: 'm75', score: 75, label: 'Mostly roomy', criteria: 'One or two tight spots, such as a narrow gap between bollards, but passable.' },
+  { id: 'm50', score: 50, label: 'Doable with help', criteria: 'Several narrow spots or steep slopes; a wheelchair user would need help.' },
+  { id: 'm25', score: 25, label: 'Pushed onto the road', criteria: 'Narrow stretches, bollards or slopes push wheelchairs and prams onto the road.' },
+  { id: 'm0', score: 0, label: 'Not usable on wheels', criteria: 'Nowhere wide or flat enough for a wheelchair.' }
 ];
 const ACCESS_SIGHT_OPTIONS = [
   { id: 'v100', score: 100, label: 'Tactile paving and audio signals', criteria: 'Continuous, correctly laid tactile paving, audio signals at crossings, and a clear edge to follow.' },
@@ -1524,7 +1570,7 @@ const ACCESS_WATCH = [
   'Bollards set too close together for a wheelchair or pram',
   'Open, broken or rocking drain covers',
   'Tactile paving that leads into a pole, a wall or a parked vehicle',
-  'Ramps blocked by parked bikes or vendors, or with a lip at the bottom',
+  'A footpath that tilts sideways towards the road',
   'Signboards, branches or awnings at head height'
 ];
 const ACCESS_CHECKED = [
@@ -1573,6 +1619,39 @@ function computeCrossingScore(d) {
   const opt = CROSSING_ALONG_OPTIONS.find(o => o.id === d.along);
   if (!opt || opt.score === null) return null;
   return Math.round((Number(d.across) + opt.score) / 2);
+}
+
+// Every parameter score and every part score as its own number, for the database columns and for
+// audit_json.subScores. A part marked "none" or "can't tell" is null.
+const SCORE_COLUMNS = ['score_footpath', 'score_clear_path', 'score_level', 'score_surface', 'score_crossing', 'score_shade',
+  'score_cleanliness', 'score_noise', 'safety_lighting_score', 'crossing_across', 'crossing_along', 'shade_cover', 'shade_rest',
+  'level_ramps', 'level_path', 'access_wheels', 'access_sight', 'crossing_where', 'access_checked'];
+function subScoresOf(sub) {
+  const num = v => (hasRecordedScore(v) ? Number(v) : null);
+  const optScore = (list, id) => { const o = list.find(x => x.id === id); return o && o.score !== null && o.score !== undefined ? o.score : null; };
+  const sc = sub.scores || {};
+  const cd = sub.crossingDetail || {}, sd = sub.shadeDetail || {}, ld = sub.levelDetail || {}, ad = sub.accessDetail || {}, sf = sub.safetyDetail || {};
+  return {
+    score_footpath: num(sc.footpath),
+    score_clear_path: num(sc.continuity),
+    score_level: num(sc.level),
+    score_surface: num(sc.surface),
+    score_crossing: num(sc.intersection),
+    score_shade: num(sc.shade),
+    score_cleanliness: num(sc.cleanliness),
+    score_noise: num(sc.noise),
+    safety_lighting_score: optScore(SAFETY_LIGHTING_OPTIONS, sf.lighting),
+    crossing_across: num(cd.across),  // older ratings: normalizeCrossingDetail already moved the single score here
+    crossing_along: optScore(CROSSING_ALONG_OPTIONS, cd.along),
+    shade_cover: optScore(SHADE_PART_OPTIONS, sd.shade),
+    shade_rest: optScore(REST_PART_OPTIONS, sd.rest),
+    level_ramps: optScore(LEVEL_RAMP_OPTIONS, ld.ramps),
+    level_path: optScore(LEVEL_PATH_OPTIONS, ld.path),
+    access_wheels: optScore(ACCESS_MOVE_OPTIONS, ad.move),
+    access_sight: optScore(ACCESS_SIGHT_OPTIONS, ad.sight),
+    crossing_where: sub.crossingWhere || null,
+    access_checked: Array.isArray(sub.accessChecked) && sub.accessChecked.length ? sub.accessChecked.slice() : null
+  };
 }
 
 function computeSafetyScore(d) {
@@ -2359,6 +2438,8 @@ function createBlankSession(options = {}) {
     ? normalizeAccessDetail(opts.accessDetail)
     : normalizeAccessDetail(null, hasRecordedScore(opts.scores?.accessibility) ? opts.scores.accessibility : null);
   if (hasRecordedScore(computeAccessScore(accessDetail))) mergedScores.accessibility = computeAccessScore(accessDetail);
+  const levelDetail = normalizeLevelDetail(opts.levelDetail);
+  mergedScores.level = computeLevelScore(levelDetail);
 
   return {
     submissionId: primaryId,
@@ -2403,6 +2484,7 @@ function createBlankSession(options = {}) {
     crossingDetail,
     shadeDetail,
     accessDetail,
+    levelDetail,
     notes: mergedNotes,
     createdAt: new Date().toISOString()
   };
@@ -2461,6 +2543,7 @@ function normalizeSubmission(raw) {
   let crossingDetail = { across: null, along: null };
   let shadeDetail = { shade: null, rest: null };
   let accessDetail = { move: null, sight: null };
+  let levelDetail = { ramps: null, path: null };
   PARAMETERS.forEach(p => {
     if (p.id === 'footpath') {
       scores.footpath = inferredBand ? computeMatrixWidthScore(inferredBand, density) : null;
@@ -2488,6 +2571,9 @@ function normalizeSubmission(raw) {
         ? normalizeAccessDetail(raw.accessDetail)
         : normalizeAccessDetail(null, legacyRaw);
       scores.accessibility = computeAccessScore(accessDetail);
+    } else if (p.id === 'level') {
+      levelDetail = normalizeLevelDetail(raw.levelDetail);
+      scores.level = computeLevelScore(levelDetail);
     } else {
       const validScores = getParameterLevels(p, density).map(l => l.score);
       const rawScore = raw.scores?.[p.id] ?? raw.params?.[p.id]?.score;
@@ -2546,6 +2632,7 @@ function normalizeSubmission(raw) {
     crossingDetail,
     shadeDetail,
     accessDetail,
+    levelDetail,
     notes,
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt
       ? raw.createdAt
@@ -2869,15 +2956,26 @@ async function upsertSubmissionToSupabase(sub, medianRating, isEdit = false) {
       audit_date: sub.auditDate || null,
       timing_slot: sub.timingSlot,
       overall_median: medianRating,
-      audit_json: sub,
+      ...subScoresOf(sub),
+      audit_json: { ...sub, subScores: subScoresOf(sub) },
       updated_at: new Date().toISOString()
     };
     if (!fullRow.user_id) delete fullRow.user_id;
     let { error } = await writeRow(fullRow);
 
+    // Score columns not added to the database yet (supabase-scores.sql): save without them.
+    // The same numbers are still kept in audit_json.subScores.
+    if (error && /column|schema cache/i.test(String(error.message || '')) && SCORE_COLUMNS.some(c => String(error.message || '').includes(c))) {
+      const withoutScores = { ...fullRow };
+      SCORE_COLUMNS.forEach(c => delete withoutScores[c]);
+      ({ error } = await writeRow(withoutScores));
+      if (!error) console.info('[sow] Score columns are missing in Supabase; run supabase-scores.sql to add them.');
+    }
+
     // Database not updated for width_band yet: retry without it before falling back further
     if (error && /width_band|road_size|road_side/i.test(String(error.message || ''))) {
       const { width_band, road_size, road_side, ...withoutNew } = fullRow;
+      SCORE_COLUMNS.forEach(c => delete withoutNew[c]);
       ({ error } = await writeRow(withoutNew));
     }
 
@@ -6347,6 +6445,7 @@ function clearSideRatings(session) {
   session.crossingDetail = normalizeCrossingDetail(null);
   session.shadeDetail = normalizeShadeDetail(null);
   session.accessDetail = normalizeAccessDetail(null);
+  session.levelDetail = normalizeLevelDetail(null);
   session.accessChecked = [];
   session.monsoon = {};
   if (session.pedestrianStreet) {
@@ -6440,6 +6539,10 @@ function renderReviewSummary() {
       const lo = SAFETY_LIGHTING_OPTIONS.find(o => o.id === s.safetyDetail.lighting);
       detail = `Lighting: <span class="text-audit-slate font-semibold">${escapeHtml(lo ? lo.label : 'Not picked')}</span>
         <span class="text-gray-300 mx-1">·</span>Eyes on street: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span>`;
+    } else if (p.id === 'level' && s.levelDetail && (s.levelDetail.ramps || s.levelDetail.path)) {
+      const r = LEVEL_RAMP_OPTIONS.find(o => o.id === s.levelDetail.ramps), pth = LEVEL_PATH_OPTIONS.find(o => o.id === s.levelDetail.path);
+      detail = `Kerb ramps: <span class="text-audit-slate font-semibold">${escapeHtml(r ? r.label : 'Not picked')}</span>
+        <span class="text-gray-300 mx-1">·</span>Along the footpath: <span class="text-audit-slate font-semibold">${escapeHtml(pth ? pth.label : 'Not picked')}</span>`;
     } else if (p.id === 'accessibility' && s.accessDetail && (s.accessDetail.move || s.accessDetail.sight)) {
       const a = ACCESS_MOVE_OPTIONS.find(o => o.id === s.accessDetail.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === s.accessDetail.sight);
       const who = (s.accessChecked || []).map(id => (ACCESS_CHECKED.find(o => o.id === id) || {}).label).filter(Boolean);
@@ -7164,6 +7267,7 @@ function switchToOverlappingRoad(segId) {
   session.crossingDetail = prev.crossingDetail ? { ...prev.crossingDetail } : session.crossingDetail;
   session.shadeDetail = prev.shadeDetail ? { ...prev.shadeDetail } : session.shadeDetail;
   session.accessDetail = prev.accessDetail ? { ...prev.accessDetail } : session.accessDetail;
+  session.levelDetail = prev.levelDetail ? { ...prev.levelDetail } : session.levelDetail;
   session.accessChecked = Array.isArray(prev.accessChecked) ? prev.accessChecked.slice() : [];
   session.timingSlot = prev.timingSlot;
   session.auditDate = prev.auditDate || session.auditDate;
@@ -7862,6 +7966,19 @@ function pickShadePartNow(field, id) {
   renderParameterCards();
 }
 
+function pickLevelPart(field, id) { withParamFlow('level', () => pickLevelPartNow(field, id)); }
+function pickLevelPartNow(field, id) {
+  if (isSessionReadOnly() || !currentSession) return;
+  markAuditFormDirty();
+  if (!currentSession.levelDetail) currentSession.levelDetail = { ramps: null, path: null };
+  const d = currentSession.levelDetail;
+  const list = field === 'ramps' ? LEVEL_RAMP_OPTIONS : LEVEL_PATH_OPTIONS;
+  d[field] = list.some(o => o.id === id) ? id : null;
+  currentSession.scores.level = computeLevelScore(d);
+  renderLiveScoreSummary();
+  if (isParamDone('level')) paramExpanded.delete('level');
+  renderParameterCards();
+}
 function pickAccessPart(field, id) { withParamFlow('accessibility', () => pickAccessPartNow(field, id)); }
 function pickAccessPartNow(field, id) {
   if (isSessionReadOnly() || !currentSession) return;
@@ -8423,6 +8540,10 @@ function isParamDone(paramId) {
     const d = currentSession.safetyDetail || {};
     return d.eyes !== null && d.eyes !== undefined && d.lighting !== null && d.lighting !== undefined;
   }
+  if (paramId === 'level') {
+    const d = currentSession.levelDetail || {};
+    return Boolean(d.ramps && d.path);
+  }
   if (paramId === 'accessibility') {
     const d = currentSession.accessDetail || {};
     if (d.legacy !== undefined && !d.move && !d.sight) return hasRecordedScore(d.legacy);
@@ -8516,6 +8637,11 @@ function renderParameterCards() {
       const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
       chosen = `Lighting: ${light ? light.label : '—'} · Eyes on street: ${eyes ? stripLevelNumber(eyes.title) : '—'}`;
     } else if (hasScore) chosen = stripLevelNumber((levels.find(l => l.score === Number(rawScore)) || {}).title || '');
+    if (id === 'level' && done) {
+      const ld = currentSession.levelDetail || {};
+      const r = LEVEL_RAMP_OPTIONS.find(o => o.id === ld.ramps), pth = LEVEL_PATH_OPTIONS.find(o => o.id === ld.path);
+      if (r && pth) chosen = `Kerb ramps: ${r.label} · Along the footpath: ${pth.label}`;
+    }
     if (id === 'accessibility' && done) {
       const ad = currentSession.accessDetail || {};
       const a = ACCESS_MOVE_OPTIONS.find(o => o.id === ad.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === ad.sight);
@@ -8566,8 +8692,8 @@ function renderParameterCards() {
     }
 
     // ---- Open: tap a level ----
-    const contextNote = noFootpath && (id === 'surface' || id === 'accessibility')
-      ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">No footpath here: ${id === 'surface' ? 'rate the surface at the edge of the road, where people actually walk.' : 'rate how usable the road edge is for wheelchairs, prams and walking aids.'}</p>`
+    const contextNote = noFootpath && (id === 'surface' || id === 'accessibility' || id === 'level')
+      ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">No footpath here: ${id === 'surface' ? 'rate the surface at the edge of the road, where people actually walk.' : (id === 'level' ? 'rate the road edge where people actually walk, and the ramps where they cross.' : 'rate how usable the road edge is for wheelchairs, prams and walking aids.')}</p>`
       : (pedestrianStreet && PED_NOTES[id] ? `<p class="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 mb-2">${PED_NOTES[id]}</p>` : '');
 
     let optionsHtml = '';
@@ -8575,7 +8701,35 @@ function renderParameterCards() {
     const isCrossingParam = id === 'intersection';
     const crossingDetail = isCrossingParam ? (currentSession.crossingDetail || { across: null, along: null }) : null;
     const crossingPrefix = '';
-    if (id === 'accessibility') {
+    if (id === 'level') {
+      const ld = currentSession.levelDetail || { ramps: null, path: null };
+      const needPath = !!ld.ramps && !ld.path, needRamps = !!ld.path && !ld.ramps;
+      const head = (num, label, sub, done, needed) => `<div class="mb-2">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${done ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${done ? '✓' : num}</span>
+            <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${label}</span>
+            ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
+          </div>
+          <p class="text-[11px] text-audit-muted mt-1 ml-7">${sub}</p>
+        </div>`;
+      const group = (field, list, cur, label) => `<div role="radiogroup" aria-label="${label}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${list.map(o => paramOptionButton({
+          on: cur === o.id, disabled: false, onclick: `pickLevelPart('${field}', '${o.id}')`, score: o.score, title: o.label })).join('')}</div>`;
+      const rSel = LEVEL_RAMP_OPTIONS.find(o => o.id === ld.ramps), pSel = LEVEL_PATH_OPTIONS.find(o => o.id === ld.path);
+      optionsHtml = `
+        <div class="rounded-xl border ${needRamps ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
+          ${head('1', 'Kerb ramps', 'Where you cross a road, side street or entrance: is there a ramp, and can you actually use it?', !!ld.ramps, needRamps)}
+          ${group('ramps', LEVEL_RAMP_OPTIONS, ld.ramps, 'Kerb ramps')}
+          ${rSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(rSel.criteria)}</p>` : ''}
+        </div>
+        <div class="rounded-xl border ${needPath ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
+          ${head('2', 'Along the footpath', 'Steps, high edges, and dips or property ramp obstructions at property entrances while walking along.', !!ld.path, needPath)}
+          ${group('path', LEVEL_PATH_OPTIONS, ld.path, 'Along the footpath')}
+          ${pSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(pSel.criteria)}</p>` : ''}
+        </div>`;
+      if (!ld.ramps && !ld.path) explain = 'Pick both. The score is the average of the two.';
+      else if (!ld.ramps) explain = 'Now pick kerb ramps, at the top of this card.';
+      else if (!ld.path) explain = 'Now pick along the footpath.';
+    } else if (id === 'accessibility') {
       const ad = currentSession.accessDetail || { move: null, sight: null };
       const legacyOnly = ad.legacy !== undefined && !ad.move && !ad.sight;
       const needSight = !!ad.move && !ad.sight, needMove = !!ad.sight && !ad.move;
@@ -8596,10 +8750,10 @@ function renderParameterCards() {
         <details class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 mb-3">
           <summary class="cursor-pointer text-xs font-extrabold text-audit-ink">What to look for</summary>
           <ul class="mt-2 space-y-1 text-[11px] text-audit-slate list-disc pl-4">${ACCESS_WATCH.map(w => `<li>${escapeHtml(w)}</li>`).join('')}</ul>
-          <p class="mt-2 text-[11px] text-audit-muted">Continuity asks whether there are kerb ramps. Here, rate whether they can actually be used: a gentle slope, no lip at the bottom, nothing parked on them.</p>
+          <p class="mt-2 text-[11px] text-audit-muted">Steps and kerb ramps are rated under Level &amp; Step-free. Here, rate whether there is room for a wheelchair or walking aid, and what helps people with little or no sight.</p>
         </details>
         <div class="rounded-xl border ${needMove ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
-          ${head('1', 'On wheels or with a walking aid', 'Wheelchairs, prams, walkers and walking sticks.', !!ad.move, needMove)}
+          ${head('1', 'On wheels or with a walking aid', 'Room for wheelchairs, prams, walkers and walking sticks: width, gaps between bollards and sideways tilt.', !!ad.move, needMove)}
           ${group('move', ACCESS_MOVE_OPTIONS, ad.move, 'On wheels or with a walking aid')}
           ${aSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(aSel.criteria)}</p>` : ''}
         </div>
@@ -8669,7 +8823,7 @@ function renderParameterCards() {
           ${acrossSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(acrossSel.criteria)}</p>` : ''}
         </div>
         <div class="rounded-xl border ${needAlong ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
-          ${subHead('2', 'Along the way', 'Side streets, lanes and building entrances you cross while walking along this road. Kerb ramps are rated under Continuity.', !!crossingDetail.along, needAlong)}
+          ${subHead('2', 'Along the way', 'Side streets, lanes and building entrances you cross while walking along this road. Kerb ramps are rated under Level & Step-free.', !!crossingDetail.along, needAlong)}
           <div role="radiogroup" aria-label="Along the way" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${CROSSING_ALONG_OPTIONS.map(o => paramOptionButton({
             on: crossingDetail.along === o.id, disabled: false, onclick: `pickCrossingAlong('${o.id}')`, score: o.score, title: o.label
           })).join('')}</div>
@@ -8752,6 +8906,8 @@ function getMissingParameters() {
     if (param.id === 'intersection') { const d = currentSession?.crossingDetail; return !!d && (d.along === null || d.along === undefined); }
     if (param.id === 'shade') return !isParamDone('shade');
     if (param.id === 'accessibility') return !isParamDone('accessibility');
+    // Ratings saved before Level & Step-free existed can be edited without adding it
+    if (param.id === 'level') return !isParamDone('level') && !(currentSession?.isEditingSavedEntry && !currentSession?.levelDetail?.ramps && !currentSession?.levelDetail?.path);
     return false;
   });
 }
@@ -11416,6 +11572,10 @@ function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safe
     const light = SAFETY_LIGHTING_OPTIONS.find(o => o.id === safetyDetail.lighting);
     const lightTxt = !light || light.id === 'na' ? 'not assessed' : `${light.label} (${light.score})`;
     return `Eyes on street: ${eyesLvl ? eyesLvl.title : safetyDetail.eyes} | Lighting: ${lightTxt}`;
+  }
+  if (paramDef.id === 'level' && sub && sub.levelDetail && sub.levelDetail.ramps && sub.levelDetail.path) {
+    const r = LEVEL_RAMP_OPTIONS.find(o => o.id === sub.levelDetail.ramps), pth = LEVEL_PATH_OPTIONS.find(o => o.id === sub.levelDetail.path);
+    return `Kerb ramps: ${r ? (r.score === null ? r.label : `${r.label} (${r.score})`) : '-'} | Along the footpath: ${pth ? `${pth.label} (${pth.score})` : '-'}`;
   }
   if (paramDef.id === 'accessibility' && sub && sub.accessDetail && sub.accessDetail.move && sub.accessDetail.sight) {
     const a = ACCESS_MOVE_OPTIONS.find(o => o.id === sub.accessDetail.move), b = ACCESS_SIGHT_OPTIONS.find(o => o.id === sub.accessDetail.sight);
@@ -14280,7 +14440,7 @@ async function saveManageRename(key, newName) {
       if (!item) return;
       const sub = { ...item.submission, reviewerName: name };
       if (isSupabaseReady()) {
-        const { error } = await supabaseClient.from('road_audits').update({ audit_json: sub, updated_at: new Date().toISOString() }).eq('id', r.id);
+        const { error } = await supabaseClient.from('road_audits').update({ audit_json: { ...sub, subScores: subScoresOf(sub) }, updated_at: new Date().toISOString() }).eq('id', r.id);
         if (error) throw error;
       }
       item.submission = sub;
