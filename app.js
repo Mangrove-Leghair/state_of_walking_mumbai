@@ -13229,18 +13229,23 @@ const JUNCTION_PARAMETERS = [
       { score: 0, title: 'Free left slip lanes', criteria: 'High-speed slip lanes cut through the crossings; vehicles rarely slow down.' }
     ] },
   { id: 'j_ramps', name: 'Kerb ramps and obstructions', weight: 10,
-    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and is anything in the way?',
+    hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails or clutter get in the way?',
     parts: [
       { id: 'ramps', label: 'Kerb ramps', sub: 'Flush ramps lined up with each crossing, with tactile paving at the edge.', options: [
         { id: 'k1', score: 100, title: 'Flush ramp at every crossing', criteria: 'Ramps lined up with every crossing, flush with the road, with tactile warning paving.' },
         { id: 'k2', score: 70, title: 'Most crossings', criteria: 'Some ramps are steep, off to one side, or have no tactile paving.' },
         { id: 'k3', score: 35, title: 'Few, or ending in a step or lip', criteria: 'Only a few ramps, or they end in a step or lip, or are broken.' },
         { id: 'k0', score: 0, title: 'No ramps: high kerbs', criteria: 'High kerbs you have to step or lift over.' } ] },
-      { id: 'obstr', label: 'Obstructions and guard rails', sub: 'Poles, junction boxes, bollards or guard rails at the corners and crossings.', options: [
-        { id: 'o1', score: 100, title: 'Clear: nothing in the way', criteria: 'Ramps and crossings are free of clutter.' },
-        { id: 'o2', score: 65, title: 'Something in the way at one corner', criteria: 'A pole, box or bollard narrows one corner or ramp.' },
-        { id: 'o3', score: 30, title: 'Clutter or rails push people into traffic', criteria: 'Guard rails or clutter funnel people into the road or block ramp approaches.' },
-        { id: 'o0', score: 0, title: 'Rails block the crossing points', criteria: 'Railings stop people reaching the crossings; they climb over or walk in the road.' } ] }
+      { id: 'rails', label: 'Guard rails', sub: 'Railings along the kerb at the corners: do they leave a way through to the crossing?', options: [
+        { id: 'g1', score: 100, title: 'No rails, or not needed', criteria: 'No guard rails at the corners, or none that get in the way.' },
+        { id: 'g2', score: 70, title: 'Rails open at the crossings', criteria: 'There are guard rails, but the openings line up with the crossings.' },
+        { id: 'g3', score: 30, title: 'Openings away from the crossings', criteria: 'The openings are off to one side, so people walk in the road to reach the crossing.' },
+        { id: 'g0', score: 0, title: 'Rails block the crossings', criteria: 'No opening near the crossings; people climb over or walk round in the road.' } ] },
+      { id: 'obstr', label: 'Clutter', sub: 'Poles, junction boxes, bollards or parked vehicles in the way of reaching the crossing.', options: [
+        { id: 'o1', score: 100, title: 'None', criteria: 'Nothing in the way at any corner.' },
+        { id: 'o2', score: 60, title: 'At 1–2 corners', criteria: 'Something is in the way at one or two corners.' },
+        { id: 'o3', score: 25, title: 'At most corners', criteria: 'Something is in the way at most corners.' },
+        { id: 'o0', score: 0, title: 'Blocks every corner', criteria: 'Something is in the way at every corner.' } ] }
     ] },
   { id: 'j_visibility', name: 'Blind spots and sightlines', weight: 9,
     hint: 'Standing at the kerb, can you see vehicles coming in time, and can drivers see you, even a small child?',
@@ -13284,8 +13289,8 @@ const JUNCTION_PARAMETERS = [
       { score: 0, title: 'No shade', criteria: 'Waiting spots and refuges are fully exposed to the sun.' },
       { score: null, title: "Can't tell (visited after dark)", criteria: 'Left out of the score.' }
     ] },
-  { id: 'j_surface', name: 'Surface and drainage', weight: 5,
-    hint: 'Is the surface of the crossings, ramps and corners even and non-slip, and does water drain away when it rains?',
+  { id: 'j_surface', name: 'Surface and drainage', weight: 5, seasons: ['monsoon'],
+    hint: 'Monsoon only. Is the surface of the crossings, ramps and corners even and non-slip, and does water drain away when it rains?',
     levels: [
       { score: 100, title: 'Even and drains well', criteria: 'Smooth, non-slip surface; no standing water after rain.' },
       { score: 65, title: 'Some cracks or a puddle', criteria: 'Minor cracks, or a puddle in one spot after rain.' },
@@ -13300,7 +13305,16 @@ const JUNCTION_ISSUES = [
 ];
 const JUNCTION_WEIGHT_TOTAL = JUNCTION_PARAMETERS.filter(p => !p.forTypes || p.forTypes.includes('signal')).reduce((a, p) => a + p.weight, 0);
 // Which questions apply to a rating, by how the junction is controlled
-function jnApplies(pm, rec) { return !pm.forTypes || pm.forTypes.includes(rec?.junctionType); }
+// A question applies by junction type (signal questions) and by season (Surface and drainage: monsoon only)
+function jnApplies(pm, rec) {
+  if (pm.forTypes && !pm.forTypes.includes(rec?.junctionType)) return false;
+  if (pm.seasons && !pm.seasons.includes(seasonOf(rec?.auditDate))) return false;
+  return true;
+}
+// Drop answers to questions that no longer apply (type or date changed)
+function jnPruneAnswers(s) {
+  JUNCTION_PARAMETERS.forEach(pm => { if (!jnApplies(pm, s)) { delete s.scores[pm.id]; delete s.answered[pm.id]; if (s.parts) delete s.parts[pm.id]; } });
+}
 function jnParamsFor(rec) { return JUNCTION_PARAMETERS.filter(pm => jnApplies(pm, rec)); }
 // Score of a question with parts: average of the parts answered with a score; undefined until all parts are answered
 function jnPartShown(pt, ans) { return !pt.showIf || pt.showIf(ans || {}); }
@@ -13866,7 +13880,7 @@ function renderJunctionForm() {
 function jnSetType(v) {
   const s = junctionSession;
   s.junctionType = v;
-  JUNCTION_PARAMETERS.forEach(pm => { if (!jnApplies(pm, s)) { delete s.scores[pm.id]; delete s.answered[pm.id]; if (s.parts) delete s.parts[pm.id]; } });
+  jnPruneAnswers(s);
   jnMarkDirty(); renderJunctionForm();
 }
 function jnSetArms(v) { junctionSession.arms = v; jnMarkDirty(); renderJunctionForm(); }
@@ -13875,6 +13889,7 @@ function jnInput(field, v) {
   junctionSession[field] = v;
   if (field === 'reviewerName') junctionSession.reviewerTouched = true;
   jnMarkDirty();
+  if (field === 'auditDate') { jnPruneAnswers(junctionSession); renderJunctionForm(); }
 }
 
 function jnToggleIssue(id) {
@@ -14273,7 +14288,8 @@ function renderJunctionParams() {
         <input type="text" maxlength="200" value="${escapeAttr(s.notes[pm.id] || '')}" oninput="jnNote('${pm.id}', this.value)" placeholder="Optional note"
           class="w-full rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent"></label>
     </article>`;
-  }).join('');
+  }).join('') + (seasonOf(s.auditDate) !== 'monsoon'
+    ? '<p class="text-[11px] text-audit-muted px-1 pt-1">Surface and drainage is rated only in the monsoon (1 Jun – 15 Oct), when water and slippery surfaces matter most.</p>' : '');
 }
 
 function renderJunctionReview() {
@@ -14729,7 +14745,7 @@ async function buildJunctionReportPdf(submissionId) {
     }),
     monsoon: monsoonApplies(rec.auditDate) ? monsoonReportLine(rec.monsoon) : null,
     others: all.length > 1 ? { title: `All ratings of this junction (${all.length})`, rows: all.map(r => ({ id: r.submissionId, date: formatReportDate(r.auditDate), slot: (TIMING_SLOTS.find(t => t.id === r.timingSlot) || {}).label || '-', reviewer: getEffectiveReviewerName(r.reviewerName), score: computeJunctionScore(r), current: r.submissionId === rec.submissionId })) } : null,
-    method: `Junction scores use ${jnParamsFor(rec).length} parameters whose weights total 100% (signal questions for signalised junctions, vehicle-slowing questions for the rest); a question or part that could not be judged is left out and the rest are rescaled. A junction's score on the map is the median of its ratings from the last two years, kept separate from the street walkability score. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`,
+    method: `Junction scores use ${jnParamsFor(rec).length} parameters (signal questions for signalised junctions, vehicle-slowing questions for the rest; surface and drainage only in the monsoon); a question or part that could not be judged is left out and the rest are rescaled. A junction's score on the map is the median of its ratings from the last two years, kept separate from the street walkability score. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`,
     fileName: `Junction-Safety-Report-Card_${(pdfSafeText(rec.junctionName || 'junction').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'junction')}_${String(rec.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`
   };
   return renderOnePageReport(JsPdf, R, renderReportLogoPng());

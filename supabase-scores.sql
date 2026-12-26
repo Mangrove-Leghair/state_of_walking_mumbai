@@ -95,7 +95,7 @@ from public.road_audits;
 -- Part scores (0 to 100; empty for "can't tell" / "not needed"):
 --   signal_wait, signal_green, signal_residual, signal_access,
 --   calming_yield, calming_calm, calming_needs,
---   distance_lanes, distance_refuge, markings_zebra, markings_desire, ramps_ramps, ramps_obstr
+--   distance_lanes, distance_refuge, markings_zebra, markings_desire, ramps_ramps, ramps_rails, ramps_obstr
 -- Measured seconds (optional, signalised only): wait_seconds, walk_seconds
 
 alter table public.junction_audits add column if not exists junction_type text;
@@ -118,6 +118,7 @@ alter table public.junction_audits add column if not exists markings_desire nume
 alter table public.junction_audits add column if not exists score_turning numeric;
 alter table public.junction_audits add column if not exists score_ramps numeric;
 alter table public.junction_audits add column if not exists ramps_ramps numeric;
+alter table public.junction_audits add column if not exists ramps_rails numeric;
 alter table public.junction_audits add column if not exists ramps_obstr numeric;
 alter table public.junction_audits add column if not exists score_visibility numeric;
 alter table public.junction_audits add column if not exists score_waiting numeric;
@@ -149,6 +150,7 @@ update public.junction_audits j set
   score_turning = coalesce(j.score_turning, public.sow_num(j.audit_json #>> '{scores,j_turning}')),
   score_ramps = coalesce(j.score_ramps, public.sow_num(j.audit_json #>> '{scores,j_ramps}')),
   ramps_ramps = coalesce(j.ramps_ramps, public.sow_num(j.audit_json #>> '{subScores,j_ramps_ramps}')),
+  ramps_rails = coalesce(j.ramps_rails, public.sow_num(j.audit_json #>> '{subScores,j_ramps_rails}')),
   ramps_obstr = coalesce(j.ramps_obstr, public.sow_num(j.audit_json #>> '{subScores,j_ramps_obstr}')),
   score_visibility = coalesce(j.score_visibility, public.sow_num(j.audit_json #>> '{scores,j_visibility}')),
   score_waiting = coalesce(j.score_waiting, public.sow_num(j.audit_json #>> '{scores,j_waiting}')),
