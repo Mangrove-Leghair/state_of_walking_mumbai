@@ -11808,7 +11808,7 @@ function drawContributorMap() {
     d.junctionList.forEach(x => {
       if (!x.point) return;
       window.L.marker([x.point.lat, x.point.lng], {
-        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(scoreToColorHex(x.score), false), iconSize: [31, 31], iconAnchor: [15.5, 15.5] })
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(scoreToColorHex(x.score), false), iconSize: [27, 27], iconAnchor: [13.5, 13.5] })
       }).bindTooltip(`${escapeHtml(x.name)} · ${hasRecordedScore(x.score) ? x.score.toFixed(1) : '—'}`)
         .on('click', () => focusJunctionOnMap(Number(x.junctionId)))
         .addTo(contributorMap);
@@ -13842,7 +13842,7 @@ const JUNCTION_VIADUCT = [
 const JN_NO_FOOTPATH_WAIT = 'No footpaths: people wait in the road.';
 const JUNCTION_ARMS = [
   { id: '3', label: '3 roads (T or Y)' },
-  { id: '4', label: '4 roads' },
+  { id: '4', label: '4 roads (X)' },
   { id: '5plus', label: '5 or more' }
 ];
 const JUNCTION_SAME_M = 35;           // ratings this close count as the same junction
@@ -14050,7 +14050,7 @@ function renderJunctionLayer() {
       const sel = selectedJunctionId === j.junctionId;
       const m = window.L.marker([j.point.lat, j.point.lng], {
         pane: 'junctionPane', keyboard: true, title: `${j.name} (junction)`, zIndexOffset: sel ? 1000 : 0,
-        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale, sel), iconSize: [31, 31], iconAnchor: [15.5, 15.5] })
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale, sel), iconSize: [27, 27], iconAnchor: [13.5, 13.5] })
       });
       if (!isInspectorDrawerMode()) m.bindPopup(() => junctionPopupHtml(j), { maxWidth: 300, minWidth: 256 });
       m.on('click', () => {

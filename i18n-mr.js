@@ -2481,5 +2481,6 @@ window.SOW_I18N.mr = {
   "Free left slip lanes or huge corners": "फ्री लेफ्ट स्लिप लेन किंवा खूप मोठे कोपरे",
   "High-speed slip lanes, or corners so wide there is no sensible place to cross.": "वेगवान स्लिप लेन, किंवा कोपरे इतके रुंद की ओलांडायला योग्य जागाच नाही.",
   "From \"Corners and turning speed\": slip lanes and huge corners first, then wide corners with fast turns.": "\"कोपरे आणि वळण्याचा वेग\" वरून: आधी स्लिप लेन आणि खूप मोठे कोपरे, मग वेगवान वळणांचे रुंद कोपरे.",
-  "Tick everything you see, or \"None of these\" if the corners are clear.": "दिसणारे सर्व निवडा, किंवा कोपरे मोकळे असल्यास \"यापैकी काहीही नाही\"."
+  "Tick everything you see, or \"None of these\" if the corners are clear.": "दिसणारे सर्व निवडा, किंवा कोपरे मोकळे असल्यास \"यापैकी काहीही नाही\".",
+  "4 roads (X)": "4 रस्ते (X)"
 };

@@ -2481,5 +2481,6 @@ window.SOW_I18N.hi = {
   "Free left slip lanes or huge corners": "फ़्री लेफ़्ट स्लिप लेन या बहुत बड़े कोने",
   "High-speed slip lanes, or corners so wide there is no sensible place to cross.": "तेज़ स्लिप लेन, या कोने इतने चौड़े कि पार करने की कोई ठीक जगह नहीं।",
   "From \"Corners and turning speed\": slip lanes and huge corners first, then wide corners with fast turns.": "\"कोने और मुड़ने की रफ़्तार\" से: पहले स्लिप लेन और बहुत बड़े कोने, फिर तेज़ मोड़ वाले चौड़े कोने।",
-  "Tick everything you see, or \"None of these\" if the corners are clear.": "जो दिखे सब चुनें, या कोने साफ़ हों तो \"इनमें से कोई नहीं\"।"
+  "Tick everything you see, or \"None of these\" if the corners are clear.": "जो दिखे सब चुनें, या कोने साफ़ हों तो \"इनमें से कोई नहीं\"।",
+  "4 roads (X)": "4 सड़कें (X)"
 };
