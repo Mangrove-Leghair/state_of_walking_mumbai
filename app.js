@@ -10311,8 +10311,12 @@ function renderAnalyticsView() {
     const tabsHtml = `<div role="tablist" aria-label="Streets or junctions" class="inline-flex rounded-xl bg-white p-1 border border-audit-line shadow-xs">
         ${tabBtn('streets', 'Streets', allSegments.filter(sg => hasRecordedScore(sg.overallMedian)).length)}${tabBtn('junctions', 'Junctions', liveJunctions)}</div>`;
     if (analysisTab === 'junctions') {
+      const ins = junctionInsightsHtml(cardShell, waitingMsg);
       container.innerHTML = `${tabsHtml}
       ${junctionAnalysisHtml(cardShell, waitingMsg)}
+      ${ins.top}
+      ${junctionNeighbourhoodHtml(cardShell, waitingMsg)}
+      ${ins.bottom}
       ${junctionRankingHtml()}`;
       return;
     }
@@ -15105,6 +15109,207 @@ let analysisTab = 'streets';
 let junctionSortKey = 'score-desc';
 function setAnalysisTab(tab) { analysisTab = tab === 'junctions' ? 'junctions' : 'streets'; renderAnalyticsView(); }
 function setJunctionSort(v) { junctionSortKey = v; renderAnalyticsView(); }
+
+// ---- Analysis, Junctions tab: insight cards ----
+function jnLive() { return (allJunctions || []).filter(j => !j.stale && hasRecordedScore(j.median)); }
+function jnCurrentRatings(j) { return (j.ratings || []).filter(r => ratingAgeDays(r) <= RATING_MAX_AGE_DAYS); }
+function jnLatest(j) { return jnCurrentRatings(j)[0] || null; }
+function jnListRow(j, extra) {
+  return `<button type="button" onclick="focusJunctionOnMap(${j.junctionId})" class="w-full flex items-center justify-between gap-2 text-xs py-1.5 border-b border-gray-100 last:border-b-0 text-left hover:bg-gray-50">
+      <span class="min-w-0"><span class="block font-bold text-audit-ink truncate">${escapeHtml(j.name)}</span>${extra ? `<span class="block text-[11px] text-audit-muted truncate">${escapeHtml(extra)}</span>` : ''}</span>
+      <span class="font-extrabold tabular-nums shrink-0" style="color:${scoreToColorHex(j.median)}">${j.median.toFixed(1)}</span></button>`;
+}
+function jnBarRow(label, value, sub) {
+  const has = hasRecordedScore(value);
+  return `<div class="space-y-1"><div class="flex items-center justify-between gap-2 text-xs"><span class="min-w-0 truncate"><span class="font-bold text-audit-ink">${escapeHtml(label)}</span>${sub ? ` <span class="text-[11px] text-audit-muted">${sub}</span>` : ''}</span>
+      <span class="font-extrabold tabular-nums shrink-0" style="color:${has ? scoreToColorHex(value) : '#94A3B8'}">${has ? Number(value).toFixed(1) : '—'}</span></div>
+      <div class="w-full h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${has ? value : 0}%;background:${has ? scoreToColorHex(value) : '#CBD5E1'}"></div></div></div>`;
+}
+const jnCountText = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// A list of junctions, the first few shown and the rest behind "Show more"
+function jnShortList(items, empty) {
+  if (!items.length) return `<p class="text-xs text-audit-muted">${empty}</p>`;
+  const head = items.slice(0, 5).join(''), rest = items.slice(5);
+  return `<div>${head}</div>${rest.length ? `<details class="text-xs mt-1"><summary class="cursor-pointer font-bold text-audit-slate underline">Show ${rest.length} more</summary><div>${rest.join('')}</div></details>` : ''}`;
+}
+
+function junctionInsightsHtml(cardShell, waitingMsg) {
+  const live = jnLive();
+  if (!live.length) return { top: '', bottom: '' };
+  const ratings = live.flatMap(jnCurrentRatings);
+  const grid = (a, b) => `<div class="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">${a}${b}</div>`;
+
+  // 1. Biggest gaps: the weakest and strongest questions across the city
+  const qs = JUNCTION_PARAMETERS.map(pm => {
+    const vals = live.map(j => j.paramMedians[pm.id]).filter(v => hasRecordedScore(v));
+    return { pm, n: vals.length, m: vals.length ? computeMedian(vals) : null };
+  }).filter(q => q.n > 0).sort((a, b) => a.m - b.m);
+  const gapsHtml = cardShell('Biggest gaps', 'Which questions junctions do worst and best on',
+    qs.length < 2 ? waitingMsg('Shows once a few questions are rated.') : `
+      <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mb-1">Weakest</div>
+      <div class="space-y-2.5">${qs.slice(0, 3).map(q => jnBarRow(q.pm.name, q.m, `<span>${jnCountText(q.n, 'junction', 'junctions')}</span>`)).join('')}</div>
+      <div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mt-4 mb-1">Strongest</div>
+      <div class="space-y-2.5">${qs.slice(-3).reverse().map(q => jnBarRow(q.pm.name, q.m, `<span>${jnCountText(q.n, 'junction', 'junctions')}</span>`)).join('')}</div>`,
+    'Median of each question across junctions with a current rating.');
+
+  // 6. By traffic control
+  const byType = JUNCTION_TYPES.map(t => {
+    const js = live.filter(j => j.junctionType === t.id);
+    return { t, n: js.length, m: js.length ? computeMedian(js.map(j => j.median)) : null };
+  });
+  const typeHtml = cardShell('By traffic control', 'Are signalised junctions safer to cross?',
+    `<div class="space-y-3">${byType.map(x => jnBarRow(x.t.label, x.m, `<span>${jnCountText(x.n, 'junction', 'junctions')}</span>`)).join('')}</div>`,
+    'Median junction score for each kind of traffic control. Signal and vehicle-slowing questions differ, so compare the overall scores, not single questions.');
+
+  // 10. Time of day and seasons (every current rating, by when it was made)
+  const ratingScore = r => computeJunctionScore(r);
+  const med = list => { const v = list.map(ratingScore).filter(x => hasRecordedScore(x)); return { n: v.length, m: v.length ? computeMedian(v) : null }; };
+  const slotRows = TIMING_SLOTS.map(sl => { const x = med(ratings.filter(r => r.timingSlot === sl.id)); return jnBarRow(sl.label, x.m, `<span>${jnCountText(x.n, 'rating', 'ratings')}</span>`); }).join('');
+  const seasonRows = SEASONS.map(se => { const x = med(ratings.filter(r => seasonOf(r.auditDate) === se.id)); return jnBarRow(se.label, x.m, `<span>${jnCountText(x.n, 'rating', 'ratings')}</span>`); }).join('');
+  const whenHtml = cardShell('Time of day and seasons', 'Are junctions worse at night or in the monsoon?',
+    `<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div><div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mb-1">Time of day</div><div class="space-y-2.5">${slotRows}</div></div>
+        <div><div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mb-1">Season</div><div class="space-y-2.5">${seasonRows}</div></div>
+      </div>`, 'Median score of the ratings made at each time of day and in each season.');
+
+  // 9. Signals in numbers
+  const sigRatings = ratings.filter(r => r.junctionType === 'signal');
+  const waits = sigRatings.map(r => r.timing?.waitSec).filter(v => hasRecordedScore(v)).map(Number);
+  const walks = sigRatings.map(r => r.timing?.greenSec).filter(v => hasRecordedScore(v)).map(Number);
+  const longWait = sigRatings.filter(r => ['w3', 'w4', 'w0'].includes(r.parts?.j_signal?.wait) || Number(r.timing?.waitSec) > 60).length;
+  const shortWalk = sigRatings.filter(r => ['g3', 'g0'].includes(r.parts?.j_signal?.green)).length;
+  const stat = (label, value, sub) => `<div class="rounded-xl border border-audit-line bg-gray-50/70 p-3"><div class="text-[10px] font-extrabold uppercase tracking-wider text-audit-muted">${label}</div><div class="text-xl font-extrabold text-audit-ink tabular-nums">${value}</div><div class="text-[11px] text-audit-muted">${sub}</div></div>`;
+  const signalsHtml = cardShell('Signals in numbers', 'How long people wait, and whether they get time to cross',
+    !sigRatings.length ? waitingMsg('Shows once signalised junctions are rated.') : `
+      <div class="grid grid-cols-2 gap-2.5">
+        ${stat('Median wait', waits.length ? `${Math.round(computeMedian(waits))} s` : '—', `<span>${jnCountText(waits.length, 'timed rating', 'timed ratings')}</span>`)}
+        ${stat('Median walk time', walks.length ? `${Math.round(computeMedian(walks))} s` : '—', `<span>${jnCountText(walks.length, 'timed rating', 'timed ratings')}</span>`)}
+        ${stat('Wait over 60 s', `${longWait} / ${sigRatings.length}`, '<span>signalised ratings</span>')}
+        ${stat('Too little time to cross', `${shortWalk} / ${sigRatings.length}`, '<span>signalised ratings</span>')}
+      </div>`, 'Seconds come from the optional "Timed it?" boxes; the other two use the answers to Waiting time and Time to cross.');
+
+  // 2. Problems seen
+  const probs = junctionIssueSummary(ratings);
+  const problemsHtml = cardShell('Problems seen', 'What raters saw happening at junctions',
+    !probs.length ? `<p class="text-xs text-audit-muted">No problems reported yet.</p>` :
+      `<div class="space-y-3">${probs.map(p => `<div class="space-y-1"><div class="flex items-center justify-between gap-2 text-xs"><span class="font-bold text-audit-ink">${escapeHtml(p.label)}</span><span class="font-extrabold tabular-nums">${p.count} / ${p.of}</span></div>
+        <div class="w-full h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-rose-600" style="width:${(p.count / p.of) * 100}%"></div></div></div>`).join('')}</div>`,
+    'Share of current junction ratings that reported each problem.');
+
+  // 3. Junctions that need signals (latest rating said so)
+  const needSignals = live.filter(j => JUNCTION_UNSIGNALISED.includes(j.junctionType) && jnLatest(j)?.parts?.j_calming?.needs === 'n0');
+  const busySignals = live.filter(j => JUNCTION_UNSIGNALISED.includes(j.junctionType) && jnLatest(j)?.parts?.j_calming?.needs === 'n2');
+  const needsHtml = cardShell('Junctions that need signals', 'Unsignalised junctions too big or busy to cross safely',
+    jnShortList(needSignals.sort((a, b) => a.median - b.median).map(j => jnListRow(j, [canonicalNeighbourhood(j.locality), (JUNCTION_TYPES.find(t => t.id === j.junctionType) || {}).label].filter(Boolean).join(' · '))), 'No junction rated as needing signals yet.')
+    + (busySignals.length ? `<p class="text-[11px] text-audit-muted mt-2"><span>${jnCountText(busySignals.length, 'more junction needs', 'more junctions need')}</span> <span>signals or a warden at busy times.</span></p>` : ''),
+    'From the latest rating\'s answer to "Does it need signals?".');
+
+  // 4. Unsafe refuges
+  const refugeOf = j => jnLatest(j)?.parts?.j_distance?.refuge;
+  const refugeGroups = [
+    { ids: ['f0'], label: 'No refuge on wide crossings' },
+    { ids: ['f4'], label: 'Informal refuge, open to U-turns' },
+    { ids: ['f3'], label: 'Planted, fenced or taken over' }
+  ].map(g => ({ ...g, js: live.filter(j => g.ids.includes(refugeOf(j))) }));
+  const wide = live.filter(j => refugeOf(j)).length;
+  const refugeHtml = cardShell('Unsafe refuges', 'Wide junctions with nowhere safe to wait in the middle',
+    !wide ? waitingMsg('Shows once wide junctions are rated.') : `
+      <div class="space-y-3">${refugeGroups.map(g => `<div class="space-y-1"><div class="flex items-center justify-between gap-2 text-xs"><span class="font-bold text-audit-ink">${escapeHtml(g.label)}</span><span class="font-extrabold tabular-nums">${g.js.length} / ${wide}</span></div>
+        <div class="w-full h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-amber-500" style="width:${(g.js.length / wide) * 100}%"></div></div></div>`).join('')}</div>
+      <div class="mt-3">${jnShortList(refugeGroups.flatMap(g => g.js.map(j => ({ j, label: g.label }))).sort((a, b) => a.j.median - b.j.median).map(x => jnListRow(x.j, x.label)), '')}</div>`,
+    'Out of junctions with a crossing wider than two lanes, from each one\'s latest rating.');
+
+  // 5. Free left turns
+  const slip = live.filter(j => j.paramMedians.j_turning === 0);
+  const fast = live.filter(j => hasRecordedScore(j.paramMedians.j_turning) && j.paramMedians.j_turning > 0 && j.paramMedians.j_turning <= 35);
+  const slipHtml = cardShell('Free left turns', 'Junctions where turning vehicles cut through fast',
+    jnShortList(slip.concat(fast).map(j => jnListRow(j, j.paramMedians.j_turning === 0 ? 'Free left slip lanes' : 'Fast turns')), 'No junction rated with fast turns or slip lanes yet.'),
+    'From "Turning speed of vehicles": slip lanes first, then wide corners or free left turns.');
+
+  // 12. Streets and junctions by neighbourhood
+  const roadsBy = new Map();
+  (allSegments || []).filter(sg => hasRecordedScore(sg.overallMedian)).forEach(sg => {
+    const n = canonicalNeighbourhood(sg.locality); if (!n) return;
+    if (!roadsBy.has(n)) roadsBy.set(n, []); roadsBy.get(n).push(Number(sg.overallMedian));
+  });
+  const jnBy = new Map();
+  live.forEach(j => { const n = canonicalNeighbourhood(j.locality); if (!n) return; if (!jnBy.has(n)) jnBy.set(n, []); jnBy.get(n).push(j.median); });
+  const nbNames = Array.from(new Set([...roadsBy.keys(), ...jnBy.keys()])).filter(n => roadsBy.has(n) && jnBy.has(n));
+  const nbRows = nbNames.map(n => ({ n, s: computeMedian(roadsBy.get(n)), sc: roadsBy.get(n).length, j: computeMedian(jnBy.get(n)), jc: jnBy.get(n).length }))
+    .sort((a, b) => (a.j - a.s) - (b.j - b.s));
+  const cell = v => `<span class="font-extrabold tabular-nums" style="color:${scoreToColorHex(v)}">${v.toFixed(1)}</span>`;
+  const bothHtml = cardShell('Streets and junctions', 'Each neighbourhood\'s walking score next to its junction safety',
+    !nbRows.length ? waitingMsg('Shows once a neighbourhood has both rated roads and rated junctions.') : `
+      <div class="overflow-x-auto"><table class="w-full text-xs">
+        <thead><tr class="text-[11px] uppercase tracking-wider text-audit-muted"><th class="text-left font-bold py-1">Neighbourhood</th><th class="text-right font-bold py-1">Streets</th><th class="text-right font-bold py-1">Junctions</th><th class="text-right font-bold py-1">Gap</th></tr></thead>
+        <tbody>${nbRows.map(r => `<tr class="border-t border-gray-100"><td class="py-1.5 font-bold text-audit-ink">${escapeHtml(r.n)}</td>
+          <td class="py-1.5 text-right">${cell(r.s)} <span class="text-[10px] text-audit-muted">(${r.sc})</span></td>
+          <td class="py-1.5 text-right">${cell(r.j)} <span class="text-[10px] text-audit-muted">(${r.jc})</span></td>
+          <td class="py-1.5 text-right font-extrabold tabular-nums ${r.j - r.s < -10 ? 'text-rose-700' : r.j - r.s > 10 ? 'text-emerald-700' : 'text-audit-slate'}">${r.j - r.s > 0 ? '+' : ''}${(r.j - r.s).toFixed(1)}</td></tr>`).join('')}</tbody>
+      </table></div>`,
+    'Medians, with the number of roads and junctions in brackets. Gap is junctions minus streets: neighbourhoods whose junctions lag their streets come first.');
+
+  // 13. Mismatches: a junction much worse (or better) than the rated roads around it
+  const near = j => {
+    const p = toXY(j.point), vals = [];
+    (allSegments || []).forEach(sg => {
+      if (!hasRecordedScore(sg.overallMedian)) return;
+      if (segmentLines(sg).some(l => distToLineXY(p, l.map(toXY)) <= 60)) vals.push(Number(sg.overallMedian));
+    });
+    return vals;
+  };
+  const mm = live.map(j => { const v = near(j); return v.length ? { j, roads: computeMedian(v), n: v.length } : null; }).filter(Boolean);
+  const worse = mm.filter(x => x.roads - x.j.median >= 20).sort((a, b) => (b.roads - b.j.median) - (a.roads - a.j.median));
+  const better = mm.filter(x => x.j.median - x.roads >= 20).sort((a, b) => (b.j.median - b.roads) - (a.j.median - a.roads));
+  const mmRow = x => jnListRow(x.j, `Roads around it: ${x.roads.toFixed(1)} (${x.n})`);
+  const mismatchHtml = cardShell('Mismatches', 'Good streets meeting at a dangerous junction, and the other way round',
+    !mm.length ? waitingMsg('Shows once rated junctions sit on rated roads.') : `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div><div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mb-1">Junction worse than its streets</div>${jnShortList(worse.map(mmRow), 'None found.')}</div>
+        <div><div class="text-[11px] font-bold uppercase tracking-wider text-audit-muted mb-1">Junction better than its streets</div>${jnShortList(better.map(mmRow), 'None found.')}</div>
+      </div>`,
+    'Compares each junction with the median of the rated roads that pass within 60 m of it; listed when they differ by 20 points or more. A good street with a bad junction is often a quick fix.');
+
+  return {
+    top: [grid(gapsHtml, typeHtml), grid(whenHtml, signalsHtml), grid(problemsHtml, needsHtml), grid(refugeHtml, slipHtml)].join('\n'),
+    bottom: grid(bothHtml, mismatchHtml)
+  };
+}
+
+// Neighbourhoods by junction safety: median of their junctions' scores, safest first
+function junctionNeighbourhoodHtml(cardShell, waitingMsg) {
+  const MIN = 3;
+  const live = (allJunctions || []).filter(j => !j.stale && hasRecordedScore(j.median));
+  if (!live.length) return '';
+  const by = new Map();
+  let none = 0;
+  live.forEach(j => {
+    const name = canonicalNeighbourhood(j.locality);
+    if (!name) { none += 1; return; }
+    if (!by.has(name)) by.set(name, []);
+    by.get(name).push(j);
+  });
+  const stats = Array.from(by.entries()).map(([name, js]) => {
+    const best = js.slice().sort((a, b) => b.median - a.median)[0];
+    return { name, n: js.length, median: computeMedian(js.map(j => j.median)), best };
+  }).sort((a, b) => (b.n >= MIN) - (a.n >= MIN) || b.median - a.median || b.n - a.n);
+  const row = (st, i) => `<div class="space-y-1">
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <span class="min-w-0 truncate"><span class="font-bold text-audit-ink">${i === 0 && st.n >= MIN ? '★ ' : ''}${escapeHtml(st.name)}</span>
+          <span class="text-[11px] text-audit-muted ml-1.5">${st.n} ${st.n === 1 ? 'junction' : 'junctions'}${st.n < MIN ? ' · early data' : ''}</span></span>
+        <span class="font-extrabold tabular-nums shrink-0" style="color:${scoreToColorHex(st.median)}">${st.median.toFixed(1)}</span></div>
+      <div class="w-full h-2 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full" style="width:${st.median}%;background:${scoreToColorHex(st.median)}"></div></div>
+      <button type="button" onclick="focusJunctionOnMap(${st.best.junctionId})" class="text-[11px] text-audit-muted hover:underline text-left"><span>Safest here:</span> <span>${escapeHtml(st.best.name)}</span> <span>(${st.best.median.toFixed(1)})</span></button>
+    </div>`;
+  const shown = stats.slice(0, 8), rest = stats.slice(8);
+  return cardShell('Neighbourhoods', 'Which neighbourhoods have the safest junctions',
+    !stats.length
+      ? waitingMsg('Shows once junctions are rated with a neighbourhood.')
+      : `<div class="space-y-3">${shown.map(row).join('')}</div>
+         ${rest.length ? `<details class="text-xs"><summary class="cursor-pointer font-bold text-audit-slate underline">Show ${rest.length} more</summary><div class="space-y-3 mt-3">${rest.map((st, i) => row(st, i + 8)).join('')}</div></details>` : ''}
+         <p class="text-[11px] text-audit-muted"><span>Median of junction scores.</span> <span>Neighbourhoods with fewer than ${MIN} junctions are marked early data and listed after the rest.</span>${none ? ` <span>${none} rated junction(s) have no neighbourhood.</span>` : ''}</p>`);
+}
+
 // Every junction with a current score, sorted like the road ranking
 function junctionRankingHtml() {
   const live = (allJunctions || []).filter(j => !j.stale && hasRecordedScore(j.median));
