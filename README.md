@@ -184,3 +184,16 @@ Keep exactly **one** `_dmarc` record and one SPF (`v=spf1 …`) record; add new 
 ## Licence
 
 Add your licence here.
+
+## Neighbourhood names
+
+The list of neighbourhoods lives in `neighbourhoods.json`. When someone rates a road with a neighbourhood that is not on the list, the rating saves with the name they typed, and the name goes to admins as a suggestion (table `neighbourhood_suggestions`, created by `supabase-neighbourhoods.sql`). In **Account → Admin tools → Neighbourhood names**, admins can:
+
+- **Approve** a name: it joins the list for everyone, under the area group chosen.
+- **Merge** it into an existing name: it is treated as that name from then on, and its ratings move there.
+- **Reject** it: it is not added; ratings keep the name until moved.
+- **Move ratings to another neighbourhood**: move every road rating filed under one name to another, e.g. a misspelling into the listed name.
+
+Approved names are copied into `neighbourhoods.json` every night by the GitHub workflow `.github/workflows/sync-neighbourhoods.yml` (script: `scripts/sync-neighbourhoods.mjs`), which commits the file only when something new was approved. It can also be run by hand from the Actions tab. For an update right away, the admin section has **Download updated neighbourhoods.json**; upload that file to GitHub in place of the old one.
+
+In **Submissions → Manage**, ratings whose neighbourhood is not on the list show the problem "Neighbourhood not on the list".

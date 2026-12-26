@@ -1717,6 +1717,7 @@ function applyNeighbourhoodData(data) {
   NEIGHBOURHOOD_LOOKUP = new Map();
   clean.forEach(g => g.names.forEach(n => { if (!NEIGHBOURHOOD_LOOKUP.has(neighbourhoodKey(n))) NEIGHBOURHOOD_LOOKUP.set(neighbourhoodKey(n), n); }));
   NEIGHBOURHOOD_FLAT = clean.flatMap(g => g.names.map(n => ({ name: n, group: g.group, key: neighbourhoodKey(n) })));
+  applyNeighbourhoodExtras();
   return true;
 }
 // Returns the official spelling when the typed name is on the list, the typed text otherwise, '' when blank or just "Mumbai".
@@ -1807,6 +1808,67 @@ function initLocalitySuggest() {
 }
 initLocalitySuggest();
 loadNeighbourhoodList();
+
+// ---- Suggested neighbourhood names (Supabase table neighbourhood_suggestions, see supabase-neighbourhoods.sql) ----
+// A name typed that isn't on the list is saved with the rating and sent to admins as a suggestion.
+// Approved names join the list for everyone; merged names point to the name they were merged into.
+const NB_EXTRAS_CACHE_KEY = 'sow_neighbourhood_extras_v1';
+const NB_ADDED_GROUP = 'Added by admins';
+let NEIGHBOURHOOD_EXTRAS = { approved: [], merged: [] };
+try { const c = JSON.parse(localStorage.getItem(NB_EXTRAS_CACHE_KEY) || 'null'); if (c && Array.isArray(c.approved) && Array.isArray(c.merged)) NEIGHBOURHOOD_EXTRAS = c; } catch (_) { /* no saved copy */ }
+
+function applyNeighbourhoodExtras() {
+  (NEIGHBOURHOOD_EXTRAS.approved || []).forEach(x => {
+    const name = String(x.name || '').trim(), key = neighbourhoodKey(name);
+    if (!key || NEIGHBOURHOOD_LOOKUP.has(key)) return;
+    const groupName = String(x.group || '').trim() || NB_ADDED_GROUP;
+    let g = NEIGHBOURHOOD_GROUPS.find(gr => gr.group === groupName);
+    if (!g) { g = { group: groupName, names: [] }; NEIGHBOURHOOD_GROUPS.push(g); }
+    g.names.push(name);
+    NEIGHBOURHOOD_LOOKUP.set(key, name);
+    NEIGHBOURHOOD_FLAT.push({ name, group: groupName, key });
+  });
+  (NEIGHBOURHOOD_EXTRAS.merged || []).forEach(x => {
+    const key = neighbourhoodKey(x.name), into = String(x.into || '').trim();
+    if (!key || !into || NEIGHBOURHOOD_LOOKUP.has(key)) return;
+    NEIGHBOURHOOD_LOOKUP.set(key, NEIGHBOURHOOD_LOOKUP.get(neighbourhoodKey(into)) || into);
+  });
+}
+function isListedNeighbourhood(raw) {
+  const k = neighbourhoodKey(raw);
+  return !k || NEIGHBOURHOOD_LOOKUP.has(k);
+}
+async function loadNeighbourhoodExtras() {
+  if (!isSupabaseReady()) return;
+  try {
+    const { data, error } = await supabaseClient.from('neighbourhood_suggestions').select('name, area_group, status, merged_into').in('status', ['approved', 'merged']);
+    if (error || !Array.isArray(data)) return;   // table not set up yet: the list still works
+    NEIGHBOURHOOD_EXTRAS = {
+      approved: data.filter(r => r.status === 'approved').map(r => ({ name: r.name, group: r.area_group || '' })),
+      merged: data.filter(r => r.status === 'merged' && r.merged_into).map(r => ({ name: r.name, into: r.merged_into }))
+    };
+    try { localStorage.setItem(NB_EXTRAS_CACHE_KEY, JSON.stringify(NEIGHBOURHOOD_EXTRAS)); } catch (_) { /* storage blocked */ }
+    applyNeighbourhoodExtras();
+    updateLocalityNewNote();
+  } catch (_) { /* best effort */ }
+}
+// Under the Neighbourhood box: say a new name will go to admins
+function updateLocalityNewNote() {
+  const input = byId('input-locality'), note = byId('locality-new-note');
+  if (!input || !note) return;
+  const v = input.value.trim();
+  const show = !input.disabled && v.length >= 2 && !isListedNeighbourhood(v);
+  note.classList.toggle('hidden', !show);
+}
+// Send a new name to admins (once per name; a repeat is ignored)
+async function suggestNeighbourhood(raw) {
+  const name = String(raw || '').trim().replace(/\s+/g, ' ');
+  if (name.length < 2 || isListedNeighbourhood(name) || !isSupabaseReady()) return;
+  if (typeof findProfanity === 'function' && findProfanity(name)) return;
+  const row = { name, name_key: neighbourhoodKey(name), suggested_by_name: isSignedIn() ? currentUserDisplayName() : null };
+  if (isSignedIn()) row.suggested_by = currentUserId();
+  try { await supabaseClient.from('neighbourhood_suggestions').insert(row); } catch (_) { /* duplicate or table missing: fine */ }
+}
 
 const STORAGE_SAVED_KEY = 'mumbai_road_audit_saved_v3';
 const STORAGE_SEGMENTS_KEY = 'mumbai_road_audit_dashboard_segments_v2';
@@ -3126,6 +3188,7 @@ function loadingBlockHtml(label) {
 }
 
 async function refreshFromCloud(showFeedback = false) {
+  loadNeighbourhoodExtras();
   if (!isSupabaseReady()) {
     updateSupabaseStatusDisplay('error');
     markDataLoaded(true, window.supabase ? 'The database is not configured.' : 'The database library did not load. Check your connection or ad blocker, then try again.');
@@ -6668,6 +6731,7 @@ function maybeSuggestLocality() {
   currentSession.locality = best.locality;
   currentSession.localitySuggested = true;
   input.value = best.locality;
+  updateLocalityNewNote();
   const hint = byId('locality-suggest-note');
   if (hint) hint.classList.remove('hidden');
 }
@@ -8462,7 +8526,7 @@ function updateRoadMeta(field, value) {
   if (!['roadName', 'locality', 'auditDate', 'zoning', 'density', 'roadSize'].includes(field)) return;
   markAuditFormDirty();
 
-  if (field === 'locality') { currentSession.localityTouched = true; byId('locality-suggest-note')?.classList.add('hidden'); }
+  if (field === 'locality') { currentSession.localityTouched = true; byId('locality-suggest-note')?.classList.add('hidden'); updateLocalityNewNote(); }
   if (field === 'roadSize') {
     applyRoadSize(value);
     renderParameterCards();
@@ -8793,6 +8857,7 @@ function renderFieldAuditView() {
     if (locInput) {
       locInput.value = currentSession.locality || '';
       locInput.disabled = lockMeta;
+      updateLocalityNewNote();
     }
     if (zoningSelect) {
       zoningSelect.value = ZONING_OPTIONS.includes(currentSession.zoning) ? currentSession.zoning : '';
@@ -10698,6 +10763,7 @@ function renderAccountView() {
 
   setTimeout(renderCertificatePreview, 0);
   if (isAdminUser() && adminUsersState === 'idle') loadAdminUsers();
+  if (isAdminUser() && nbSugState === 'idle') loadNbSuggestions();
   if (admin && adminFlagsState === 'idle') loadAdminFlags();
   if (isAdminUser() && overlapDecisionsState === 'idle') loadOverlapDecisions();
 }
@@ -10997,6 +11063,251 @@ async function renderCertificatePreview() {
   byId('certificate-preview').innerHTML = `<img src="${out.canvas.toDataURL('image/png')}" alt="Your certificate of contribution" class="w-full h-full block" />`;
 }
 
+
+// ---- Admin: neighbourhood suggestions and moving ratings between neighbourhood names ----
+let nbSugState = 'idle', nbSugError = '', nbSuggestions = [];
+async function loadNbSuggestions() {
+  if (!isAdminUser() || !isSupabaseReady()) return;
+  nbSugState = 'loading'; refreshNbAdmin();
+  try {
+    const { data, error } = await supabaseClient.from('neighbourhood_suggestions').select('*').eq('status', 'pending').order('created_at', { ascending: true });
+    if (error) throw error;
+    nbSuggestions = Array.isArray(data) ? data : [];
+    nbSugState = 'ok';
+  } catch (err) {
+    nbSugState = 'error';
+    nbSugError = /does not exist|schema cache|neighbourhood_suggestions/i.test(String(err?.message || '')) ? 'The neighbourhood_suggestions table is not set up yet.' : describeSupabaseError(err);
+  }
+  refreshNbAdmin();
+}
+function refreshNbAdmin() {
+  const slot = byId('admin-nb-slot');
+  if (slot) slot.innerHTML = buildAdminNbHtml();
+  const badge = byId('admin-nb-count');
+  if (badge) {
+    const on = nbSugState === 'ok' && nbSuggestions.length > 0;
+    badge.textContent = on ? String(nbSuggestions.length) : '';
+    badge.classList.toggle('hidden', !on);
+  }
+}
+// Road ratings grouped by neighbourhood name as typed (same spelling rules as the list)
+function nbNamesInUse() {
+  const by = new Map();
+  loadSavedSubmissions().forEach(item => {
+    const loc = String(item.submission?.locality || '').trim();
+    const key = neighbourhoodKey(loc);
+    if (!key) return;
+    if (!by.has(key)) by.set(key, { key, name: loc, count: 0 });
+    by.get(key).count += 1;
+  });
+  return Array.from(by.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+function buildAdminNbHtml() {
+  if (nbSugState === 'loading' || nbSugState === 'idle') return '<div class="py-3 flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading suggestions…</div>';
+  const used = nbNamesInUse();
+  const countFor = name => (used.find(u => u.key === neighbourhoodKey(name)) || {}).count || 0;
+  const listNames = Array.from(new Set(NEIGHBOURHOOD_FLAT.map(x => x.name))).sort((a, b) => a.localeCompare(b));
+  const groups = Array.from(new Set(NEIGHBOURHOOD_GROUPS.map(g => g.group).concat([NB_ADDED_GROUP])));
+  const datalist = `<datalist id="nb-list-names">${listNames.map(n => `<option value="${escapeAttr(n)}"></option>`).join('')}</datalist>`;
+  let pending;
+  if (nbSugState === 'error') {
+    pending = `<div class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-950 space-y-1">
+        <div><strong>Could not load suggestions.</strong> ${escapeHtml(nbSugError)}</div>
+        <div>Make sure <strong>supabase-neighbourhoods.sql</strong> has been run in Supabase.</div>
+        <button type="button" onclick="loadNbSuggestions()" class="font-bold underline">Try again</button></div>`;
+  } else if (!nbSuggestions.length) {
+    pending = '<p class="text-xs text-audit-muted">No new names waiting. Names people type that aren\'t on the list show up here.</p>';
+  } else {
+    pending = nbSuggestions.map(r => {
+      const n = countFor(r.name);
+      const when = r.created_at ? formatReportDate(String(r.created_at).slice(0, 10)) : '';
+      const who = r.suggested_by_name ? `@${r.suggested_by_name}` : 'Anonymous';
+      const id = escapeAttr(r.id);
+      return `<div class="rounded-xl border border-audit-line p-3 space-y-2">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <div class="text-sm font-bold text-audit-ink">${escapeHtml(r.name)}</div>
+          <div class="text-[11px] text-audit-muted">${escapeHtml([who, when, `${n} ${n === 1 ? 'rating' : 'ratings'}`].filter(Boolean).join(' · '))}</div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div class="flex gap-1.5">
+            <select id="nb-group-${id}" aria-label="Area group" class="flex-1 min-w-0 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-audit-ink">${groups.map(g => `<option value="${escapeAttr(g)}" ${g === NB_ADDED_GROUP ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}</select>
+            <button type="button" onclick="approveNbSuggestion('${id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700">Approve</button>
+          </div>
+          <div class="flex gap-1.5">
+            <input id="nb-into-${id}" list="nb-list-names" placeholder="Merge into…" aria-label="Merge into an existing name" class="flex-1 min-w-0 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-audit-ink">
+            <button type="button" onclick="mergeNbSuggestion('${id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200">Merge</button>
+          </div>
+          <div class="flex sm:justify-end"><button type="button" onclick="rejectNbSuggestion('${id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100">Reject</button></div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  const reassign = `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 space-y-2">
+      <div class="text-xs font-extrabold text-audit-ink">Move ratings to another neighbourhood</div>
+      <p class="text-[11px] text-audit-muted">Every road rating filed under the first name moves to the second, e.g. a misspelling into the listed name.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+        <select id="nb-move-from" aria-label="From neighbourhood" class="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-audit-ink">
+          <option value="">From…</option>${used.map(u => `<option value="${escapeAttr(u.key)}">${escapeHtml(u.name)} (${u.count}${isListedNeighbourhood(u.name) ? '' : ', not on list'})</option>`).join('')}</select>
+        <input id="nb-move-to" list="nb-list-names" placeholder="To…" aria-label="To neighbourhood" class="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs text-audit-ink">
+        <button type="button" onclick="reassignNbFromTool()" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover">Move ratings</button>
+      </div>
+    </div>`;
+  const fileRow = `<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-[11px] text-audit-muted">
+      <span>Approved names are added to <code>neighbourhoods.json</code> on GitHub every night. Need it sooner? Download the updated file and upload it in place of the old one.</span>
+      <button type="button" onclick="downloadUpdatedNeighbourhoods()" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200">Download updated neighbourhoods.json</button>
+    </div>`;
+  return datalist + `<div class="space-y-2">${pending}</div>` + reassign + fileRow;
+}
+
+// The list file with every approved name added under its group (same rules as scripts/sync-neighbourhoods.mjs)
+function mergeApprovedNeighbourhoods(data, approved) {
+  const groups = data.groups;
+  const known = new Set();
+  groups.forEach(g => {
+    (g.names || []).forEach(n => known.add(neighbourhoodKey(n)));
+    (g.eastWest || []).forEach(n => { known.add(neighbourhoodKey(`${n} (East)`)); known.add(neighbourhoodKey(`${n} (West)`)); });
+  });
+  const added = [];
+  approved.forEach(row => {
+    const name = String(row.name || '').trim().replace(/\s+/g, ' ');
+    const key = neighbourhoodKey(name);
+    if (!key || known.has(key)) return;
+    const groupName = String(row.group || '').trim() || NB_ADDED_GROUP;
+    let g = groups.find(x => x.group === groupName);
+    if (!g) { g = { group: groupName, names: [] }; groups.push(g); }
+    if (!Array.isArray(g.names)) g.names = [];
+    g.names.push(name);
+    known.add(key);
+    added.push(name);
+  });
+  return added;
+}
+async function downloadUpdatedNeighbourhoods() {
+  if (!isAdminUser()) return;
+  try {
+    await loadNeighbourhoodExtras();
+    const res = await fetch(NEIGHBOURHOOD_FILE, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const added = mergeApprovedNeighbourhoods(data, NEIGHBOURHOOD_EXTRAS.approved || []);
+    if (!added.length) { showBanner('Every approved name is already in neighbourhoods.json.', 'success', 5000); return; }
+    const blob = new Blob([JSON.stringify(data, null, 2) + '\n'], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'neighbourhoods.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showBanner(`Added ${added.length} name${added.length === 1 ? '' : 's'} (${added.join(', ')}). Upload the file to GitHub in place of neighbourhoods.json.`, 'success', 9000);
+  } catch (err) {
+    showBanner(`Could not build the file: ${String(err?.message || err)}`, 'error', 7000);
+  }
+}
+
+// Move road ratings from one neighbourhood name to another (admins). Returns { moved, failed }.
+async function reassignNeighbourhoodRatings(fromKey, toName) {
+  const target = canonicalNeighbourhood(toName);
+  const saved = loadSavedSubmissions();
+  const moved = [];
+  const next = saved.map(item => {
+    const sub = item.submission;
+    if (!sub || neighbourhoodKey(sub.locality) !== fromKey || String(sub.locality || '').trim() === target) return item;
+    const updated = normalizeSubmission({ ...sub, locality: target });
+    moved.push(updated);
+    return { ...item, submission: updated };
+  });
+  if (!moved.length) return { moved: 0, failed: 0 };
+  writeSavedSubmissions(next);
+  allSegments = rebuildSegmentsFromSubmissions(next);
+  persistSegmentsToStorage(allSegments);
+  let failed = 0;
+  for (const sub of moved) {
+    const seg = allSegments.find(sg => Number(sg.roadId) === Number(sub.roadId));
+    const median = seg && hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
+    const res = await upsertSubmissionToSupabase(sub, median, true);
+    if (!res.ok) failed += 1;
+  }
+  applyFiltersAndRender();
+  if (currentView === 'saved') renderSavedRoadsView();
+  return { moved: moved.length, failed };
+}
+function nbMovedMessage(r, toName) {
+  if (!r.moved) return 'No ratings needed moving.';
+  return r.failed
+    ? `Moved here, but ${r.failed} of ${r.moved} rating${r.moved === 1 ? '' : 's'} could not be saved to the database.`
+    : `Moved ${r.moved} rating${r.moved === 1 ? '' : 's'} to "${canonicalNeighbourhood(toName)}".`;
+}
+function saveNbExtras() {
+  try { localStorage.setItem(NB_EXTRAS_CACHE_KEY, JSON.stringify(NEIGHBOURHOOD_EXTRAS)); } catch (_) { /* storage blocked */ }
+}
+async function reviewNbSuggestion(id, patch) {
+  const { error } = await supabaseClient.from('neighbourhood_suggestions')
+    .update({ ...patch, reviewed_by: currentUserId(), reviewed_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw error;
+  nbSuggestions = nbSuggestions.filter(r => String(r.id) !== String(id));
+}
+async function approveNbSuggestion(id) {
+  if (!isAdminUser()) return;
+  const r = nbSuggestions.find(x => String(x.id) === String(id)); if (!r) return;
+  const group = byId(`nb-group-${id}`)?.value || NB_ADDED_GROUP;
+  if (!(await verifyAdminSession('approve neighbourhood names'))) return;
+  try {
+    await reviewNbSuggestion(id, { status: 'approved', area_group: group });
+    NEIGHBOURHOOD_EXTRAS.approved.push({ name: r.name, group });
+    saveNbExtras();
+    applyNeighbourhoodExtras();
+    refreshNbAdmin();
+    showBanner(`"${r.name}" is now on the neighbourhood list (${group}).`, 'success', 5000);
+  } catch (err) { showBanner(`Could not approve: ${describeSupabaseError(err)}`, 'error', 7000); }
+}
+async function mergeNbSuggestion(id) {
+  if (!isAdminUser()) return;
+  const r = nbSuggestions.find(x => String(x.id) === String(id)); if (!r) return;
+  const into = String(byId(`nb-into-${id}`)?.value || '').trim();
+  if (!into) { showBanner('Type or pick the name to merge into.', 'warn', 4000); byId(`nb-into-${id}`)?.focus(); return; }
+  if (neighbourhoodKey(into) === neighbourhoodKey(r.name)) { showBanner('Pick a different name to merge into.', 'warn', 4000); return; }
+  const target = canonicalNeighbourhood(into);
+  const n = (nbNamesInUse().find(u => u.key === neighbourhoodKey(r.name)) || {}).count || 0;
+  const ok = await requestUserConfirmation('Merge neighbourhood name?',
+    `"${r.name}" will be treated as "${target}", and its ${n} rating${n === 1 ? '' : 's'} will move there.`,
+    { confirmLabel: 'Merge', cancelLabel: 'Cancel', tone: 'neutral' });
+  if (!ok || !(await verifyAdminSession('merge neighbourhood names'))) return;
+  try {
+    await reviewNbSuggestion(id, { status: 'merged', merged_into: target });
+    NEIGHBOURHOOD_EXTRAS.merged.push({ name: r.name, into: target });
+    saveNbExtras();
+    const res = await reassignNeighbourhoodRatings(neighbourhoodKey(r.name), target);
+    applyNeighbourhoodExtras();
+    refreshNbAdmin();
+    showBanner(nbMovedMessage(res, target), res.failed ? 'warn' : 'success', 6000);
+  } catch (err) { showBanner(`Could not merge: ${describeSupabaseError(err)}`, 'error', 7000); }
+}
+async function rejectNbSuggestion(id) {
+  if (!isAdminUser()) return;
+  const r = nbSuggestions.find(x => String(x.id) === String(id)); if (!r) return;
+  const ok = await requestUserConfirmation('Reject this name?',
+    `"${r.name}" won't be added to the list. Ratings that use it keep the name; you can move them with "Move ratings to another neighbourhood".`,
+    { confirmLabel: 'Reject', cancelLabel: 'Cancel', tone: 'danger' });
+  if (!ok || !(await verifyAdminSession('reject neighbourhood names'))) return;
+  try { await reviewNbSuggestion(id, { status: 'rejected' }); refreshNbAdmin(); showBanner(`Rejected "${r.name}".`, 'success', 4000); }
+  catch (err) { showBanner(`Could not reject: ${describeSupabaseError(err)}`, 'error', 7000); }
+}
+async function reassignNbFromTool() {
+  if (!isAdminUser()) return;
+  const fromKey = byId('nb-move-from')?.value || '';
+  const to = String(byId('nb-move-to')?.value || '').trim();
+  const from = nbNamesInUse().find(u => u.key === fromKey);
+  if (!from) { showBanner('Choose the neighbourhood to move ratings from.', 'warn', 4000); return; }
+  if (!to) { showBanner('Type or pick the neighbourhood to move them to.', 'warn', 4000); byId('nb-move-to')?.focus(); return; }
+  const target = canonicalNeighbourhood(to);
+  if (target === from.name) { showBanner('Pick a different neighbourhood.', 'warn', 4000); return; }
+  const ok = await requestUserConfirmation('Move ratings?',
+    `Move ${from.count} rating${from.count === 1 ? '' : 's'} from "${from.name}" to "${target}"?${isListedNeighbourhood(to) ? '' : ' That name is not on the neighbourhood list.'} Scores stay the same.`,
+    { confirmLabel: 'Move', cancelLabel: 'Cancel', tone: 'neutral' });
+  if (!ok || !(await verifyAdminSession('move ratings between neighbourhoods'))) return;
+  const res = await reassignNeighbourhoodRatings(fromKey, target);
+  refreshNbAdmin();
+  showBanner(nbMovedMessage(res, target), res.failed ? 'warn' : 'success', 6000);
+}
+
 // ---------- Admin panel ----------
 async function loadAdminUsers() {
   if (!isAdminUser() || !isSupabaseReady()) return;
@@ -11153,6 +11464,14 @@ function buildAdminPanelHtml() {
           <div class="text-xs font-extrabold text-audit-ink inline-flex items-center">Overlapping roads${hintIcon('Pairs of rated roads whose lines run along each other on the map. Merge moves one road\'s ratings onto the other; Keep both marks them as different stretches so they are not listed again.')}</div>
         </div>
         <div id="admin-overlaps-slot" class="space-y-2">${buildAdminOverlapsHtml()}</div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-extrabold text-audit-ink inline-flex items-center gap-1">Neighbourhood names <span id="admin-nb-count" class="${nbSugState === 'ok' && nbSuggestions.length ? '' : 'hidden'} ml-1 px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] tabular-nums">${nbSugState === 'ok' && nbSuggestions.length ? nbSuggestions.length : ''}</span>${hintIcon('New names people typed while rating. Approve adds a name to the list; Merge treats it as an existing name and moves its ratings; Reject leaves it off the list.')}</div>
+          <button type="button" onclick="loadNbSuggestions()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
+        </div>
+        <div id="admin-nb-slot" class="space-y-2">${buildAdminNbHtml()}</div>
       </div>
 
       <div class="space-y-2">
@@ -12033,6 +12352,7 @@ async function submitCurrentRoadAudit(opts = {}) {
     renderFieldAuditView();
     if (wasEditingSavedEntry) switchView('saved');
 
+    if (cloudResult.ok) suggestNeighbourhood(finalizedSub.locality);
     const scoreVal = computeSubmissionWeightedScore(finalizedSub);
     const scoreLabel = hasRecordedScore(scoreVal) ? `${Number(scoreVal).toFixed(1)} / 100` : '—';
     const syncNote = cloudResult.ok
@@ -15093,6 +15413,7 @@ function setSavedTab(tab) {
   manageSelected.clear();
   if (savedTab === 'manage') {
     if (isAdminUser() && adminUsersState === 'idle') loadAdminUsers();
+    if (isAdminUser() && nbSugState === 'idle') loadNbSuggestions();
     if (adminFlagsState === 'idle') loadAdminFlags();
   }
   renderSavedRoadsView();
@@ -15171,6 +15492,7 @@ function manageRows() {
     if (r.date && r.date < '2020-01-01') p.push({ id: 'date', label: 'Very old date' });
     if (!r.date) p.push({ id: 'date', label: 'No date' });
     if (!r.name || /^unnamed/i.test(r.name)) p.push({ id: 'name', label: 'No place name' });
+    if (r.kind === 'street' && r.area && !isListedNeighbourhood(r.area)) p.push({ id: 'area', label: 'Neighbourhood not on the list' });
     if (r.score === null) p.push({ id: 'score', label: 'No score' });
     r.problems = p;
   });
@@ -15184,6 +15506,7 @@ const MANAGE_PROBLEM_TYPES = [
   { id: 'route', label: 'Odd routes' },
   { id: 'date', label: 'Odd dates' },
   { id: 'name', label: 'No place name' },
+  { id: 'area', label: 'Neighbourhood not on the list' },
   { id: 'score', label: 'No score' }
 ];
 
