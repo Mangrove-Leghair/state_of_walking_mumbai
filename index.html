@@ -1037,7 +1037,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261228t" />
+  <link rel="stylesheet" href="tailwind.css?v=20261228u" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -2037,7 +2037,7 @@
           <section class="rounded-3xl bg-white border border-audit-line shadow-xs px-6 py-8 sm:px-10 sm:py-10 space-y-7">
             <div class="space-y-2">
               <h2 class="text-lg sm:text-xl font-extrabold text-audit-ink">How this tool works</h2>
-              <p>Anyone can audit a road. Here is how an audit becomes a score on the map.</p>
+              <p>Anyone can audit a road or a junction. Here is how a road audit becomes a score on the map; junctions are explained further down.</p>
             </div>
 
             <ol class="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2049,7 +2049,7 @@
               <li class="rounded-2xl bg-gray-50 border border-audit-line p-4 space-y-1">
                 <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center">2</span>
                 <div class="font-extrabold text-audit-ink text-sm pt-1">Trace</div>
-                <p class="text-xs leading-5 text-audit-slate">Tap along the road on the map to mark the stretch you walked.</p>
+                <p class="text-xs leading-5 text-audit-slate">Tap where you started and stopped, or walk it with GPS; the road between is drawn for you.</p>
               </li>
               <li class="rounded-2xl bg-gray-50 border border-audit-line p-4 space-y-1">
                 <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center">3</span>
@@ -2122,6 +2122,34 @@
             </div>
           </section>
 
+          <!-- Junctions -->
+          <section class="bg-white rounded-2xl border border-audit-line shadow-xs p-5 sm:p-7 space-y-4">
+            <h2 class="text-lg sm:text-xl font-extrabold text-audit-ink">Rating a junction</h2>
+            <p class="text-sm leading-6 text-audit-slate">Junctions are where most people on foot are put at risk, so they get their own rating, kept separate from the street score. On Submit rating, choose A junction.</p>
+            <ol class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <li class="rounded-2xl bg-gray-50 border border-audit-line p-4 space-y-1">
+                <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center">1</span>
+                <div class="font-extrabold text-audit-ink text-sm pt-1">Where</div>
+                <p class="text-xs leading-5 text-audit-slate">Tap the junction on the map, give it a name and its neighbourhood.</p>
+              </li>
+              <li class="rounded-2xl bg-gray-50 border border-audit-line p-4 space-y-1">
+                <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center">2</span>
+                <div class="font-extrabold text-audit-ink text-sm pt-1">About the junction</div>
+                <p class="text-xs leading-5 text-audit-slate">Footpaths, how traffic is controlled, any flyover or metro viaduct, how many roads meet and the time of day.</p>
+              </li>
+              <li class="rounded-2xl bg-gray-50 border border-audit-line p-4 space-y-1">
+                <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center">3</span>
+                <div class="font-extrabold text-audit-ink text-sm pt-1">Rate</div>
+                <p class="text-xs leading-5 text-audit-slate">About 8 questions, in the order you walk through: getting to the corner, waiting, crossing, and all around.</p>
+              </li>
+            </ol>
+            <ul class="text-sm leading-6 text-audit-slate list-disc pl-5 space-y-1">
+              <li>Questions cover obstructions at corners, waiting space, blind spots, markings and desire lines, crossing distance and refuges, signals (or whether vehicles slow down), corners and turning speed, and an accessibility checklist.</li>
+              <li>Some questions depend on what you saw: signal questions only at signals, lighting only on evening and night visits, surface and drainage only in the monsoon. With no footpaths, people wait in the road, so waiting space scores 0.</li>
+              <li>A junction's score is the median of its ratings from the last two years, using the same bands as roads. Each rating has a report card you can download.</li>
+            </ul>
+          </section>
+
           <!-- FAQs -->
           <section class="space-y-4 px-1 sm:px-2 pb-4">
             <h2 class="text-lg sm:text-xl font-extrabold text-audit-ink">Frequently asked questions</h2>
@@ -2146,6 +2174,34 @@
                 <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
               </summary>
               <div class="pb-5 -mt-1 pr-8 text-audit-slate">A street can feel very different at night. The timing slot lets the Analysis page compare how safe roads feel through the day.</div>
+            </details>
+            <details class="group border-b border-audit-line last:border-b-0">
+              <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
+                <span>Can I rate a junction?</span>
+                <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+              </summary>
+              <div class="pb-5 -mt-1 pr-8 text-audit-slate">Yes. On Submit rating, choose A junction, tap it on the map and answer the questions. Junction scores are shown as an X on the map and have their own tab under Analysis.</div>
+            </details>
+            <details class="group border-b border-audit-line last:border-b-0">
+              <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
+                <span>My neighbourhood is not on the list. What happens?</span>
+                <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+              </summary>
+              <div class="pb-5 -mt-1 pr-8 text-audit-slate">Type its name anyway. Your rating is saved with that name, and the name goes to the Walking Project team as a suggestion. Once approved it joins the list for everyone; if it is another spelling of a listed name, your rating is moved to that name.</div>
+            </details>
+            <details class="group border-b border-audit-line last:border-b-0">
+              <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
+                <span>Can I use the site in Marathi or Hindi?</span>
+                <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+              </summary>
+              <div class="pb-5 -mt-1 pr-8 text-audit-slate">Yes. Use the English / मराठी / हिंदी switch at the top. Questions, results and report cards change language; names people typed stay as written.</div>
+            </details>
+            <details class="group border-b border-audit-line last:border-b-0">
+              <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
+                <span>Can I walk a road and let the GPS trace it?</span>
+                <svg class="w-5 h-5 shrink-0 mt-0.5 text-audit-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+              </summary>
+              <div class="pb-5 -mt-1 pr-8 text-audit-slate">Yes. On Submit rating, choose Walk it (GPS) and press start. Your walk is traced and snapped to the road as you go. Only the route is saved with your rating; points along the walk are sent to a map service to match them to the road, as the privacy policy explains.</div>
             </details>
             <details class="group border-b border-audit-line last:border-b-0">
               <summary class="cursor-pointer select-none list-none py-4 sm:py-5 flex items-start justify-between gap-4 font-bold text-audit-ink text-sm sm:text-base">
@@ -2188,7 +2244,7 @@
           </button>
           <header class="rounded-3xl bg-audit-accent px-6 py-7 sm:px-10 sm:py-9 space-y-2 text-audit-ink">
             <h1 class="text-2xl sm:text-3xl font-extrabold">Privacy policy</h1>
-            <p class="text-xs font-bold uppercase tracking-wider">Last updated 19 December 2026</p>
+            <p class="text-xs font-bold uppercase tracking-wider">Last updated 27 December 2026</p>
             <p class="text-sm sm:text-base leading-7">Mumbai State of Walking is about public roads, not people. We do not run ads, track you or sell anything. This page explains the little we do store and why.</p>
           </header>
           <div class="rounded-3xl bg-white border border-audit-line px-6 py-7 sm:px-10 sm:py-9 space-y-7">
@@ -2216,6 +2272,7 @@
               <h2 class="text-base sm:text-lg font-extrabold text-audit-ink">Services we rely on</h2>
               <p>The site is hosted on GitHub Pages and stores data with Supabase. Map tiles come from OpenStreetMap (street map) and Esri (satellite view), fonts from Google Fonts, and code libraries from unpkg, jsDelivr and cdnjs. Like any website, these services receive your IP address and browser details when they send you files. They handle that under their own privacy policies. If you use the address search on Submit rating, the text you type is sent to Ola Maps (or OpenStreetMap's Nominatim service) to find the place, and the two points are sent to Ola Maps (or the OSRM routing service) to draw the road between them. We don't store what you search for.</p>
               <p>If you use Walk it (GPS) or "use my location" on Submit rating, your browser asks before sharing your location. Your position is used only on your phone, to draw the route or place the junction pin; only that route or pin is saved with your rating. While a walk is in progress it is kept in your browser so a reload doesn't lose it, and it is cleared when you stop or cancel. To match the walk to the road, points along it are sent to Ola Maps (or the OSRM routing service), as with the address search.</p>
+              <p>If you type a neighbourhood that is not on the list, the name you typed is saved as a suggestion for the Walking Project team, with your username if you are signed in. Approved names are shown to everyone; the suggestion and who made it are seen only by admins.</p>
               <p>If you switch the site to Marathi or Hindi, the names and locations of rated roads, which are already public on this map, are sent to OpenStreetMap's Overpass service to look up their Marathi and Hindi names.</p>
             </section>
             <section class="space-y-2">
@@ -2517,7 +2574,7 @@
     </form>
   </div>
 
-  <script src="i18n.js?v=20261228t"></script>
-  <script src="app.js?v=20261228t"></script>
+  <script src="i18n.js?v=20261228u"></script>
+  <script src="app.js?v=20261228u"></script>
 </body>
 </html>

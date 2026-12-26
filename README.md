@@ -1,17 +1,33 @@
 # Mumbai State of Walking
 
-An interactive map and audit tool for rating how walkable Mumbai's streets are. Volunteers audit a road stretch, score it on ten weighted parameters, and the site shows median walkability scores across the Mumbai Metropolitan Region. Built by the **Walking Project**.
+An interactive map and audit tool for rating how walkable Mumbai's streets and how safe its junctions are. Volunteers audit a road stretch on ten weighted parameters or a junction on about eight crossing-safety questions, and the site shows median scores across the Mumbai Metropolitan Region, in English, Marathi and Hindi. Built by the **Walking Project**.
 
 ## What it does
 
 - **Overview / Map:** audited roads coloured 0–100 from red to green, with a road inspector and filters. When zoomed in (zoom 16+), every rated road shows two thin lines, one per footpath; ratings for "both sides similar" count towards both, so the lines share a colour until someone rates a side on its own. Zoomed out, each road is one line. Street map tiles come from OpenStreetMap; the satellite view from Esri.
 - **Submit rating:** choose a street or a junction. Streets: place A and B pins (tap or search), describe the road, pick the footpath if the two sides differ, rate it, and optionally rate the opposite footpath before submitting. One rated stretch can be at most 1 km long: tracing stops at 1 km and a searched route is cut there. Zoning choices explain themselves on hover. No account needed; signed-in people are the reviewer automatically (the name box is locked to their username).
-- **Junctions:** the About step first asks whether there are footpaths at the junction (every corner, some corners, none), how it is controlled, and whether there is a flyover or metro viaduct. Then 10 crossing-safety questions (11 in the monsoon), grouped in the order you walk through a junction: getting to the corner, waiting to cross, crossing, and all around. With no footpaths, the kerb ramp and guard rail parts are skipped and waiting space at kerbs scores 0 (people wait in the road). Signalised junctions get **Signals for people on foot** (14%: waiting time and time to cross, plus optional measured seconds; vehicles eating into the walk time is a tickbox under the unscored problems); junctions with no signals, a roundabout or traffic police get **Vehicles slowing for people on foot** (15%: do vehicles slow down, traffic calming, and whether it needs signals, which lowers the score when the answer is yes). Then for all: accessibility 10% (a checklist: flush kerb ramps, ramps lined up with crossings, tactile paving, smooth crossings, refuges you can roll onto, and for signals a push button, a beeping or talking signal and a countdown; the score is the share present), crossing distance and refuge islands 12% (distance in one go + refuges), road markings and desire lines 12% (zebras + where people walk), corners and turning speed 13% (kerb curve size and how fast vehicles turn, in one question), blind spots and sightlines 9%, waiting space at kerbs 7%, obstructions at corners 10% (tick what blocks the corners: vendors, stands, parking, poles, bollards, debris, guard rails with no opening; scored by how many corners), lighting 6% (evening and night visits only),  and surface and drainage 5%, which is asked only for ratings dated in the monsoon (1 Jun – 15 Oct). A question with parts scores the average of its parts; "can't tell" or "not needed" is left out. Part answers are saved in `audit_json.parts`, part scores in `audit_json.subScores`, and measured seconds in `audit_json.timing`. Unscored problems such as vehicles stopping on the zebra crossing, vehicles eating into the walk time or no shade where people wait are recorded too. Ratings are stored in the `junction_audits` table and shown on the map as an X icon in the score colour, above the roads. Junction scores are kept separate from the city street score. Each junction rating has a PDF report card, counts on the leaderboard and dashboards, and can be edited by admins.
+- **Junctions:** a three-step form. **Where:** the pin (or "I'm at the junction: use my location"), a name and the neighbourhood. **About the junction:** footpaths (every corner, some, none), traffic control (signals, no signals, roundabout, traffic police), flyover or metro viaduct, roads meeting (3 (T or Y), 4 (X), 5 or more) and time of day; unanswered questions are marked "Still to pick". **Rate:** 8 questions in walking order (getting to the corner, waiting to cross, crossing, all around), each marked "Still to pick" until answered:
+
+  | Question | Weight | How it is answered |
+  |---|---|---|
+  | Obstructions at corners | 10% | Tick what blocks the corners (vendors, stands, parking, poles or junction boxes, bollards, debris, guard rails with no opening) or "None of these", then how many corners |
+  | Waiting space at kerbs | 7% | One choice; scores 0 automatically with no footpaths |
+  | Blind spots and sightlines | 10% | One choice |
+  | Road markings and desire lines | 13% | Zebra crossings + desire line vs where people actually cross (with a "What's a desire line?" drawing) |
+  | Crossing distance and refuge islands | 11% | Distance in one go + refuges (refuges only on crossings wider than two lanes, including "Informal refuge, open to U-turns") |
+  | Signals for people on foot (signalised) | 15% | Waiting time + time to cross, plus optional measured seconds; "No walk signal at all" also fills in "No walk phase" and ticks "Vehicles eat into the walk time" |
+  | Vehicles slowing for people on foot (other types) | 15% | Do vehicles slow down + traffic calming + does it need signals |
+  | Corners and turning speed | 13% | One choice combining kerb curve size and how fast vehicles turn |
+  | Accessibility | 10% | Checklist (flush kerb ramps, ramps lined up, tactile paving, smooth crossings, refuges you can roll onto, and at signals a push button, a beeping or talking signal and a countdown) or "None of these"; the score is the share present |
+  | Lighting at night | 6% | Asked only on evening and night visits |
+  | Surface and drainage | 5% | Asked only for ratings dated in the monsoon (1 Jun – 15 Oct) |
+
+  Questions that don't apply are left out and the rest are rescaled. A question with parts scores the average of its parts; "can't tell" or "not needed" is left out. Unscored problems are ticked under "Anything else you saw?" (vehicles stop on the zebra, jump the red light, eat into the walk time, no shade where people wait). Part answers are saved in `audit_json.parts`, part scores in `audit_json.subScores`, ticks in `audit_json.cornerItems` / `accessItems` / `issues`, measured seconds in `audit_json.timing`. Ratings are stored in `junction_audits` and shown on the map as an X icon in the score colour. A junction's score is the median of its ratings from the last two years, kept separate from the city street score. Each junction rating has a PDF report card, counts on the leaderboard and dashboards, and can be edited by admins and moderators.
 - **Roles:** contributors submit; moderators can edit any street or junction rating (including routes) and mark flags fixed or dismissed, and their flags go to the top of the queue; admins can also delete ratings, merge roads and set roles.
 - **Monsoon conditions:** ratings dated 1 Jun–15 Oct (streets and junctions) also ask about rain, waterlogging, how long water stays, where it collects (footpath, road shoulder, carriageway, or the whole road edge to edge), slippery surfaces, shelter from rain and hazards. These give a separate monsoon score (water 45%, slipperiness 30%, shelter from rain 10%, hazards 15%) and never change the walkability score. They're saved in `audit_json.monsoon` and shown in the review, map popups, road details and the Seasons card.
 - **Submissions:** search and filter every audit; **Inspect** shows the route on a map.
 - **Manage (admins and moderators):** a tab in Submissions with one table of street and junction ratings: search, date range and filters (area, account, score band, side, monsoon, problems), sortable columns, a problem finder (possible duplicates, odd routes, odd dates, ratings far from the road's other ratings, flagged), per-row Edit, Map, PDF, Rename reviewer and flags, and bulk Export CSV, Download PDFs and Delete. Moderators get everything except deleting.
-- **Analysis:** road, time-of-day and season medians (monsoon 1 Jun–15 Oct, winter 16 Oct–15 Mar, summer 16 Mar–31 May), score spreads, temporal personal safety, junctions, and change over time on the same stretch.
+- **Analysis:** two tabs. **Streets:** road, time-of-day and season medians (monsoon 1 Jun–15 Oct, winter 16 Oct–15 Mar, summer 16 Mar–31 May), score spreads, strengths and gaps, neighbourhoods, access and lighting, temporal personal safety, change over time and the road ranking. **Junctions:** city junction safety, biggest gaps, by traffic control, time of day and seasons, signals in numbers, problems seen, junctions that need signals, unsafe refuges, free left turns, flyovers, viaducts and corners, neighbourhoods with the safest junctions, streets and junctions side by side, mismatches, and a sortable junction ranking.
 - **Accounts (optional):** username, email and password, confirmed by an emailed link (see *Accounts and email* below). Sign-up and password reset offer **Suggest a strong password** (16 random characters without look-alikes, with Copy) and Show password. Contributors get a dashboard of roads and kilometres reviewed, rank and milestones, plus a shareable 1080 × 1350 certificate (PNG or JPEG).
 - **Header:** a language switch (English · मराठी · हिन्दी, shortened to EN · मरा · हिं on small screens), and the ☰ menu with Leaderboard and About. First-time visitors can also pick the language in the welcome popup.
 - **Leaderboard:** its own page (from the ☰ menu), ranking by roads, kilometres, audits or junctions. Tap a name to see a map of everything that person has rated. Shows usernames only; people can opt out on their Account page.
@@ -66,7 +82,7 @@ Every parameter score and every part score has its own column in `road_audits`, 
 
 A part is empty when it was marked "none" or "can't tell", or the rating was made before the split. The same numbers are also saved in `audit_json.subScores`, so nothing is lost if the columns haven't been added yet.
 
-The same script adds columns to `junction_audits`: `junction_type`, `arms`, `footpaths`, `locality`, `viaduct`, a `score_…` column per question (`score_signal`, `score_calming`, `score_distance`, `score_markings`, `score_turning`, `score_ramps`, `score_visibility`, `score_waiting`, `score_corners`, `score_lighting`, `score_shade`, `score_surface`), one per part (`signal_wait`, `signal_green`, `signal_residual`, `signal_access`, `calming_yield`, `calming_calm`, `calming_needs`, `distance_lanes`, `distance_corners`, `distance_refuge`, `distance_raccess`, `markings_zebra`, `markings_desire`, `ramps_ramps`, `ramps_rails`, `corners_spread`, `score_access`, plus `corner_items` and `access_items` (what was ticked); older ratings may also have `signal_residual` and `ramps_obstr`) and the measured `wait_seconds` and `walk_seconds`.
+The same script adds columns to `junction_audits`: `junction_type`, `arms`, `footpaths`, `viaduct`, `locality`; a `score_…` column per question (`score_corners`, `score_waiting`, `score_visibility`, `score_markings`, `score_distance`, `score_signal`, `score_calming`, `score_turning`, `score_access`, `score_lighting`, `score_surface`); one per part (`corners_spread`, `markings_zebra`, `markings_desire`, `distance_lanes`, `distance_refuge`, `signal_wait`, `signal_green`, `calming_yield`, `calming_calm`, `calming_needs`); the ticks `corner_items` and `access_items`; and the measured `wait_seconds` and `walk_seconds`. Columns from earlier versions of the questions (such as `score_ramps`, `score_shade`, `ramps_rails`, `distance_corners`, `signal_access`) stay for older ratings and are empty for new ones.
 
 ## Files
 
@@ -78,8 +94,13 @@ The same script adds columns to `junction_audits`: `junction_type`, `arms`, `foo
 | `i18n-mr.js`, `i18n-hi.js` | Marathi and Hindi translations, one entry per English sentence |
 | `logo.png` | Walking Project logo (also drawn on certificates) |
 | `tailwind.css` | Compiled styles |
-| `neighbourhoods.json` | Neighbourhood suggestions |
-| `supabase-setup.sql` | Database tables, roles and access rules (safe to re-run) |
+| `neighbourhoods.json` | The neighbourhood list (approved suggestions are added nightly) |
+| `profanity-words.json` | Words refused in text boxes |
+| `supabase-setup.sql` | Database tables, roles and access rules (safe to re-run); includes the three files below |
+| `supabase-scores.sql` | Score columns for road and junction ratings (safe to re-run) |
+| `supabase-moderation.sql` | Refuses abusive text in the database (safe to re-run) |
+| `supabase-neighbourhoods.sql` | Neighbourhood suggestions table and its access rules (safe to re-run) |
+| `scripts/sync-neighbourhoods.mjs`, `.github/workflows/sync-neighbourhoods.yml` | Nightly copy of approved neighbourhood names into `neighbourhoods.json` |
 | `email-templates/` | Branded sign-up, password reset and change-email messages to paste into Supabase |
 | `CNAME` | Custom domain for GitHub Pages (`sow.walkingproject.org`), added by GitHub |
 | `tailwind.config.js`, `input.css`, `package.json` | Only needed to rebuild the styles |
@@ -180,6 +201,12 @@ Keep exactly **one** `_dmarc` record and one SPF (`v=spf1 …`) record; add new 
 | "email rate limit exceeded" | Hourly limit reached; raise it under Rate Limits |
 | Link opens github.io instead of the domain | Site URL not set to `https://sow.walkingproject.org` |
 | New account has no row in `profiles` | The sign-up trigger is missing: re-run `supabase-setup.sql` |
+
+## Backups
+
+Two small apps copy the database to a computer, by hand or on a schedule: **State of Walking Backup** (a web page that can be installed as a desktop app) and **SoWBackup.exe** (Windows, with a tray icon and Task Scheduler support). An admin signs in; each copy holds road ratings, junction ratings, accounts, flags, overlap decisions and neighbourhood names, plus a restore script to paste into the Supabase SQL editor. Rows that already exist are left alone on restore, and links to accounts that no longer exist are cleared. A table that hasn't been set up yet is skipped.
+
+To start again from an empty database during testing, `supabase-clear-ratings.sql` (kept outside the repository) backs up the ratings into `backup_…` tables, then deletes all road and junction ratings, flags and overlap decisions; accounts and neighbourhood names stay.
 
 ## Licence
 
