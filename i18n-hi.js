@@ -2286,5 +2286,12 @@ window.SOW_I18N.hi = {
   "Every road and junction rating filed under the first name moves to the second, e.g. a misspelling into the listed name.": "पहले नाम के तहत हर सड़क और जंक्शन की रेटिंग दूसरे नाम में चली जाती है, जैसे ग़लत स्पेलिंग सूची वाले नाम में।",
   "Long detour, many cross randomly": "लंबा घुमाव, कई लोग कहीं से भी पार करते हैं",
   "Traffic control": "ट्रैफ़िक नियंत्रण",
-  "Problem seen": "दिखी समस्या"
+  "Problem seen": "दिखी समस्या",
+  "Junction ranking": "जंक्शन रैंकिंग",
+  "Which junctions are safest and least safe to cross": "कौन से जंक्शन पार करने में सबसे सुरक्षित और सबसे कम सुरक्षित हैं",
+  "Most Ratings": "सबसे ज़्यादा रेटिंग",
+  "Junction Name (A–Z)": "जंक्शन का नाम (A–Z)",
+  "Streets": "सड़कें",
+  "Streets or junctions": "सड़कें या जंक्शन",
+  "Sort junctions": "जंक्शन क्रम से लगाएँ"
 };

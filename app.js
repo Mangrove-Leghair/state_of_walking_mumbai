@@ -10306,7 +10306,17 @@ function renderAnalyticsView() {
         </div>
       `;
 
-    container.innerHTML = `
+    const tabBtn = (id, label, n) => `<button type="button" role="tab" aria-selected="${analysisTab === id}" onclick="setAnalysisTab('${id}')" class="saved-tab-btn">${label}<span class="tabular-nums text-[11px] font-semibold opacity-70">${n}</span></button>`;
+    const liveJunctions = (typeof allJunctions !== 'undefined' ? allJunctions : []).filter(j => !j.stale && hasRecordedScore(j.median)).length;
+    const tabsHtml = `<div role="tablist" aria-label="Streets or junctions" class="inline-flex rounded-xl bg-white p-1 border border-audit-line shadow-xs">
+        ${tabBtn('streets', 'Streets', allSegments.filter(sg => hasRecordedScore(sg.overallMedian)).length)}${tabBtn('junctions', 'Junctions', liveJunctions)}</div>`;
+    if (analysisTab === 'junctions') {
+      container.innerHTML = `${tabsHtml}
+      ${junctionAnalysisHtml(cardShell, waitingMsg)}
+      ${junctionRankingHtml()}`;
+      return;
+    }
+    container.innerHTML = `${tabsHtml}
       ${kpiCardsHtml}
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
@@ -10355,8 +10365,6 @@ function renderAnalyticsView() {
       ${temporalSafetyHtml}
 
       ${seasonHtml}
-
-      ${junctionAnalysisHtml(cardShell, waitingMsg)}
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
         <div class="lg:col-span-7">${neighbourhoodHtml}</div>
@@ -11796,7 +11804,7 @@ function drawContributorMap() {
     d.junctionList.forEach(x => {
       if (!x.point) return;
       window.L.marker([x.point.lat, x.point.lng], {
-        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(scoreToColorHex(x.score), false), iconSize: [30, 30], iconAnchor: [15, 15] })
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(scoreToColorHex(x.score), false), iconSize: [21, 21], iconAnchor: [10.5, 10.5] })
       }).bindTooltip(`${escapeHtml(x.name)} · ${hasRecordedScore(x.score) ? x.score.toFixed(1) : '—'}`)
         .on('click', () => focusJunctionOnMap(Number(x.junctionId)))
         .addTo(contributorMap);
@@ -13952,7 +13960,7 @@ function renderJunctionLayer() {
       const sel = selectedJunctionId === j.junctionId;
       const m = window.L.marker([j.point.lat, j.point.lng], {
         pane: 'junctionPane', keyboard: true, title: `${j.name} (junction)`, zIndexOffset: sel ? 1000 : 0,
-        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale, sel), iconSize: [30, 30], iconAnchor: [15, 15] })
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale, sel), iconSize: [21, 21], iconAnchor: [10.5, 10.5] })
       });
       if (!isInspectorDrawerMode()) m.bindPopup(() => junctionPopupHtml(j), { maxWidth: 300, minWidth: 256 });
       m.on('click', () => {
@@ -15090,6 +15098,48 @@ async function deleteJunctionRating(id) {
   junctionRatings = junctionRatings.filter(r => r.submissionId !== id);
   writeJunctionCache(); rebuildJunctions(); renderJunctionLayer(); renderJunctionSubmissions();
   showBanner('Junction rating deleted.', 'success', 3000);
+}
+
+// ---- Analysis: streets and junctions on separate tabs ----
+let analysisTab = 'streets';
+let junctionSortKey = 'score-desc';
+function setAnalysisTab(tab) { analysisTab = tab === 'junctions' ? 'junctions' : 'streets'; renderAnalyticsView(); }
+function setJunctionSort(v) { junctionSortKey = v; renderAnalyticsView(); }
+// Every junction with a current score, sorted like the road ranking
+function junctionRankingHtml() {
+  const live = (allJunctions || []).filter(j => !j.stale && hasRecordedScore(j.median));
+  if (!live.length) return '';
+  const cmp = {
+    'score-desc': (a, b) => b.median - a.median,
+    'score-asc': (a, b) => a.median - b.median,
+    'ratings-desc': (a, b) => b.ratingCount - a.ratingCount || b.median - a.median,
+    'name-asc': (a, b) => String(a.name).localeCompare(String(b.name))
+  }[junctionSortKey] || ((a, b) => b.median - a.median);
+  const rows = live.slice().sort(cmp).map((j, i) => {
+    const type = (JUNCTION_TYPES.find(t => t.id === j.junctionType) || {}).label || '';
+    const meta = [canonicalNeighbourhood(j.locality), type].filter(Boolean).join(' · ');
+    return `<button type="button" onclick="focusJunctionOnMap(${j.junctionId})" class="w-full grid grid-cols-[2rem_1fr_auto] items-center gap-2 px-2 py-2 text-left border-b border-gray-100 last:border-b-0 hover:bg-gray-50">
+        <span class="text-xs font-bold text-audit-muted tabular-nums">${i + 1}</span>
+        <span class="min-w-0"><span class="block text-sm font-bold text-audit-ink truncate">${escapeHtml(j.name)}</span>
+          <span class="block text-[11px] text-audit-muted truncate">${escapeHtml(meta)}${meta ? ' · ' : ''}${j.ratingCount} ${j.ratingCount === 1 ? 'rating' : 'ratings'}</span></span>
+        <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(j.median)}">${j.median.toFixed(1)}</span></button>`;
+  }).join('');
+  return `<div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Junction ranking</span>
+          <h3 class="text-sm sm:text-base font-bold text-audit-ink">Which junctions are safest and least safe to cross</h3>
+        </div>
+        <select aria-label="Sort junctions" onchange="setJunctionSort(this.value)"
+          class="rounded-xl border border-gray-300 bg-white px-3 py-1.5 text-xs font-bold text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+          <option value="score-desc" ${junctionSortKey === 'score-desc' ? 'selected' : ''}>Highest Score First</option>
+          <option value="score-asc" ${junctionSortKey === 'score-asc' ? 'selected' : ''}>Lowest Score First</option>
+          <option value="ratings-desc" ${junctionSortKey === 'ratings-desc' ? 'selected' : ''}>Most Ratings</option>
+          <option value="name-asc" ${junctionSortKey === 'name-asc' ? 'selected' : ''}>Junction Name (A–Z)</option>
+        </select>
+      </div>
+      <div>${rows}</div>
+    </div>`;
 }
 
 // ---- Analysis: junction card ----
