@@ -5174,15 +5174,25 @@ function monsoonReportLine(m) {
 // Translate the card's text through the site's dictionaries; names people typed stay as written.
 function translateReport(R) {
   const t = s => (s === null || s === undefined || s === '') ? s : window.sowI18n.t(String(s));
+  // Answers built from parts ("Zebra crossings: None | Where people walk: Small detour") are translated piece by piece
+  const tScored = x => { const w = t(x); if (w !== x) return w; const m = /^(.*\S) \((\d+(?:\.\d+)?)\)$/.exec(x); return m ? `${t(m[1])} (${m[2]})` : x; };   // "Well lit (100)"
+  const tParts = s => (s === null || s === undefined || s === '') ? s : String(s).split(' | ').map(seg => seg.split(' · ').map(x => {
+    const whole = tScored(x);
+    const i = x.indexOf(': ');
+    if (i <= 0) return whole;
+    const split = `${t(x.slice(0, i))}: ${tScored(x.slice(i + 2))}`;
+    const latin = v => (String(v).match(/[A-Za-z]/g) || []).length;   // keep whichever leaves less English
+    return latin(split) < latin(whole) ? split : whole;
+  }).join(' · ')).join(' | ');
   return {
     ...R,
     docTitle: R.docTitle, kicker: t(R.kicker), subline: t(R.subline),
-    chips: (R.chips || []).map(t), mapTitle: t(R.mapTitle),
-    details: R.details.map(([k, v]) => [t(k), t(v)]),
+    chips: (R.chips || []).map(tParts), mapTitle: t(R.mapTitle),
+    details: R.details.map(([k, v]) => [t(k), tParts(v)]),
     median: { ...R.median, label: t(R.median.label), sub: t(R.median.sub) },
     slots: (R.slots || []).map(sl => ({ ...sl, label: t(sl.label) })),
     paramsTitle: t(R.paramsTitle),
-    params: R.params.map(p => ({ ...p, name: t(p.name), level: t(p.level), right: t(p.right) })),
+    params: R.params.map(p => ({ ...p, name: t(p.name), level: tParts(p.level || 'Not rated'), right: t(p.right) })),
     monsoon: R.monsoon ? { ...R.monsoon, text: R.monsoon.text.split('  ·  ').map(t).join('  ·  ') } : null,
     others: R.others ? { ...R.others, title: t(R.others.title), rows: R.others.rows.map(r => ({ ...r, slot: t(r.slot), date: t(r.date) })) } : null,
     method: t(R.method)
@@ -15140,10 +15150,11 @@ async function buildJunctionReportPdf(submissionId) {
     kicker: 'Junction Safety Report Card',
     name: rec.junctionName || 'Junction',
     subline: `Rated ${formatReportDate(rec.auditDate)}  ·  ${slotLabel}  ·  Reviewer: ${reviewer}`,
-    chips: [type, arms, ...issues],
+    // type, roads and problems are labelled in the details box, so the header shows only the neighbourhood
+    chips: [canonicalNeighbourhood(rec.locality)].filter(Boolean),
     score, bandWord: 'junction safety',
     mapImg, mapTitle: 'Location', mapCaption: `${rec.point.lat.toFixed(5)}, ${rec.point.lng.toFixed(5)}`,
-    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Neighbourhood', canonicalNeighbourhood(rec.locality) || '-'], ['Type', type], ['Roads meeting', arms], ['Footpaths', (JUNCTION_FOOTPATHS.find(f => f.id === rec.footpaths) || {}).label || '-'], ['Season', seasonLabel], ['Problems seen', issues.length ? String(issues.length) : 'None noted']],
+    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Neighbourhood', canonicalNeighbourhood(rec.locality) || '-'], ['Type', type], ['Roads meeting', arms], ['Footpaths', (JUNCTION_FOOTPATHS.find(f => f.id === rec.footpaths) || {}).label || '-'], ['Season', seasonLabel], ['Problems seen', issues.length ? issues.join(', ') : 'None noted']],
     median: { label: 'Junction median', value: junction && hasRecordedScore(junction.median) ? junction.median : null, sub: `${junction ? junction.ratingCount : 1} rating(s) in the last two years, by time of day:` },
     slots: TIMING_SLOTS.map(sl => { const v = scored.filter(x => x.r.timingSlot === sl.id).map(x => x.s); return { label: sl.label, value: v.length ? computeMedian(v) : null, current: sl.id === rec.timingSlot }; }),
     paramsTitle: 'Parameter breakdown',
