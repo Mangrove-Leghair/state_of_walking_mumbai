@@ -2416,5 +2416,8 @@ window.SOW_I18N.hi = {
   "Where people stand to wait (corners, refuges, signal poles), is there shade from trees, awnings or shelters?": "जहाँ लोग रुकते हैं (कोने, शरण स्थल, सिग्नल खंभे), क्या वहाँ पेड़ों, छज्जों या शेड की छाया है?",
   "Are the crossings, corners, ramps and refuges lit evenly after dark, not just the middle of the road?": "अँधेरा होने पर सिर्फ़ सड़क का बीच नहीं, क्या क्रॉसिंग, कोने, रैंप और शरण स्थल बराबर रोशन हैं?",
   "Lighting is rated on evening and night visits.": "रोशनी शाम और रात की यात्राओं में रेट होती है।",
-  "Shade is rated on morning and afternoon visits.": "छाया सुबह और दोपहर की यात्राओं में रेट होती है।"
+  "Shade is rated on morning and afternoon visits.": "छाया सुबह और दोपहर की यात्राओं में रेट होती है।",
+  "Is there a flush ramp lined up with each crossing?": "क्या हर क्रॉसिंग के सामने समतल रैंप है?",
+  "Ramps lined up with every crossing, flush with the road.": "हर क्रॉसिंग के सामने, सड़क के बराबर रैंप।",
+  "Some ramps are steep, off to one side, or missing at a crossing.": "कुछ रैंप खड़े हैं, एक तरफ़ हैं, या किसी क्रॉसिंग पर नहीं हैं।"
 };

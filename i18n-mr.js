@@ -2416,5 +2416,8 @@ window.SOW_I18N.mr = {
   "Where people stand to wait (corners, refuges, signal poles), is there shade from trees, awnings or shelters?": "लोक जिथे थांबतात (कोपरे, आश्रय, सिग्नलचे खांब), तिथे झाडे, छत किंवा शेडची सावली आहे का?",
   "Are the crossings, corners, ramps and refuges lit evenly after dark, not just the middle of the road?": "अंधार पडल्यावर फक्त रस्त्याचा मध्य नव्हे तर क्रॉसिंग, कोपरे, रॅम्प आणि आश्रय समान प्रकाशित आहेत का?",
   "Lighting is rated on evening and night visits.": "प्रकाश संध्याकाळ आणि रात्रीच्या भेटींमध्ये रेट केला जातो.",
-  "Shade is rated on morning and afternoon visits.": "सावली सकाळ आणि दुपारच्या भेटींमध्ये रेट केली जाते."
+  "Shade is rated on morning and afternoon visits.": "सावली सकाळ आणि दुपारच्या भेटींमध्ये रेट केली जाते.",
+  "Is there a flush ramp lined up with each crossing?": "प्रत्येक क्रॉसिंगसमोर सपाट रॅम्प आहे का?",
+  "Ramps lined up with every crossing, flush with the road.": "प्रत्येक क्रॉसिंगसमोर, रस्त्याशी सपाट रॅम्प.",
+  "Some ramps are steep, off to one side, or missing at a crossing.": "काही रॅम्प तीव्र, बाजूला आहेत किंवा एखाद्या क्रॉसिंगवर नाहीत."
 };

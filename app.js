@@ -13511,9 +13511,9 @@ const JUNCTION_PARAMETERS = [
   { id: 'j_ramps', group: 'corner', name: 'Kerb ramps and obstructions', weight: 10,
     hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails get in the way?',
     parts: [
-      { id: 'ramps', label: 'Kerb ramps', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Is there a flush ramp lined up with each crossing, with tactile paving at the edge?', options: [
-        { id: 'k1', score: 100, title: 'Flush ramp at every crossing', criteria: 'Ramps lined up with every crossing, flush with the road, with tactile warning paving.' },
-        { id: 'k2', score: 70, title: 'Most crossings', criteria: 'Some ramps are steep, off to one side, or have no tactile paving.' },
+      { id: 'ramps', label: 'Kerb ramps', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Is there a flush ramp lined up with each crossing?', options: [
+        { id: 'k1', score: 100, title: 'Flush ramp at every crossing', criteria: 'Ramps lined up with every crossing, flush with the road.' },
+        { id: 'k2', score: 70, title: 'Most crossings', criteria: 'Some ramps are steep, off to one side, or missing at a crossing.' },
         { id: 'k3', score: 35, title: 'Few, or ending in a step or lip', criteria: 'Only a few ramps, or they end in a step or lip, or are broken.' },
         { id: 'k0', score: 0, title: 'No ramps: high kerbs', criteria: 'High kerbs you have to step or lift over.' } ] },
       { id: 'rails', label: 'Guard rails', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Do railings along the kerb leave a way through to the crossing?', options: [
