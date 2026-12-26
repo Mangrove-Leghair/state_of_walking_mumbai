@@ -1036,7 +1036,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261226n" />
+  <link rel="stylesheet" href="tailwind.css?v=20261226o" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1619,12 +1619,6 @@
                   <div id="reviewer-account-nudge"></div>
                 </div>
 
-                <div data-step="2" class="pt-3 border-t border-audit-line flex items-center justify-between text-xs text-audit-muted">
-                  <span>Parameter Weights &amp; Method</span>
-                  <button type="button" onclick="toggleWeightsInfo()" title="Parameter weights &amp; scoring method" class="font-bold text-audit-ink underline">
-                    i
-                  </button>
-                </div>
               </div>
 
               <div id="audit-route-card" data-step="1" class="order-first lg:order-none lg:col-span-7 bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5">
@@ -1704,7 +1698,12 @@
             </div>
 
             <div data-step="3" class="flex items-end justify-between gap-3 px-1">
-              <h3 id="active-context-heading" class="text-base sm:text-lg font-bold text-audit-ink scroll-mt-24">Rate the road</h3>
+              <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
+                <h3 id="active-context-heading" class="text-base sm:text-lg font-bold text-audit-ink scroll-mt-24">Rate the road</h3>
+                <button type="button" onclick="toggleWeightsInfo()" class="inline-flex items-center gap-1 text-xs font-bold text-audit-slate hover:text-audit-ink underline underline-offset-2">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg>How scoring works
+                </button>
+              </div>
               <span id="rating-progress-label" class="hidden text-xs sm:text-sm font-semibold text-audit-slate tabular-nums">0 of 9 scored</span>
             </div>
 
@@ -2506,7 +2505,7 @@
     </form>
   </div>
 
-  <script src="i18n.js?v=20261226n"></script>
-  <script src="app.js?v=20261226n"></script>
+  <script src="i18n.js?v=20261226o"></script>
+  <script src="app.js?v=20261226o"></script>
 </body>
 </html>
