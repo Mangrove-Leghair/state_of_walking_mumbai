@@ -5175,7 +5175,19 @@ function monsoonReportLine(m) {
 function translateReport(R) {
   const t = s => (s === null || s === undefined || s === '') ? s : window.sowI18n.t(String(s));
   // Answers built from parts ("Zebra crossings: None | Where people walk: Small detour") are translated piece by piece
-  const tScored = x => { const w = t(x); if (w !== x) return w; const m = /^(.*\S) \((\d+(?:\.\d+)?)\)$/.exec(x); if (m) return `${t(m[1])} (${m[2]})`; return x.includes(', ') ? x.split(', ').map(y => t(y)).join(', ') : x; };   // "Well lit (100)", "Vendors or stalls, Bollards"
+  // A comma list of answers: translate the longest run of pieces that is a known phrase
+  // (some phrases have commas of their own, e.g. "(no potholes, gaps or lips)")
+  const tList = x => {
+    const parts = x.split(', '), out = [];
+    for (let i = 0; i < parts.length;) {
+      let took = 1, best = t(parts[i]);
+      for (let j = parts.length; j > i + 1; j--) { const seg = parts.slice(i, j).join(', '), tr = t(seg); if (tr !== seg && !/[A-Za-z]/.test(tr)) { best = tr; took = j - i; break; } }
+      out.push(best); i += took;
+    }
+    return out.join(', ');
+  };
+  const latinN = v => (String(v).match(/[A-Za-z]/g) || []).length;
+  const tScored = x => { const w = t(x); if (w !== x && !(x.includes(', ') && latinN(tList(x)) < latinN(w))) return w; if (w !== x) return tList(x); const m = /^(.*\S) \((\d+(?:\.\d+)?)\)$/.exec(x); if (m) return `${t(m[1])} (${m[2]})`; return x.includes(', ') ? tList(x) : x; };   // "Well lit (100)", "Vendors or stalls, Bollards"
   const tParts = s => (s === null || s === undefined || s === '') ? s : String(s).split(' | ').map(seg => seg.split(' · ').map(x => {
     const whole = tScored(x);
     const i = x.indexOf(': ');
@@ -5195,7 +5207,8 @@ function translateReport(R) {
     params: R.params.map(p => ({ ...p, name: t(p.name), level: tParts(p.level || 'Not rated'), right: t(p.right) })),
     monsoon: R.monsoon ? { ...R.monsoon, text: R.monsoon.text.split('  ·  ').map(t).join('  ·  ') } : null,
     others: R.others ? { ...R.others, title: t(R.others.title), rows: R.others.rows.map(r => ({ ...r, slot: t(r.slot), date: t(r.date) })) } : null,
-    method: t(R.method)
+    method: t(R.method),
+    problems: R.problems ? tParts(R.problems) : ''
   };
 }
 
@@ -5328,7 +5341,10 @@ async function renderOnePageReport(JsPdf, R, logoPng) {
     keep[maxLines - 1] = fit(keep[maxLines - 1] + ' ' + lines.slice(maxLines).join(' '), noteW, 7.5, 'italic');
     return keep;
   });
-  const fixedH = 17 + 34 + 67 + 8 + R.params.length * PARAM_BASE + (R.monsoon ? 11 : 0) + 15 + 11;
+  // the map and details row grows when the details list is long, so nothing spills out of its card
+  const DETAILS_H = Math.max(64, Math.ceil(5.6 + 4.6 + R.details.length * 4.1 + 0.8 + 4.2 + 3.6 + (R.slots || []).length * 3.7 + 2));
+  const problemsLines = R.problems ? wrap(`${L('Problems seen')}: ${R.problems}`, CW - 8, 7.5, 'normal') : [];
+  const fixedH = 17 + 34 + (DETAILS_H + 3) + 8 + R.params.length * PARAM_BASE + (R.monsoon ? 11 : 0) + (problemsLines.length ? problemsLines.length * 3.4 + 5 : 0) + 15 + 11;
   let noteLines = notesFor(2);
   const notesH = nl => nl.reduce((s, l) => s + (l.length ? l.length * NOTE_LH + 0.6 : 0), 0);
   const avail = BOTTOM - 12 - fixedH;
@@ -5389,7 +5405,7 @@ async function renderOnePageReport(JsPdf, R, logoPng) {
     y += H + 3; }
 
   // map (left) and details + median (right)
-  { const H = 64, LW = 114, RX = M + LW + 4, RW = CW - LW - 4;
+  { const H = DETAILS_H, LW = 114, RX = M + LW + 4, RW = CW - LW - 4;
     card(M, y, LW, H);
     T(R.mapTitle, M + 4, y + 5.6, 9.5, 'bold', C.ink);
     if (R.mapImg) { const iw = LW - 6, ih = Math.min(H - 16, iw * R.mapImg.height / R.mapImg.width); doc.addImage(R.mapImg.dataUrl, 'JPEG', M + 3, y + 8, iw, ih); }
@@ -5445,6 +5461,11 @@ async function renderOnePageReport(JsPdf, R, logoPng) {
     const ms = R.monsoon.score;
     T(has(ms) ? `${Number(ms).toFixed(0)}/100` : '-', M + 22, y + 5.7, 9, 'bold', col(ms));
     T(fit(R.monsoon.text, CW - 48, 7.5, 'normal'), M + 40, y + 5.6, 7.5, 'normal', C.text2);
+    y += H + 2; }
+
+  // problems seen (junctions): their own line before the total, so long lists are not cut off
+  if (problemsLines.length) { const H = problemsLines.length * 3.4 + 3; card(M, y, CW, H);
+    problemsLines.forEach((ln, i) => T(ln, M + 4, y + 4.6 + i * 3.4, 7.5, i === 0 ? 'normal' : 'normal', C.text2));
     y += H + 2; }
 
   // total
@@ -15565,7 +15586,8 @@ async function buildJunctionReportPdf(submissionId) {
     chips: [canonicalNeighbourhood(rec.locality)].filter(Boolean),
     score, bandWord: 'junction safety',
     mapImg, mapTitle: 'Location', mapCaption: `${rec.point.lat.toFixed(5)}, ${rec.point.lng.toFixed(5)}`,
-    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Neighbourhood', canonicalNeighbourhood(rec.locality) || '-'], ['Type', type], ['Roads meeting', arms], ['Footpaths', (JUNCTION_FOOTPATHS.find(f => f.id === rec.footpaths) || {}).label || '-'], ['Flyover or viaduct', (JUNCTION_VIADUCT.find(f => f.id === rec.viaduct) || {}).label || '-'], ['Season', seasonLabel], ['Problems seen', issues.length ? issues.join(', ') : 'None noted']],
+    details: [['Junction', `#${rec.junctionId ?? '-'}`], ['Neighbourhood', canonicalNeighbourhood(rec.locality) || '-'], ['Type', type], ['Roads meeting', arms], ['Footpaths', (JUNCTION_FOOTPATHS.find(f => f.id === rec.footpaths) || {}).label || '-'], ['Flyover or viaduct', (JUNCTION_VIADUCT.find(f => f.id === rec.viaduct) || {}).label || '-'], ['Season', seasonLabel]],
+    problems: issues.length ? issues.join(', ') : '',
     median: { label: 'Junction median', value: junction && hasRecordedScore(junction.median) ? junction.median : null, sub: `${junction ? junction.ratingCount : 1} rating(s) in the last two years, by time of day:` },
     slots: TIMING_SLOTS.map(sl => { const v = scored.filter(x => x.r.timingSlot === sl.id).map(x => x.s); return { label: sl.label, value: v.length ? computeMedian(v) : null, current: sl.id === rec.timingSlot }; }),
     paramsTitle: 'Parameter breakdown',
