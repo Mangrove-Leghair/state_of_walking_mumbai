@@ -2222,5 +2222,16 @@ window.SOW_I18N.mr = {
   "Utility clutter": "युटिलिटी अडथळे",
   "Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails or utility clutter get in the way?": "व्हीलचेअर, प्रॅम किंवा चालण्याचा आधार घेणारी व्यक्ती फूटपाथवर चढू-उतरू शकते का, आणि रेलिंग किंवा युटिलिटी अडथळे आड येतात का?",
   "Poles, junction boxes or bollards in the way of reaching the crossing.": "क्रॉसिंगपर्यंत पोहोचताना आड येणारे खांब, जंक्शन बॉक्स किंवा बोलार्ड.",
-  "Are the corners and approaches taken over by vendors, auto or taxi stands, car or two-wheeler parking, debris or deliveries?": "कोपरे आणि जवळचे रस्ते फेरीवाले, रिक्षा किंवा टॅक्सी स्टँड, गाड्या किंवा दुचाकींचे पार्किंग, राडारोडा किंवा माल उतरवणे यांनी व्यापले आहेत का?"
+  "Are the corners and approaches taken over by vendors, auto or taxi stands, car or two-wheeler parking, debris or deliveries?": "कोपरे आणि जवळचे रस्ते फेरीवाले, रिक्षा किंवा टॅक्सी स्टँड, गाड्या किंवा दुचाकींचे पार्किंग, राडारोडा किंवा माल उतरवणे यांनी व्यापले आहेत का?",
+  "Is there a flush ramp lined up with each crossing, with tactile paving at the edge?": "प्रत्येक क्रॉसिंगसमोर कडेला स्पर्श-पट्टी असलेला सपाट रॅम्प आहे का?",
+  "Do railings along the kerb leave a way through to the crossing?": "कडेलगतची रेलिंग क्रॉसिंगपर्यंत जाण्यासाठी मार्ग सोडते का?",
+  "Do poles, junction boxes or bollards get in the way of reaching the crossing?": "क्रॉसिंगपर्यंत पोहोचताना खांब, जंक्शन बॉक्स किंवा बोलार्ड आड येतात का?",
+  "Is there a clear, high-contrast zebra on each road that meets here?": "इथे मिळणाऱ्या प्रत्येक रस्त्यावर स्पष्ट, ठळक झेब्रा आहे का?",
+  "What is the widest stretch you cross without a place to stop?": "थांबण्याची जागा न मिळता तुम्ही ओलांडता तो सर्वात रुंद भाग किती आहे?",
+  "On the wide crossings, is there a safe place in the middle to wait, protected from turning and U-turning vehicles?": "रुंद क्रॉसिंगवर, मध्ये थांबण्यासाठी वळणाऱ्या व U-टर्न घेणाऱ्या वाहनांपासून सुरक्षित जागा आहे का?",
+  "How long do you wait at the red man before you can walk?": "चालायला मिळण्यापूर्वी लाल माणसावर तुम्ही किती वेळ थांबता?",
+  "Is there help for people who cannot see the signal: a push button and a beeping or talking signal?": "सिग्नल न दिसणाऱ्या लोकांसाठी मदत आहे का: पुश बटण आणि आवाज करणारा किंवा बोलणारा सिग्नल?",
+  "Watch a few people cross: do vehicles slow and let them through, with or without a warden?": "काही लोकांना ओलांडताना पाहा: वाहने वेग कमी करून त्यांना जाऊ देतात का, वॉर्डन असो वा नसो?",
+  "Given its lanes, traffic and how many people cross, does it need signals?": "लेन, वाहतूक आणि ओलांडणाऱ्या लोकांची संख्या पाहता, इथे सिग्नलची गरज आहे का?",
+  "Are the crossings on the desire lines people take?": "क्रॉसिंग लोक घेत असलेल्या इच्छा-रेषांवर आहेत का?"
 };

@@ -13147,17 +13147,17 @@ const JUNCTION_PARAMETERS = [
   { id: 'j_ramps', group: 'corner', name: 'Kerb ramps and obstructions', weight: 10,
     hint: 'Can a wheelchair, pram or someone with a walking aid get on and off the footpath, and do guard rails or utility clutter get in the way?',
     parts: [
-      { id: 'ramps', label: 'Kerb ramps', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Flush ramps lined up with each crossing, with tactile paving at the edge.', options: [
+      { id: 'ramps', label: 'Kerb ramps', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Is there a flush ramp lined up with each crossing, with tactile paving at the edge?', options: [
         { id: 'k1', score: 100, title: 'Flush ramp at every crossing', criteria: 'Ramps lined up with every crossing, flush with the road, with tactile warning paving.' },
         { id: 'k2', score: 70, title: 'Most crossings', criteria: 'Some ramps are steep, off to one side, or have no tactile paving.' },
         { id: 'k3', score: 35, title: 'Few, or ending in a step or lip', criteria: 'Only a few ramps, or they end in a step or lip, or are broken.' },
         { id: 'k0', score: 0, title: 'No ramps: high kerbs', criteria: 'High kerbs you have to step or lift over.' } ] },
-      { id: 'rails', label: 'Guard rails', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Railings along the kerb at the corners: do they leave a way through to the crossing?', options: [
+      { id: 'rails', label: 'Guard rails', showIf: (ans, rec) => rec.footpaths !== 'none', sub: 'Do railings along the kerb leave a way through to the crossing?', options: [
         { id: 'g1', score: 100, title: 'No rails, or not needed', criteria: 'No guard rails at the corners, or none that get in the way.' },
         { id: 'g2', score: 70, title: 'Rails open at the crossings', criteria: 'There are guard rails, but the openings line up with the crossings.' },
         { id: 'g3', score: 30, title: 'Openings away from the crossings', criteria: 'The openings are off to one side, so people walk in the road to reach the crossing.' },
         { id: 'g0', score: 0, title: 'Rails block the crossings', criteria: 'No opening near the crossings; people climb over or walk round in the road.' } ] },
-      { id: 'obstr', label: 'Utility clutter', sub: 'Poles, junction boxes or bollards in the way of reaching the crossing.', options: [
+      { id: 'obstr', label: 'Utility clutter', sub: 'Do poles, junction boxes or bollards get in the way of reaching the crossing?', options: [
         { id: 'o1', score: 100, title: 'None', criteria: 'Nothing in the way at any corner.' },
         { id: 'o2', score: 60, title: 'At 1–2 corners', criteria: 'Something is in the way at one or two corners.' },
         { id: 'o3', score: 25, title: 'At most corners', criteria: 'Something is in the way at most corners.' },
@@ -13200,13 +13200,13 @@ const JUNCTION_PARAMETERS = [
     hint: 'Are the crossings clearly marked, and are they where people actually want to walk?',
     explain: 'A desire line is the path people naturally want to take: the shortest, most direct way across. You can spot it by watching where people actually cross, worn tracks, gaps cut in railings, or a crowd crossing away from the zebra. When crossings sit off the desire line, many people skip the detour and cross through traffic, and a zebra set back from the corner is often where vehicles stop.',
     parts: [
-      { id: 'zebra', label: 'Zebra crossings', sub: 'Clear, high-contrast zebra markings on each road that meets here.', options: [
+      { id: 'zebra', label: 'Zebra crossings', sub: 'Is there a clear, high-contrast zebra on each road that meets here?', options: [
         { id: 'z1', score: 100, title: 'Clear zebra on every arm', criteria: 'Fresh, bright markings on every road that meets here.' },
         { id: 'z2', score: 70, title: 'On most arms', criteria: 'One arm is missing a crossing, or one is badly worn.' },
         { id: 'z4', score: 70, title: 'Unmarked, but quiet and slow', criteria: 'No markings, but a quiet neighbourhood junction: light traffic and speed breakers keep vehicles slow, so crossing is easy.' },
         { id: 'z3', score: 35, title: 'One or two, or faded', criteria: 'Only one or two crossings, or the markings have faded away.' },
         { id: 'z0', score: 0, title: 'None', criteria: 'No marked crossings: people cross wherever they can.' } ] },
-      { id: 'desire', label: 'Where people walk', sub: 'Are the crossings on the direct routes people take?', options: [
+      { id: 'desire', label: 'Where people walk', sub: 'Are the crossings on the desire lines people take?', options: [
         { id: 'e1', score: 100, title: 'Crossings are where people walk', criteria: 'Crossings sit on the direct routes; nobody needs a detour.' },
         { id: 'e2', score: 70, title: 'Small detour', criteria: 'A short detour (under about 30 m) to reach a crossing; most people still use it.' },
         { id: 'e3', score: 35, title: 'Long detour, many cross anyway', criteria: 'The zebra is set back from the corner, so many people cross directly through traffic instead.' },
@@ -13215,12 +13215,12 @@ const JUNCTION_PARAMETERS = [
   { id: 'j_distance', group: 'crossing', name: 'Crossing distance and refuge islands', weight: 12,
     hint: 'How far do you cross in one go, and is there somewhere safe to wait in the middle?',
     parts: [
-      { id: 'lanes', label: 'Distance in one go', sub: 'The widest stretch you cross without a place to stop.', options: [
+      { id: 'lanes', label: 'Distance in one go', sub: 'What is the widest stretch you cross without a place to stop?', options: [
         { id: 'd1', score: 100, title: 'Two lanes or less', criteria: 'Short crossings everywhere.' },
         { id: 'd2', score: 70, title: 'Three or four lanes', criteria: 'A medium crossing on at least one arm.' },
         { id: 'd3', score: 35, title: 'Five or six lanes', criteria: 'A long crossing; slower walkers are exposed for a long time.' },
         { id: 'd0', score: 0, title: 'More than six lanes', criteria: 'A very long crossing in one go.' } ] },
-      { id: 'refuge', label: 'Refuge islands', showIf: ans => !!ans.lanes && ans.lanes !== 'd1', sub: 'On the wide crossings: is there a safe place in the middle, big enough to wait on and protected from turning and U-turning vehicles?', options: [
+      { id: 'refuge', label: 'Refuge islands', showIf: ans => !!ans.lanes && ans.lanes !== 'd1', sub: 'On the wide crossings, is there a safe place in the middle to wait, protected from turning and U-turning vehicles?', options: [
         { id: 'f1', score: 100, title: 'Wide refuges, clear to wait on', criteria: 'Big enough for a wheelchair, a pram or a group, with a raised kerb or nose that turning and U-turning vehicles cannot cut through.' },
         { id: 'f2', score: 60, title: 'Refuges, but small or partly blocked', criteria: 'Too narrow for a pram or a group, or partly blocked by poles or signs.' },
         { id: 'f4', score: 40, title: 'Informal refuge, open to U-turns', criteria: 'People wait in a divider gap, a painted median or at the end of the divider, but vehicles U-turn or turn through that spot, so it is not protected.' },
@@ -13231,7 +13231,7 @@ const JUNCTION_PARAMETERS = [
   { id: 'j_signal', group: 'crossing', forTypes: ['signal'], name: 'Signals for people on foot', weight: 15,
     hint: 'How the signals work for someone crossing: the wait, the time to cross, and whether vehicles keep to it.',
     parts: [
-      { id: 'wait', label: 'Waiting time', sub: 'How long you wait for the walk signal (the red man).', options: [
+      { id: 'wait', label: 'Waiting time', sub: 'How long do you wait at the red man before you can walk?', options: [
         { id: 'w1', score: 100, title: 'Under 30 seconds', criteria: 'The walk signal comes round quickly.' },
         { id: 'w2', score: 75, title: '30 to 60 seconds', criteria: 'A short wait.' },
         { id: 'w3', score: 40, title: '60 to 90 seconds', criteria: 'A long wait; some people give up and cross anyway.' },
@@ -13247,7 +13247,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'r2', score: 60, title: 'Late vehicles eat into the start', criteria: 'Vehicles finishing their turn take the first few seconds.' },
         { id: 'r3', score: 25, title: 'Turning vehicles cut across throughout', criteria: 'Free left turns, slip lanes or queues cut across people for much of the walk time.' },
         { id: 'r0', score: 0, title: 'Vehicles ignore the signal', criteria: 'Vehicles keep moving through the crossing during the walk time.' } ] },
-      { id: 'access', label: 'Push button and sound', sub: 'Help for people who cannot see the signal: a push button and a beeping or talking signal.', options: [
+      { id: 'access', label: 'Push button and sound', sub: 'Is there help for people who cannot see the signal: a push button and a beeping or talking signal?', options: [
         { id: 'a1', score: 100, title: 'Working push button and sound', criteria: 'Push buttons within reach and a beeping signal on the crossings, especially the wide ones.' },
         { id: 'a2', score: 60, title: 'One of them, or only on some crossings', criteria: 'A push button or a sound, but not both, or only on some arms.' },
         { id: 'a3', score: 30, title: 'There, but not working', criteria: 'Buttons or speakers are fitted but broken or switched off.' },
@@ -13256,7 +13256,7 @@ const JUNCTION_PARAMETERS = [
   { id: 'j_calming', group: 'crossing', forTypes: JUNCTION_UNSIGNALISED, name: 'Vehicles slowing for people on foot', weight: 15,
     hint: 'With no walk signal, do vehicles slow down enough for people to cross, and should the junction have signals?',
     parts: [
-      { id: 'yield', label: 'Do vehicles slow down?', sub: 'Watch a few people cross. Do vehicles slow and let them through, with or without a warden?', options: [
+      { id: 'yield', label: 'Do vehicles slow down?', sub: 'Watch a few people cross: do vehicles slow and let them through, with or without a warden?', options: [
         { id: 'y1', score: 100, title: 'Vehicles slow and let people cross', criteria: 'Drivers slow down and give way; crossing feels calm.' },
         { id: 'y2', score: 60, title: 'Some slow down; gaps come quickly', criteria: 'You wait a little, then a gap or a driver lets you through.' },
         { id: 'y3', score: 25, title: 'Rarely slow; you wait for a gap', criteria: 'Long waits for a gap; you have to judge fast traffic.' },
@@ -13266,7 +13266,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'c2', score: 70, title: 'Speed humps or rumble strips', criteria: 'Humps or rumble strips just before the crossings.' },
         { id: 'c3', score: 40, title: 'Narrowed lanes or kerb build-outs only', criteria: 'The road narrows at the crossing, but nothing else slows vehicles.' },
         { id: 'c0', score: 0, title: 'Nothing slows vehicles', criteria: 'No calming at all.' } ] },
-      { id: 'needs', label: 'Does it need signals?', sub: 'Think about how big and busy it is: lanes, traffic and how many people cross.', options: [
+      { id: 'needs', label: 'Does it need signals?', sub: 'Given its lanes, traffic and how many people cross, does it need signals?', options: [
         { id: 'n1', score: 100, title: 'No: small or quiet enough without', criteria: 'People cross safely without signals.' },
         { id: 'n2', score: 40, title: 'At busy times', criteria: 'Fine most of the day, but at peak hours it needs signals or a warden.' },
         { id: 'n0', score: 0, title: 'Yes: too big or busy without signals', criteria: 'Too many lanes or too much traffic to cross safely without signals.' },
@@ -14264,7 +14264,8 @@ function jnPartsHtml(pm, s) {
           <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${cur ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${cur ? '✓' : i + 1}</span>
           <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${escapeHtml(pt.label)}</span>
           ${needed ? '<span class="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
-        </div><p class="text-[11px] text-audit-muted mt-1 ml-7">${escapeHtml(pt.sub)}</p></div>
+        </div><p class="text-[11px] text-audit-muted mt-1 ml-7">${escapeHtml(pt.sub)}</p>
+        ${pt.id === 'desire' && pm.explain ? `<div class="ml-7">${desireLineExplainerHtml(pm)}</div>` : ''}</div>
         <div role="radiogroup" aria-label="${escapeAttr(pt.label)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pt.options.map(o => paramOptionButton({
           on: cur === o.id, disabled: false, onclick: `jnPickPart('${pm.id}', '${pt.id}', '${o.id}')`, score: o.score, title: o.title, hint: o.criteria })).join('')}</div>
         ${sel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(sel.criteria)}</p>` : ''}
@@ -14328,7 +14329,7 @@ function jnCardHtml(pm, idx, s) {
         <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
         <div class="flex-1 min-w-0"><h3 class="text-base font-bold text-audit-ink leading-tight">${escapeHtml(pm.name)} <span class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-audit-ink text-audit-accent align-middle">${pm.weight}%</span></h3>
           <p class="text-xs text-audit-muted mt-1">${escapeHtml(pm.hint)}</p>
-          ${pm.explain ? desireLineExplainerHtml(pm) : ''}</div>
+</div>
       </div>
       ${pm.parts ? jnPartsHtml(pm, s) : `<div role="radiogroup" aria-label="${escapeAttr(pm.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pm.levels.map(l => paramOptionButton({
         on: done && v === l.score, disabled: false, onclick: `jnPick('${pm.id}', '${l.score === null ? 'null' : l.score}')`, score: l.score, title: l.title, hint: l.criteria
