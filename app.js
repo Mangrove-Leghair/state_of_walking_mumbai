@@ -11529,7 +11529,7 @@ function buildAdminPanelHtml() {
   }
 
   const tab = ADMIN_TABS.some(t => t.id === adminTab) ? adminTab : 'overview';
-  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, nb: nbSugState === 'ok' ? nbSuggestions.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0, manage: manageProblemCount(), overlaps: overlapPairCount() };
+  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, nb: nbSugState === 'ok' ? nbSuggestions.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0, manage: manageProblemCount(), overlaps: overlapPairCount(), jnpairs: nearbyJunctionPairCount() };
   const sections = {
     overview: `
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -11582,6 +11582,7 @@ function buildAdminPanelHtml() {
       </div>
 
 `,
+    jnpairs: `<div id="admin-jnpairs-slot" class="space-y-2">${buildNearbyJunctionsHtml()}</div>`,
     feed: `${feedAdminHtml()}`,
     sponsors: `${sponsorsAdminHtml()}`,
     people: `      <div class="space-y-2">
@@ -11599,7 +11600,7 @@ function buildAdminPanelHtml() {
 // Moderators: edit tools and the flag queue (no deleting, merging or roles)
 function buildModeratorPanelHtml() {
   const tab = MOD_TABS.some(t => t.id === adminTab) ? adminTab : 'overview';
-  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0, manage: manageProblemCount() };
+  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0, manage: manageProblemCount(), jnpairs: nearbyJunctionPairCount() };
   const sections = {
     overview: `
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -11626,6 +11627,7 @@ function buildModeratorPanelHtml() {
       </div>
 `
 ,
+    jnpairs: `<div id="admin-jnpairs-slot" class="space-y-2">${buildNearbyJunctionsHtml()}</div>`,
     feed: `${feedAdminHtml()}`
   };
   return `
@@ -16680,8 +16682,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !byId('lan
 window.addEventListener('sow:lang', () => { if (!byId('account-drawer-wrap')?.classList.contains('hidden')) renderAccountDrawer(); });
 
 // ---- Admin tools page (admins and moderators) ----
-const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads', count: 'overlaps' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'feed', label: 'Feed', count: 'feed' }, { id: 'sponsors', label: 'Sponsors' }, { id: 'people', label: 'People & roles' }];
-const MOD_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'feed', label: 'Feed', count: 'feed' }];
+const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads', count: 'overlaps' }, { id: 'jnpairs', label: 'Nearby junctions', count: 'jnpairs' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'feed', label: 'Feed', count: 'feed' }, { id: 'sponsors', label: 'Sponsors' }, { id: 'people', label: 'People & roles' }];
+const MOD_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'jnpairs', label: 'Nearby junctions', count: 'jnpairs' }, { id: 'feed', label: 'Feed', count: 'feed' }];
 let adminTab = 'overview';
 function adminTabsHtml(tabs, active, counts) {
   return `<div class="flex items-center justify-between gap-3 flex-wrap">
@@ -16709,6 +16711,7 @@ function renderAdminView() {
   if (isAdminUser() && nbSugState === 'idle') loadNbSuggestions();
   if (isAdminUser() && overlapDecisionsState === 'idle') loadOverlapDecisions();
   if (feedAdmin.state === 'idle') loadFeedAdmin();
+  if (canModerate() && jnPairState === 'idle') loadJunctionPairDecisions();
 }
 
 // ---- First sign-in: ask which language to use ----
@@ -17561,4 +17564,119 @@ function manageProblemCount() {
 function overlapPairCount() {
   if (isInitialDataLoading || !isAdminUser()) return 0;
   try { return findOverlappingRoadPairs().length; } catch (_) { return 0; }
+}
+
+
+// =======================================================================
+// ADMIN AND MODERATOR: NEARBY JUNCTIONS (pins so close they may be the same junction)
+// =======================================================================
+const NEARBY_JUNCTION_M = 60;
+let jnPairDecisions = new Set();     // "a|b" pairs marked keep both
+let jnPairState = 'idle';            // idle | loading | ok | missing
+async function loadJunctionPairDecisions() {
+  if (!canModerate() || !isSupabaseReady()) return;
+  jnPairState = 'loading';
+  try {
+    const { data, error } = await withTimeout(supabaseClient.from('junction_pair_decisions').select('junction_a, junction_b'), 15000, 'Junction pairs');
+    if (error) throw error;
+    jnPairDecisions = new Set((data || []).map(r => `${Number(r.junction_a)}|${Number(r.junction_b)}`));
+    jnPairState = 'ok';
+  } catch (_) { jnPairState = 'missing'; }
+  if (currentView === 'admin') refreshAdminPanel();
+}
+function findNearbyJunctionPairs() {
+  const js = (allJunctions || []).filter(j => j.point && Number.isFinite(j.point.lat));
+  const pairs = [];
+  for (let i = 0; i < js.length; i++) {
+    for (let k = i + 1; k < js.length; k++) {
+      const a = js[i], b = js[k];
+      if (Math.abs(a.point.lat - b.point.lat) > 0.001 || Math.abs(a.point.lng - b.point.lng) > 0.001) continue;
+      const d = computeDistanceMeters(a.point, b.point);
+      if (d > NEARBY_JUNCTION_M) continue;
+      if (jnPairDecisions.has(pairKey(a.junctionId, b.junctionId))) continue;
+      pairs.push({ a, b, d });
+    }
+  }
+  return pairs.sort((p, q) => p.d - q.d);
+}
+function nearbyJunctionPairCount() {
+  if (isInitialDataLoading || !canModerate()) return 0;
+  try { return findNearbyJunctionPairs().length; } catch (_) { return 0; }
+}
+function buildNearbyJunctionsHtml() {
+  const pairs = findNearbyJunctionPairs();
+  const note = jnPairState === 'missing'
+    ? '<div class="text-[11px] text-audit-muted">"Keep both" choices are only remembered in this browser until <strong>supabase-junction-pairs.sql</strong> is run in Supabase.</div>'
+    : '';
+  const intro = `<p class="text-[11px] text-audit-slate">Junction pins less than ${NEARBY_JUNCTION_M} m apart, which may be the same junction rated twice. Merging moves every rating of one onto the other; each rating keeps its own answers and score.</p>`;
+  if (!pairs.length) return intro + '<div class="rounded-xl border border-dashed border-gray-300 py-4 text-center text-xs text-audit-muted">No nearby junctions.</div>' + note;
+  const label = j => `<span class="font-extrabold text-audit-ink">${escapeHtml(j.name)}</span> <span class="text-audit-muted">#${j.junctionId}${j.locality ? ' · ' + escapeHtml(canonicalNeighbourhood(j.locality) || j.locality) : ''} · ${j.ratings.length} rating${j.ratings.length === 1 ? '' : 's'}</span>`;
+  const btn = 'px-2.5 py-1.5 rounded-lg text-xs font-bold transition';
+  return intro + pairs.map(({ a, b, d }) => {
+    const [keep, fold] = b.ratings.length > a.ratings.length ? [b, a] : [a, b];
+    return `<div class="rounded-xl border border-audit-line p-3 sm:p-3.5 space-y-2">
+        <div class="text-xs space-y-0.5"><div>${label(a)}</div><div>${label(b)}</div>
+          <div class="text-[11px] text-audit-muted tabular-nums">${Math.round(d)} m apart</div></div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" onclick="showJunctionPairOnMap(${a.junctionId}, ${b.junctionId})" class="${btn} bg-gray-100 text-audit-ink hover:bg-gray-200">View on map</button>
+          <button type="button" onclick="mergeJunctions(${fold.junctionId}, ${keep.junctionId})" class="${btn} bg-audit-accent text-audit-ink hover:bg-audit-accentHover">Merge into ${escapeHtml(keep.name)} #${keep.junctionId}</button>
+          <button type="button" onclick="mergeJunctions(${keep.junctionId}, ${fold.junctionId})" class="${btn} bg-white text-audit-slate border border-gray-300 hover:bg-gray-50">Merge into #${fold.junctionId} instead</button>
+          <button type="button" onclick="keepBothJunctions(${a.junctionId}, ${b.junctionId})" class="${btn} bg-white text-audit-slate border border-gray-300 hover:bg-gray-50">Keep both</button>
+        </div>
+      </div>`;
+  }).join('') + note;
+}
+function showJunctionPairOnMap(idA, idB) {
+  const a = allJunctions.find(j => j.junctionId === Number(idA)), b = allJunctions.find(j => j.junctionId === Number(idB));
+  if (!a) return;
+  switchAppMode('dashboard');
+  setTimeout(() => {
+    try {
+      if (leafletMap && window.L) leafletMap.fitBounds(window.L.latLngBounds([[a.point.lat, a.point.lng], [(b || a).point.lat, (b || a).point.lng]]), { padding: [80, 80], maxZoom: 19 });
+      selectJunction(a.junctionId, { keepPopup: false });
+    } catch (_) {}
+  }, 150);
+}
+async function keepBothJunctions(idA, idB) {
+  if (!canModerate()) return;
+  const key = pairKey(idA, idB);
+  const [a, b] = key.split('|').map(Number);
+  jnPairDecisions.add(key);
+  refreshAdminPanel();
+  if (!isSupabaseReady()) return;
+  try {
+    const { error } = await supabaseClient.from('junction_pair_decisions').insert({ junction_a: a, junction_b: b, decision: 'keep_both' });
+    if (error && !/duplicate|unique/i.test(String(error.message || ''))) throw error;
+    showBanner(`Junctions #${a} and #${b} will be kept as separate junctions.`, 'success', 3500);
+  } catch (_) {
+    jnPairState = 'missing'; refreshAdminPanel();
+    showBanner('Kept for now, but the choice could not be saved to the database (run supabase-junction-pairs.sql).', 'warn', 6000);
+  }
+}
+// Move every rating of one junction onto another. Ratings keep their own answers, scores and pins.
+async function mergeJunctions(fromId, intoId) {
+  if (!canModerate()) return;
+  const from = allJunctions.find(j => j.junctionId === Number(fromId));
+  const into = allJunctions.find(j => j.junctionId === Number(intoId));
+  if (!from || !into) return;
+  const n = from.ratings.length;
+  const ok = await requestUserConfirmation('Merge junctions?',
+    `Move ${n === 1 ? 'the 1 rating' : `all ${n} ratings`} of "${from.name}" (#${from.junctionId}) onto "${into.name}" (#${into.junctionId})? Scores stay the same; junction #${from.junctionId} disappears from the map.`,
+    { confirmLabel: 'Merge', cancelLabel: 'Cancel', tone: 'neutral' });
+  if (!ok) return;
+  const moved = junctionRatings.filter(r => Number(r.junctionId) === Number(fromId));
+  let failed = 0;
+  for (const r of moved) {
+    r.junctionId = into.junctionId;
+    r.junctionName = into.name;
+    if (!r.locality && into.locality) r.locality = into.locality;
+    const res = await saveJunctionToSupabase(r, true);
+    if (!res || !res.ok) failed += 1;
+  }
+  writeJunctionCache(); rebuildJunctions(); renderJunctionLayer();
+  refreshAdminPanel();
+  if (isManageOpen()) renderManagePanel();
+  showBanner(failed
+    ? `Merged here, but ${failed} of ${moved.length} rating${moved.length === 1 ? '' : 's'} could not be saved to the database.`
+    : `Merged ${moved.length} rating${moved.length === 1 ? '' : 's'} into "${into.name}" (#${into.junctionId}).`, failed ? 'warn' : 'success', 6000);
 }
