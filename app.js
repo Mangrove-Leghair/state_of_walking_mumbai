@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.06';
+const SITE_VERSION = '1.07';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -4257,14 +4257,24 @@ function fitMapToAllSegments() {
     return;
   }
   const allPts = [];
+  const centres = [];   // one point per rated street and junction, for the centre of all ratings
   (filteredSegments || []).forEach(seg => {
     if (Array.isArray(seg?.pathCoords)) {
-      segmentLines(seg).flat().forEach(pt => allPts.push([pt.lat, pt.lng]));
+      const pts = segmentLines(seg).flat();
+      pts.forEach(pt => allPts.push([pt.lat, pt.lng]));
+      if (pts.length) centres.push([pts.reduce((a, p) => a + p.lat, 0) / pts.length, pts.reduce((a, p) => a + p.lng, 0) / pts.length]);
     }
+  });
+  (typeof allJunctions !== 'undefined' ? allJunctions : []).forEach(j => {
+    if (j?.point && Number.isFinite(j.point.lat)) { allPts.push([j.point.lat, j.point.lng]); centres.push([j.point.lat, j.point.lng]); }
   });
   try {
     if (allPts.length > 0) {
-      leafletMap.fitBounds(window.L.latLngBounds(allPts), { padding: [45, 45], maxZoom: 15 });
+      // Centre on the middle of all ratings; zoom to fit them, but never closer than a neighbourhood view,
+      // so a handful of ratings doesn't open the map on a single street
+      const c = [centres.reduce((a, p) => a + p[0], 0) / centres.length, centres.reduce((a, p) => a + p[1], 0) / centres.length];
+      const fitZoom = leafletMap.getBoundsZoom(window.L.latLngBounds(allPts).pad(0.15));
+      leafletMap.setView(c, Math.max(11, Math.min(13, fitZoom)));
     } else {
       leafletMap.fitBounds(window.L.latLngBounds(MMR_POLYGON), { padding: [30, 30], maxZoom: 12 });
     }

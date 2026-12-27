@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.07 · 27 December 2026
+
+- **Map start view:** the map opens centred on the middle of all rated streets and junctions, zoomed out to at least a neighbourhood view, instead of zooming in on a single street when there are only a few ratings. "Fit All" works the same way.
+
 ## v1.06 · 27 December 2026
 
 - **Map hint:** "Press and hold the map to rate a spot" now shows on every visit. Using it or closing it hides it until the next visit.
