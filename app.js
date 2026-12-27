@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.0';
+const SITE_VERSION = '1.01';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -3702,6 +3702,7 @@ function initDashboardMap() {
 
       setBasemapLayer(false);
       segmentLayersGroup = window.L.layerGroup().addTo(leafletMap);
+      setupMapTapCounter();
       // Short road parts are left out when zoomed out (they showed as blobs), so redraw after each
       // zoom, except while a popup is open (redrawing would close it)
       leafletMap.on('zoomend', () => {
@@ -4088,11 +4089,7 @@ function renderPolylinesOnMap(slotFilter) {
         const isDoubleClick = lastRoadClick.id === seg.id && now - lastRoadClick.at < 450;
         lastRoadClick = { id: seg.id, at: isDoubleClick ? 0 : now };
         if (!isInspectorDrawerMode() && isDoubleClick) {
-          // keep the map from zooming in on the same double-click
-          if (leafletMap && leafletMap.doubleClickZoom) {
-            leafletMap.doubleClickZoom.disable();
-            setTimeout(() => { try { leafletMap.doubleClickZoom.enable(); } catch (_) {} }, 500);
-          }
+          // (double-tap zoom is handled by the map's own tap counter, which road clicks don't reach)
           leafletMap?.closePopup();
           inspectorOpen = true;
           selectSegment(seg.id, false);
@@ -17769,4 +17766,70 @@ function activityHtml() {
       ${activityState === 'loading' && !activityRows.length ? '<div class="py-4 flex items-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading…</div>' : `<div id="activity-list">${activityListHtml()}</div>`}
       ${activityMore ? '<button type="button" onclick="loadActivity(true)" class="w-full py-2 rounded-xl bg-gray-50 hover:bg-gray-100 text-xs font-bold text-audit-ink">Show older</button>' : ''}
     </div>`;
+}
+
+
+// =======================================================================
+// MAP: double tap zooms in, triple tap starts a rating at that spot
+// =======================================================================
+// Leaflet's own double-click zoom is replaced so a third tap can be told apart from a double tap.
+function setupMapTapCounter() {
+  if (!leafletMap) return;
+  try { leafletMap.doubleClickZoom.disable(); } catch (_) {}
+  let taps = [], zoomTimer = null;
+  leafletMap.on('click', e => {
+    const now = Date.now(), pt = e.containerPoint;
+    taps = taps.filter(t => now - t.at < 650 && Math.hypot(t.pt.x - pt.x, t.pt.y - pt.y) < 40);
+    taps.push({ at: now, pt, latlng: e.latlng });
+    clearTimeout(zoomTimer);
+    if (taps.length === 2) {
+      const at = taps[0].latlng;
+      zoomTimer = setTimeout(() => { try { leafletMap.setZoomAround(at, leafletMap.getZoom() + 1); } catch (_) {} taps = []; }, 280);
+    } else if (taps.length >= 3) {
+      const at = taps[0].latlng;
+      taps = [];
+      offerRatingAt(at);
+    }
+  });
+}
+function offerRatingAt(latlng) {
+  if (!leafletMap || !window.L) return;
+  const lat = Number(latlng.lat), lng = Number(latlng.lng);
+  const btn = 'w-full px-3 py-2 rounded-xl text-xs font-extrabold transition';
+  const html = `<div class="space-y-2 min-w-[190px]">
+      <div class="text-sm font-extrabold text-audit-ink">Rate this spot</div>
+      <button type="button" onclick="startRatingAt('street', ${lat}, ${lng})" class="${btn} bg-audit-accent text-audit-ink hover:bg-audit-accentHover">A street starting here</button>
+      <button type="button" onclick="startRatingAt('junction', ${lat}, ${lng})" class="${btn} bg-audit-ink text-audit-accent hover:bg-gray-800">A junction here</button>
+    </div>`;
+  window.L.popup({ closeButton: true, autoPan: true, maxWidth: 260 }).setLatLng([lat, lng]).setContent(html).openOn(leafletMap);
+}
+function startRatingAt(kind, lat, lng) {
+  leafletMap?.closePopup();
+  const pt = { lat: Number(lat), lng: Number(lng) };
+  const busy = hasUnsavedAuditChanges() || (rateKind === 'junction' && jnDirty) || Boolean(currentSession?.isEditingSavedEntry);
+  if (busy) {
+    switchAppMode('audit');
+    showBanner('You have a rating in progress. Finish or clear it first, then triple-tap the map again.', 'warn', 6000);
+    return;
+  }
+  closeRateKindModal();
+  switchAppMode('audit');
+  if (kind === 'junction') {
+    setRateKind('junction');
+    junctionSession = blankJunctionSession(); jnStep = 1; jnDirty = false;
+    renderJunctionForm();
+    jnGoTo(1);
+    setTimeout(() => { try { placeJunctionPin(pt); } catch (_) {} }, 250);
+  } else {
+    setRateKind('street');
+    try { if (typeof selectRoadSourceMode === 'function') selectRoadSourceMode('new'); } catch (_) {}
+    try { if (typeof wizardGoTo === 'function') wizardGoTo(1); } catch (_) {}
+    setTimeout(() => {
+      try {
+        appendAuditWaypoint(pt);
+        leafletMapInstance?.setView([pt.lat, pt.lng], Math.max(leafletMapInstance.getZoom() || 0, 17));
+        showBanner('Start point set. Now tap where you stopped walking.', 'success', 5000);
+      } catch (_) {}
+    }, 350);
+  }
 }

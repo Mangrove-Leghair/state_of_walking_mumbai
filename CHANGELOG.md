@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.01 · 27 December 2026
+
+- **Triple tap to rate:** tapping the same spot on the map three times offers "A street starting here" (starts a street rating with that spot as the start point) or "A junction here" (places the junction pin there). Double tap still zooms in. Added to the FAQ.
+- The FAQ answer on languages now points to the account menu.
+
 ## v1.0 · 27 December 2026
 
 The first numbered version. What the site does at this point:

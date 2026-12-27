@@ -2639,5 +2639,13 @@ window.SOW_I18N.mr = {
   "All ratings": "सर्व रेटिंग्ज",
   "Manage ratings": "रेटिंग्ज व्यवस्थापन",
   "Every rating submitted so far. Search, filter, open one on the map or download its report card.": "आतापर्यंत दिलेली सर्व रेटिंग्ज. शोधा, फिल्टर करा, नकाशावर उघडा किंवा रिपोर्ट कार्ड डाउनलोड करा.",
-  "← Back to All ratings": "← सर्व रेटिंग्जकडे परत"
+  "← Back to All ratings": "← सर्व रेटिंग्जकडे परत",
+  "Rate this spot": "हे ठिकाण रेट करा",
+  "A street starting here": "इथून सुरू होणारा रस्ता",
+  "A junction here": "इथले जंक्शन",
+  "Start point set. Now tap where you stopped walking.": "सुरुवातीचा बिंदू ठरला. आता तुम्ही जिथे थांबलात तिथे टॅप करा.",
+  "You have a rating in progress. Finish or clear it first, then triple-tap the map again.": "तुमचे एक रेटिंग सुरू आहे. आधी ते पूर्ण करा किंवा साफ करा, मग नकाशावर पुन्हा तीनदा टॅप करा.",
+  "Is there a quick way to start a rating?": "रेटिंग पटकन सुरू करण्याचा मार्ग आहे का?",
+  "Yes. On the map, tap the same spot three times quickly. Choose A street starting here to begin a street rating with that spot as the start point, or A junction here to rate a junction there. Tapping twice still zooms in.": "हो. नकाशावर एकाच ठिकाणी पटकन तीनदा टॅप करा. ते ठिकाण सुरुवातीचा बिंदू ठेवून रस्त्याचे रेटिंग सुरू करण्यासाठी 'इथून सुरू होणारा रस्ता' निवडा, किंवा तिथल्या जंक्शनला रेटिंग देण्यासाठी 'इथले जंक्शन' निवडा. दोनदा टॅप केल्यास नकाशा अजूनही झूम होतो.",
+  "Yes. Tap the account button at the top right and choose English, मराठी or हिन्दी. If you have an account, the site remembers your choice. Questions, results and report cards change language; names people typed stay as written.": "हो. वर उजवीकडील खाते बटणावर टॅप करा आणि English, मराठी किंवा हिन्दी निवडा. तुमचे खाते असल्यास साइट तुमची निवड लक्षात ठेवते. प्रश्न, निकाल आणि रिपोर्ट कार्ड यांची भाषा बदलते; लोकांनी टाइप केलेली नावे जशीच्या तशी राहतात."
 };
