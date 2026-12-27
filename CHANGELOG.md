@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.14
+
+- **Tap empty map to deselect:** tapping the map away from any street or junction clears the selection, closes the inspector, and leaves nothing highlighted. The map no longer picks the first road again by itself until you tap one.
+- **Crossing safety, clearer options:** each "Across the road" level now describes what crossing feels like (Easy and safe, Safe if you wait, Stressful, Risky, No safe way across), with the signals and markings in the explanation. Plain words replace jargon ("a safe place to stop in the middle" instead of "refuge island"). The top two levels need a crossing within about 100 m, and long detours count against a road. A footbridge or subway with stairs as the only way across is now named under the 25 level. Scores are unchanged, so earlier ratings keep their meaning.
+
 ## v1.13
 
 Clearer options on the rating form.

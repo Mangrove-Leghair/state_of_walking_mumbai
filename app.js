@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.13';
+const SITE_VERSION = '1.14';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -1407,13 +1407,13 @@ const PARAMETERS = [
     weight: 13,
     hint: 'Two parts: crossing this road, and crossing the side streets and entrances you meet while walking along it.',
     textFieldLabel: 'Crossing Safety Notes',
-    textFieldPlaceholder: 'Describe zebra or mid-block crossings, signals, refuge islands, divider gaps, sightlines, and driver yielding...',
+    textFieldPlaceholder: 'Describe zebras, signals, how far the nearest crossing is, places to stop in the middle, footbridges, and whether drivers stop...',
     levels: [
-      { score: 100, title: '100 · Signalled, refuge island, drivers stop', criteria: 'Clear crossings with signals or traffic calming, a refuge island on wide roads, and drivers who stop for walkers.' },
-      { score: 75, title: '75 · Marked crossing, refuge, traffic slows', criteria: 'Visible crossings, with a refuge island where needed; vehicles generally slow down for walkers.' },
-      { score: 50, title: '50 · Marked but un-enforced', criteria: 'Crossings or markings exist, but drivers rarely stop for walkers; markings may be faded, there is no refuge island, or the only place to wait in the middle is a divider gap that vehicles use for U-turns.' },
-      { score: 25, title: '25 · No refuge, poor markings, fast traffic', criteria: 'Faded or missing crossings, no refuge island, fast or turning traffic, or tight sightlines.' },
-      { score: 0, title: '0 · Unsafe crossings', criteria: 'No safe way to cross, at a junction or mid-block: no crossing, no refuge, and heavy conflict with traffic.' }
+      { score: 100, title: '100 · Easy and safe', criteria: 'A crossing within about 100 m, with a signal or zebra that drivers stop at, and a safe place to stop in the middle of a wide road. You wait briefly and cross without hurrying.' },
+      { score: 75, title: '75 · Safe if you wait for the signal or a gap', criteria: 'A marked crossing within about 100 m where traffic slows. You can cross safely, though you may wait a while, the walk signal may be short, or there is nowhere to stop in the middle.' },
+      { score: 50, title: '50 · Stressful: drivers often don\'t stop', criteria: 'Markings or a signal are there but drivers often ignore them, or the nearest crossing is a few hundred metres away, so many people cross wherever they can. The only place to stop in the middle may be a gap in the divider that vehicles use for U-turns.' },
+      { score: 25, title: '25 · Risky: fast traffic, you have to dash', note: 'Or the only way across is a footbridge or subway with stairs', criteria: 'Faded or no markings, fast or turning traffic, parked cars or bends that block your view of oncoming vehicles, or the only way across is a footbridge or subway with stairs.' },
+      { score: 0, title: '0 · No safe way across', criteria: 'No crossing for a long way, or heavy, fast traffic with nowhere safe to wait: crossing here puts you in danger.' }
     ]
   },
   {
@@ -1545,11 +1545,11 @@ function normalizeSafetyDetail(raw, legacyScore) {
 // breakers and light traffic can make crossing easy without any markings. Same scores as the wide-road
 // levels in PARAMETERS, so only the wording changes with the road size.
 const CROSSING_NARROW_LEVELS = [
-  { score: 100, title: '100 · Easy: traffic slow, drivers stop', criteria: 'A short crossing where vehicles are slow (signal, raised crossing or speed breakers) and drivers stop for walkers.' },
-  { score: 75, title: '75 · Marked crossing, or calm without one', criteria: 'A marked crossing where traffic slows, or a quiet street where speed breakers and light, slow traffic make crossing easy without markings.' },
-  { score: 50, title: '50 · Traffic rarely slows', criteria: 'Markings or not, drivers rarely slow down; you wait for a gap.' },
-  { score: 25, title: '25 · Fast traffic or poor sightlines', criteria: 'Vehicles move fast, or parked cars and bends hide oncoming traffic.' },
-  { score: 0, title: '0 · Unsafe to cross', criteria: 'Heavy, fast traffic and nowhere safe to cross.' }
+  { score: 100, title: '100 · Easy and safe', criteria: 'A short crossing where traffic is slow (a signal, raised crossing or speed breakers) and drivers stop for you.' },
+  { score: 75, title: '75 · Safe if you wait for a gap', criteria: 'A marked crossing where traffic slows, or a quiet street where light, slow traffic and speed breakers make crossing easy without markings.' },
+  { score: 50, title: '50 · Stressful: drivers rarely slow down', criteria: 'Markings or not, drivers rarely slow down; you wait for a gap and hurry across.' },
+  { score: 25, title: '25 · Risky: fast traffic or a blocked view', note: 'Or the only way across is a footbridge or subway with stairs', criteria: 'Vehicles move fast, parked cars or bends hide oncoming traffic, or the only way across is a footbridge or subway with stairs.' },
+  { score: 0, title: '0 · No safe way across', criteria: 'Heavy, fast traffic and nowhere safe to cross.' }
 ];
 const NARROW_ROAD_SIZES = ['lane', '2', 'pedestrian'];
 function crossingAcrossLevels(roadSize) {
@@ -3740,6 +3740,12 @@ function initDashboardMap() {
       setBasemapLayer(false);
       segmentLayersGroup = window.L.layerGroup().addTo(leafletMap);
       setupMapTapCounter();
+      // Tapping empty map (not a road, junction or popup) clears the selection
+      leafletMap.on('click', e => {
+        const t = e.originalEvent && e.originalEvent.target;
+        if (t && t.closest && t.closest('.leaflet-interactive, .leaflet-marker-icon, .leaflet-popup, .leaflet-control')) return;
+        clearMapSelection();
+      });
       // Short road parts are left out when zoomed out (they showed as blobs), so redraw after each
       // zoom, except while a popup is open (redrawing would close it)
       leafletMap.on('zoomend', () => {
@@ -3936,6 +3942,8 @@ function applyFiltersAndRender() {
         selectedSegmentId = null;
         renderEmptyInspector();
       }
+    } else if (mapSelectionCleared && filteredSegments.length > 0) {
+      if (selectedJunctionId === null) renderNothingSelectedInspector();
     } else if (filteredSegments.length > 0) {
       selectSegment(filteredSegments[0].id, false);
     } else {
@@ -4259,6 +4267,31 @@ function toggleSegmentList() {
 }
 
 let selectedJunctionId = null;
+let mapSelectionCleared = false;   // the person tapped empty map: nothing is picked until they tap something
+
+// Tapping empty map: nothing selected, the inspector closes and shows a prompt instead
+function clearMapSelection() {
+  if (selectedSegmentId === null && selectedJunctionId === null && !inspectorOpen) return;
+  selectedSegmentId = null;
+  selectedJunctionId = null;
+  mapSelectionCleared = true;
+  const slotFilter = byId('timing-filter-select')?.value || 'all';
+  renderSegmentSidebarList(slotFilter);
+  renderPolylinesOnMap(slotFilter);
+  if (typeof renderJunctionLayer === 'function') renderJunctionLayer();
+  renderNothingSelectedInspector();
+  closeInspectorDrawer();
+}
+function renderNothingSelectedInspector() {
+  const titleEl = byId('inspector-title'), contentEl = byId('inspector-content');
+  const kick = byId('inspector-kicker'); if (kick) kick.textContent = 'Inspector';
+  if (titleEl) titleEl.textContent = 'Nothing selected';
+  try { setEnglishSubtitle(''); } catch (_) {}
+  if (contentEl) contentEl.innerHTML = `<div class="py-6 text-center space-y-2">
+      <div class="text-sm font-bold text-audit-ink">Tap a street or junction on the map</div>
+      <p class="text-xs text-audit-muted">Its scores and ratings show here. Press and hold anywhere on the map to rate a spot.</p>
+    </div>`;
+}
 
 function openInspectorForSegment(segId) {
   dismissRoadTapHint();
@@ -4273,6 +4306,7 @@ function selectSegment(segId, panToSegment = false) {
   if (!seg) return;
 
   selectedSegmentId = segId;
+  mapSelectionCleared = false;
   const slotFilter = byId('timing-filter-select')?.value || 'all';
 
   renderSegmentSidebarList(slotFilter);
@@ -9746,7 +9780,7 @@ const CROSSING_WHERE = [
   { id: 'junction', label: 'At a junction',
     tip: 'Rate the crossings at the junction(s) on this stretch, including turning traffic.' },
   { id: 'midblock', label: 'Mid-block, between junctions',
-    tip: 'No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a refuge in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.' },
+    tip: 'No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a safe place to stop in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.' },
   { id: 'both', label: 'Both',
     tip: 'Rate the junction crossings and the mid-block ones together. If one is much worse, lean towards the worse one.' },
   { id: 'none', label: 'No crossing on this stretch',
@@ -10006,10 +10040,10 @@ function renderParameterCards() {
       optionsHtml = `
         ${pedestrianStreet || currentSession.roadSize === 'lane' ? '' : crossingWhereHtml()}
         <div class="rounded-xl border ${needAcross ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
-          ${subHead('1', 'Across the road', NARROW_ROAD_SIZES.includes(currentSession.roadSize) ? 'Getting from one side of this road to the other. On a road this narrow, no refuge island is needed.' : 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
+          ${subHead('1', 'Across the road', NARROW_ROAD_SIZES.includes(currentSession.roadSize) ? 'Getting from one side of this road to the other. On a road this narrow, you don\'t need a place to stop in the middle.' : 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
           ${crossingExplainerHtml('across')}
           <div role="radiogroup" aria-label="Across the road" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
-            on: crossingDetail.across === l.score, disabled: false, onclick: `pickParamLevel('intersection', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria
+            on: crossingDetail.across === l.score, disabled: false, onclick: `pickParamLevel('intersection', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria, note: l.note
           })).join('')}</div>
           ${acrossSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(acrossSel.criteria)}</p>` : ''}
         </div>
@@ -14787,6 +14821,7 @@ function selectJunction(junctionId, opts = {}) {
   const j = allJunctions.find(x => x.junctionId === Number(junctionId));
   if (!j) return;
   selectedJunctionId = j.junctionId;
+  mapSelectionCleared = false;
   renderInspectorForJunction(j.junctionId);
   renderPolylinesOnMap(byId('timing-filter-select')?.value || 'all');
   renderSegmentSidebarList(byId('timing-filter-select')?.value || 'all');
@@ -15335,7 +15370,7 @@ function crossingExplainerHtml(kind) {
       <rect x="0" y="66" width="240" height="48" fill="#4B5563"/>
       <line x1="0" y1="66" x2="240" y2="66" stroke="#9CA3AF" stroke-width="1.2"/><line x1="0" y1="114" x2="240" y2="114" stroke="#9CA3AF" stroke-width="1.2"/>`;
   const centreLine = (from, to) => `<line x1="${from}" y1="90" x2="${to}" y2="90" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="7 5"/>`;
-  const svg = across ? `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a main road seen from above: a zebra crossing goes from the footpath on one side to the footpath on the other, through a refuge island in the middle.">
+  const svg = across ? `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a main road seen from above: a zebra crossing goes from the footpath on one side to the footpath on the other, through an island in the middle where you can stop safely.">
       ${base}${centreLine(0, 240)}
       ${[68, 74, 80, 98, 104, 110].map(y => `<rect x="102" y="${y}" width="36" height="3" fill="#fff"/>`).join('')}
       <rect x="96" y="85" width="48" height="10" rx="3" fill="#A3E635" stroke="#4D7C0F" stroke-width="1"/>
@@ -15345,7 +15380,7 @@ function crossingExplainerHtml(kind) {
       <text x="8" y="61" font-size="8" font-weight="800" fill="#374151">footpath</text>
       <text x="8" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">main road</text>
       <text x="150" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">zebra</text>
-      <text x="150" y="104" font-size="8.5" font-weight="800" fill="#D9F99D">refuge island</text>
+      <text x="150" y="104" font-size="8.5" font-weight="800" fill="#D9F99D">middle island</text>
       <text x="128" y="160" font-size="9" font-weight="800" fill="#0F766E">across the road</text>
     </svg>` : `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way junction seen from above: the same main road with a side street crossing it. Walking along the footpath, you cross the side street on a zebra, while a car turning into the side street waits.">
       ${base}
