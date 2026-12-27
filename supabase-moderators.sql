@@ -4,8 +4,9 @@
 -- It is section 7 (Moderators) of supabase-setup.sql on its own. Safe to run more than once.
 -- Run it in Supabase: SQL Editor > New query > paste > Run.
 --
--- Moderators can edit any street or junction rating, work through flags, hide feed posts
--- and use Manage ratings. They cannot delete ratings, merge roads or change roles.
+-- Moderators can edit any street or junction rating and use every Admin tools tab except
+-- Sponsors, People and roles, and Activity: Manage ratings, Flags, Overlapping roads, Nearby
+-- junctions, Neighbourhood names and Feed. They cannot delete ratings one by one or change roles.
 
 create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = public as $$
@@ -127,3 +128,39 @@ create policy "flags: editors update" on public.audit_flags
 -- Closing a flag changes only its status; the flag itself stays as it was raised
 revoke update on public.audit_flags from authenticated;
 grant update (status, resolved_at, resolved_by) on public.audit_flags to authenticated;
+
+
+-- ---------- Moderators in Admin tools ----------
+-- Moderators also use Overlapping roads, Neighbourhood names and the Feed tab (including muting).
+-- Sponsors, People and roles, and the Activity log stay with admins. Tables that do not exist
+-- yet are skipped; run this file again after adding them.
+do $$
+begin
+  if to_regclass('public.road_overlap_decisions') is not null then
+    execute 'drop policy if exists "overlaps: admins read" on public.road_overlap_decisions';
+    execute 'drop policy if exists "overlaps: admins insert" on public.road_overlap_decisions';
+    execute 'drop policy if exists "overlaps: staff read" on public.road_overlap_decisions';
+    execute 'drop policy if exists "overlaps: staff insert" on public.road_overlap_decisions';
+    execute 'create policy "overlaps: staff read" on public.road_overlap_decisions for select to authenticated using (public.is_moderator())';
+    execute 'create policy "overlaps: staff insert" on public.road_overlap_decisions for insert to authenticated with check (public.is_moderator())';
+  end if;
+  if to_regclass('public.neighbourhood_suggestions') is not null then
+    execute 'drop policy if exists "nb suggestions: read" on public.neighbourhood_suggestions';
+    execute 'create policy "nb suggestions: read" on public.neighbourhood_suggestions for select to anon, authenticated using (status in (''approved'', ''merged'') or public.is_moderator() or (suggested_by is not null and suggested_by = auth.uid()))';
+    execute 'drop policy if exists "nb suggestions: admins update" on public.neighbourhood_suggestions';
+    execute 'drop policy if exists "nb suggestions: staff update" on public.neighbourhood_suggestions';
+    execute 'create policy "nb suggestions: staff update" on public.neighbourhood_suggestions for update to authenticated using (public.is_moderator()) with check (public.is_moderator())';
+    execute 'drop policy if exists "nb suggestions: admins delete" on public.neighbourhood_suggestions';
+    execute 'drop policy if exists "nb suggestions: staff delete" on public.neighbourhood_suggestions';
+    execute 'create policy "nb suggestions: staff delete" on public.neighbourhood_suggestions for delete to authenticated using (public.is_moderator())';
+  end if;
+  if to_regclass('public.feed_mutes') is not null then
+    execute 'drop policy if exists "feed mutes: admins add" on public.feed_mutes';
+    execute 'drop policy if exists "feed mutes: admins remove" on public.feed_mutes';
+    execute 'drop policy if exists "feed mutes: staff add" on public.feed_mutes';
+    execute 'drop policy if exists "feed mutes: staff remove" on public.feed_mutes';
+    execute 'create policy "feed mutes: staff add" on public.feed_mutes for insert to authenticated with check (public.is_moderator())';
+    execute 'create policy "feed mutes: staff remove" on public.feed_mutes for delete to authenticated using (public.is_moderator())';
+  end if;
+end;
+$$;

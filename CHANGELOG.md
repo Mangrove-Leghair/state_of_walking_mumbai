@@ -11,6 +11,6 @@ The first numbered version. What the site does at this point:
 - **Leaderboard:** city stats and goal, your rank and weekly streak, monthly and all-time rankings, neighbourhood champions, areas that need ratings, a sponsor banner, the walking feed, and All ratings (the full list of submissions).
 - **Sharing:** share a rating or your rank, with links that open it on the map and a preview image for social media.
 - **Accounts:** a slide-in account panel, language choice saved with the account (English, Marathi, Hindi), and Add to home screen on Android and iPhone.
-- **Admin tools:** Manage ratings, Flags, Overlapping roads, Nearby junctions, Neighbourhood names, Feed, Sponsors, and People and roles, with counters for waiting work. Moderators get the tools that don't delete or change roles.
+- **Admin tools:** Manage ratings, Flags, Overlapping roads, Nearby junctions, Neighbourhood names, Feed, Sponsors, People and roles, and an Activity log of who changed what (written by the database), with counters for waiting work. Moderators get every tab except Sponsors, People and roles, and Activity.
 - **Analytics:** Google Analytics through Google Tag Manager, described in the privacy policy.
 - **Look:** grey and yellow switches on Leaderboard, Analysis and Admin tools, matching Submit rating.

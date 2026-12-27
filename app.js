@@ -6259,7 +6259,7 @@ let overlapDecisions = new Set();      // "a|b" pairs marked keep both
 let overlapDecisionsState = 'idle';    // idle | loading | ok | missing
 
 async function loadOverlapDecisions() {
-  if (!isAdminUser() || !isSupabaseReady()) return;
+  if (!canModerate() || !isSupabaseReady()) return;
   overlapDecisionsState = 'loading';
   try {
     const { data, error } = await withTimeout(supabaseClient.from('road_overlap_decisions').select('road_a, road_b, decision'), 15000, 'Overlaps');
@@ -6339,7 +6339,7 @@ function showOverlapPairOnMap(idA, idB) {
 }
 
 async function keepBothRoads(idA, idB) {
-  if (!isAdminUser()) return;
+  if (!canModerate()) return;
   const key = pairKey(idA, idB);
   const [a, b] = key.split('|').map(Number);
   overlapDecisions.add(key);
@@ -6358,7 +6358,7 @@ async function keepBothRoads(idA, idB) {
 
 // Move every rating of one road onto another. Ratings keep their own scores and traced routes.
 async function mergeRoads(fromId, intoId) {
-  if (!isAdminUser()) return;
+  if (!canModerate()) return;
   const from = (allSegments || []).find(s => Number(s.roadId) === Number(fromId));
   const into = (allSegments || []).find(s => Number(s.roadId) === Number(intoId));
   if (!from || !into) return;
@@ -11156,7 +11156,7 @@ async function renderCertificatePreview() {
 // ---- Admin: neighbourhood suggestions and moving ratings between neighbourhood names ----
 let nbSugState = 'idle', nbSugError = '', nbSuggestions = [];
 async function loadNbSuggestions() {
-  if (!isAdminUser() || !isSupabaseReady()) return;
+  if (!canModerate() || !isSupabaseReady()) return;
   nbSugState = 'loading'; refreshNbAdmin();
   try {
     const { data, error } = await supabaseClient.from('neighbourhood_suggestions').select('*').eq('status', 'pending').order('created_at', { ascending: true });
@@ -11274,7 +11274,7 @@ function mergeApprovedNeighbourhoods(data, approved) {
   return added;
 }
 async function downloadUpdatedNeighbourhoods() {
-  if (!isAdminUser()) return;
+  if (!canModerate()) return;
   try {
     await loadNeighbourhoodExtras();
     const res = await fetch(NEIGHBOURHOOD_FILE, { cache: 'no-cache' });
@@ -11354,7 +11354,7 @@ async function reviewNbSuggestion(id, patch) {
   nbSuggestions = nbSuggestions.filter(r => String(r.id) !== String(id));
 }
 async function approveNbSuggestion(id) {
-  if (!isAdminUser()) return;
+  if (!canModerate()) return;
   const r = nbSuggestions.find(x => String(x.id) === String(id)); if (!r) return;
   const group = byId(`nb-group-${id}`)?.value || NB_ADDED_GROUP;
   if (!(await verifyAdminSession('approve neighbourhood names'))) return;
@@ -11368,7 +11368,7 @@ async function approveNbSuggestion(id) {
   } catch (err) { showBanner(`Could not approve: ${describeSupabaseError(err)}`, 'error', 7000); }
 }
 async function mergeNbSuggestion(id) {
-  if (!isAdminUser()) return;
+  if (!canModerate()) return;
   const r = nbSuggestions.find(x => String(x.id) === String(id)); if (!r) return;
   const into = String(byId(`nb-into-${id}`)?.value || '').trim();
   if (!into) { showBanner('Type or pick the name to merge into.', 'warn', 4000); byId(`nb-into-${id}`)?.focus(); return; }
@@ -11390,7 +11390,7 @@ async function mergeNbSuggestion(id) {
   } catch (err) { showBanner(`Could not merge: ${describeSupabaseError(err)}`, 'error', 7000); }
 }
 async function rejectNbSuggestion(id) {
-  if (!isAdminUser()) return;
+  if (!canModerate()) return;
   const r = nbSuggestions.find(x => String(x.id) === String(id)); if (!r) return;
   const ok = await requestUserConfirmation('Reject this name?',
     `"${r.name}" won't be added to the list. Ratings that use it keep the name; you can move them with "Move ratings to another neighbourhood".`,
@@ -11400,7 +11400,7 @@ async function rejectNbSuggestion(id) {
   catch (err) { showBanner(`Could not reject: ${describeSupabaseError(err)}`, 'error', 7000); }
 }
 async function reassignNbFromTool() {
-  if (!isAdminUser()) return;
+  if (!canModerate()) return;
   const fromKey = byId('nb-move-from')?.value || '';
   const to = String(byId('nb-move-to')?.value || '').trim();
   const from = nbNamesInUse().find(u => u.key === fromKey);
@@ -11439,6 +11439,7 @@ function refreshAdminPanel() {
   const slot = byId('admin-panel-slot');
   if (slot) slot.innerHTML = buildAdminPanelHtml();
   if (slot && adminTab === 'manage') renderManagePanel();
+  if (slot && adminTab === 'activity' && activityState === 'idle') loadActivity();
 }
 // The Manage ratings table now lives in Admin tools
 function isManageOpen() { return currentView === 'admin' && adminTab === 'manage'; }
@@ -11513,7 +11514,6 @@ function buildAdminUserRowsHtml() {
 }
 
 function buildAdminPanelHtml() {
-  if (!isAdminUser()) return buildModeratorPanelHtml();
   const all = loadSavedSubmissions();
   const withAccount = all.filter(item => item.submission?.userId).length;
   const contributors = new Set(all.map(item => item.submission?.userId).filter(Boolean)).size;
@@ -11536,7 +11536,7 @@ function buildAdminPanelHtml() {
       <div id="admin-user-list" class="divide-y divide-gray-100">${buildAdminUserRowsHtml()}</div>`;
   }
 
-  const tab = ADMIN_TABS.some(t => t.id === adminTab) ? adminTab : 'overview';
+  const tab = (isAdminUser() ? ADMIN_TABS : MOD_TABS).some(t => t.id === adminTab) ? adminTab : 'overview';
   const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, nb: nbSugState === 'ok' ? nbSuggestions.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0, manage: manageProblemCount(), overlaps: overlapPairCount(), jnpairs: nearbyJunctionPairCount() };
   const sections = {
     overview: `
@@ -11593,20 +11593,24 @@ function buildAdminPanelHtml() {
     jnpairs: `<div id="admin-jnpairs-slot" class="space-y-2">${buildNearbyJunctionsHtml()}</div>`,
     feed: `${feedAdminHtml()}`,
     sponsors: `${sponsorsAdminHtml()}`,
+    activity: `${activityHtml()}`,
     people: `      <div class="space-y-2">
         <div class="text-xs font-extrabold text-audit-ink">Users &amp; roles</div>
         ${usersBody}
       </div>
 `
   };
+  const tabList = isAdminUser() ? ADMIN_TABS : MOD_TABS;
+  const shownTab = tabList.some(t => t.id === tab) ? tab : 'overview';
+  if (!isAdminUser()) sections.overview = buildModeratorPanelHtml('overview-only');
   return `
     <div class="space-y-4">
-      ${adminTabsHtml(ADMIN_TABS, tab, counts)}
-      ${sections[tab]}
+      ${adminTabsHtml(tabList, shownTab, counts)}
+      ${sections[shownTab]}
     </div>`;
 }
 // Moderators: edit tools and the flag queue (no deleting, merging or roles)
-function buildModeratorPanelHtml() {
+function buildModeratorPanelHtml(part) {
   const tab = MOD_TABS.some(t => t.id === adminTab) ? adminTab : 'overview';
   const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0, manage: manageProblemCount(), jnpairs: nearbyJunctionPairCount() };
   const sections = {
@@ -11623,7 +11627,7 @@ function buildModeratorPanelHtml() {
       <ul class="text-[11px] text-audit-slate space-y-1">
         <li>• You can <strong>edit</strong> any street or junction rating, including redrawing its route, from <strong>Manage ratings</strong> or <strong>Leaderboard › All ratings</strong>.</li>
         <li>• You can mark flags as fixed or dismiss them. Flags you raise go to the top of the queue for admins.</li>
-        <li>• Deleting ratings, merging roads and changing roles stay with admins.</li>
+        <li>• You also work through overlapping roads, nearby junctions, neighbourhood names and the feed. Sponsors, roles and the activity log stay with admins.</li>
       </ul>`,
     manage: `<div id="manage-panel" class="space-y-3"></div>`,
     flags: `      <div class="space-y-2">
@@ -11638,6 +11642,7 @@ function buildModeratorPanelHtml() {
     jnpairs: `<div id="admin-jnpairs-slot" class="space-y-2">${buildNearbyJunctionsHtml()}</div>`,
     feed: `${feedAdminHtml()}`
   };
+  if (part === 'overview-only') return sections.overview;
   return `
     <div class="space-y-4">
       ${adminTabsHtml(MOD_TABS, tab, counts)}
@@ -16690,8 +16695,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !byId('lan
 window.addEventListener('sow:lang', () => { if (!byId('account-drawer-wrap')?.classList.contains('hidden')) renderAccountDrawer(); });
 
 // ---- Admin tools page (admins and moderators) ----
-const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads', count: 'overlaps' }, { id: 'jnpairs', label: 'Nearby junctions', count: 'jnpairs' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'feed', label: 'Feed', count: 'feed' }, { id: 'sponsors', label: 'Sponsors' }, { id: 'people', label: 'People & roles' }];
-const MOD_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'jnpairs', label: 'Nearby junctions', count: 'jnpairs' }, { id: 'feed', label: 'Feed', count: 'feed' }];
+const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads', count: 'overlaps' }, { id: 'jnpairs', label: 'Nearby junctions', count: 'jnpairs' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'feed', label: 'Feed', count: 'feed' }, { id: 'sponsors', label: 'Sponsors' }, { id: 'people', label: 'People & roles' }, { id: 'activity', label: 'Activity' }];
+const MOD_TABS = ADMIN_TABS.filter(t => !['sponsors', 'people', 'activity'].includes(t.id));
 let adminTab = 'overview';
 function adminTabsHtml(tabs, active, counts) {
   return `<div class="flex items-center justify-between gap-3 flex-wrap">
@@ -16716,9 +16721,10 @@ function renderAdminView() {
   box.innerHTML = `<div id="admin-panel-slot">${buildAdminPanelHtml()}</div>`;
   if (adminFlagsState === 'idle') loadAdminFlags();
   if (isAdminUser() && adminUsersState === 'idle') loadAdminUsers();
-  if (isAdminUser() && nbSugState === 'idle') loadNbSuggestions();
-  if (isAdminUser() && overlapDecisionsState === 'idle') loadOverlapDecisions();
+  if (nbSugState === 'idle') loadNbSuggestions();
+  if (overlapDecisionsState === 'idle') loadOverlapDecisions();
   if (feedAdmin.state === 'idle') loadFeedAdmin();
+  if (isAdminUser() && activityState === 'idle') loadActivity();
   if (canModerate() && jnPairState === 'idle') loadJunctionPairDecisions();
 }
 
@@ -17460,7 +17466,7 @@ async function loadFeedAdmin() {
     const [rep, hid, mut] = await Promise.all([
       supabaseClient.from('feed_reports').select('id,post_id,reason,created_at,status').eq('status', 'open').order('created_at', { ascending: false }),
       supabaseClient.from('feed_posts').select('id,user_id,username,body,place_name,created_at,hidden').order('created_at', { ascending: false }).limit(300),
-      isAdminUser() ? supabaseClient.from('feed_mutes').select('user_id,created_at') : Promise.resolve({ data: [] })
+      canModerate() ? supabaseClient.from('feed_mutes').select('user_id,created_at') : Promise.resolve({ data: [] })
     ]);
     if (rep.error) throw rep.error; if (hid.error) throw hid.error;
     feedAdmin.posts = hid.data || [];
@@ -17484,7 +17490,7 @@ function feedAdminHtml() {
   const muted = new Set(feedAdmin.mutes.map(m => String(m.user_id)));
   const postLine = p => `<div class="text-xs"><strong>@${escapeHtml(p.username || '?')}</strong>${muted.has(String(p.user_id)) ? ' <span class="px-1 rounded bg-gray-200 text-[10px] font-bold">muted</span>' : ''} · ${escapeHtml(feedAgo(p.created_at))}${p.place_name ? ' · ' + escapeHtml(p.place_name) : ''}</div><div class="text-sm text-audit-ink whitespace-pre-wrap break-words">${escapeHtml(p.body)}</div>`;
   const btn = (label, on, cls = 'bg-gray-100 text-audit-ink hover:bg-gray-200') => `<button type="button" onclick="${on}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${cls}">${label}</button>`;
-  const muteBtn = p => isAdminUser() ? (muted.has(String(p.user_id)) ? btn('Unmute', `setFeedMute('${escapeAttr(String(p.user_id))}', false)`) : btn('Mute author', `setFeedMute('${escapeAttr(String(p.user_id))}', true)`)) : '';
+  const muteBtn = p => canModerate() ? (muted.has(String(p.user_id)) ? btn('Unmute', `setFeedMute('${escapeAttr(String(p.user_id))}', false)`) : btn('Mute author', `setFeedMute('${escapeAttr(String(p.user_id))}', true)`)) : '';
   const reported = Array.from(byPost.entries()).map(([pid, reps]) => ({ p: posts.get(pid), reps })).filter(x => x.p);
   const hidden = (feedAdmin.posts || []).filter(p => p.hidden);
   return `<div class="space-y-5">
@@ -17496,7 +17502,7 @@ function feedAdminHtml() {
       <div class="space-y-2"><div class="text-xs font-extrabold text-audit-ink">Hidden posts</div>
         ${hidden.length ? hidden.map(p => `<div class="rounded-xl border border-audit-line px-3.5 py-2.5 space-y-1.5 opacity-80">${postLine(p)}<div class="flex flex-wrap gap-1.5">${btn('Show again', `setFeedHidden(${p.id}, false)`)}${muteBtn(p)}</div></div>`).join('') : '<div class="text-xs text-audit-muted">No hidden posts.</div>'}
       </div>
-      ${isAdminUser() ? `<div class="space-y-2"><div class="text-xs font-extrabold text-audit-ink">Muted people</div>
+      ${canModerate() ? `<div class="space-y-2"><div class="text-xs font-extrabold text-audit-ink">Muted people</div>
         ${feedAdmin.mutes.length ? feedAdmin.mutes.map(m => { const p = (feedAdmin.posts || []).find(x => String(x.user_id) === String(m.user_id)); return `<div class="flex items-center justify-between gap-2 rounded-xl border border-audit-line px-3.5 py-2"><span class="text-xs font-bold">@${escapeHtml(p?.username || String(m.user_id).slice(0, 8))}</span>${btn('Unmute', `setFeedMute('${escapeAttr(String(m.user_id))}', false)`)}</div>`; }).join('') : '<div class="text-xs text-audit-muted">No one is muted.</div>'}
       </div>` : ''}
     </div>`;
@@ -17522,7 +17528,7 @@ async function setFeedMute(uid, mute) {
 function staffPendingCount() {
   if (!canModerate()) return 0;
   let n = adminFlagsState === 'ok' ? adminFlags.length : 0;
-  if (isAdminUser() && nbSugState === 'ok') n += nbSuggestions.length;
+  if (nbSugState === 'ok') n += nbSuggestions.length;
   if (feedAdmin.state === 'ok') n += new Set(feedAdmin.reports.map(r => r.post_id)).size;
   return n;
 }
@@ -17549,7 +17555,7 @@ function refreshStaffBadges() {
 function loadStaffQueues() {
   if (!canModerate()) { refreshStaffBadges(); return; }
   if (adminFlagsState === 'idle') loadAdminFlags();
-  if (isAdminUser() && nbSugState === 'idle') loadNbSuggestions();
+  if (nbSugState === 'idle') loadNbSuggestions();
   if (feedAdmin.state === 'idle') loadFeedAdmin();
   refreshStaffBadges();
 }
@@ -17570,7 +17576,7 @@ function manageProblemCount() {
   try { return manageRows().filter(r => (r.problems && r.problems.length) || r.flags).length; } catch (_) { return 0; }
 }
 function overlapPairCount() {
-  if (isInitialDataLoading || !isAdminUser()) return 0;
+  if (isInitialDataLoading || !canModerate()) return 0;
   try { return findOverlappingRoadPairs().length; } catch (_) { return 0; }
 }
 
@@ -17687,4 +17693,80 @@ async function mergeJunctions(fromId, intoId) {
   showBanner(failed
     ? `Merged here, but ${failed} of ${moved.length} rating${moved.length === 1 ? '' : 's'} could not be saved to the database.`
     : `Merged ${moved.length} rating${moved.length === 1 ? '' : 's'} into "${into.name}" (#${into.junctionId}).`, failed ? 'warn' : 'success', 6000);
+}
+
+
+// =======================================================================
+// ADMIN: ACTIVITY LOG (written by the database; admins only)
+// =======================================================================
+const ACTIVITY_PAGE = 100;
+const ACTIVITY_AREAS = [['all', 'Everything'], ['ratings', 'Ratings'], ['people', 'People'], ['flags', 'Flags'], ['names', 'Neighbourhood names'], ['roads', 'Roads and junctions'], ['feed', 'Feed'], ['sponsors', 'Sponsors']];
+let activityState = 'idle';          // idle | loading | ok | missing | error
+let activityRows = [];
+let activityArea = 'all';
+let activityQuery = '';
+let activityMore = false;
+let activitySeq = 0;
+async function loadActivity(more = false) {
+  if (!isAdminUser() || !isSupabaseReady()) return;
+  const seq = ++activitySeq;
+  const base = more ? activityRows.slice() : [];
+  if (!more) activityRows = [];
+  activityState = 'loading'; if (currentView === 'admin' && adminTab === 'activity') refreshAdminPanel();
+  try {
+    let q = supabaseClient.from('admin_activity').select('id,at,actor_name,actor_role,area,action,target_id,summary').order('id', { ascending: false });
+    if (activityArea !== 'all') q = q.eq('area', activityArea);
+    if (more && base.length) q = q.lt('id', base[base.length - 1].id);
+    const { data, error } = await withTimeout(q.limit(ACTIVITY_PAGE), 15000, 'Activity');
+    if (seq !== activitySeq) return;   // a newer load has started
+    if (error) throw error;
+    const seen = new Set(base.map(r => r.id));
+    activityRows = base.concat((data || []).filter(r => !seen.has(r.id)));
+    activityMore = (data || []).length === ACTIVITY_PAGE;
+    activityState = 'ok';
+  } catch (err) {
+    if (seq !== activitySeq) return;
+    activityState = /admin_activity|does not exist|schema cache|relation/i.test(String(err?.message || '')) ? 'missing' : 'error';
+  }
+  if (currentView === 'admin' && adminTab === 'activity') refreshAdminPanel();
+}
+function setActivityArea(a) { activityArea = a; loadActivity(); }
+function setActivityQuery(v) {
+  activityQuery = String(v || '');
+  const list = byId('activity-list'); if (list) list.innerHTML = activityListHtml();
+}
+function activityListHtml() {
+  const q = activityQuery.trim().toLowerCase();
+  const rows = q ? activityRows.filter(r => `${r.summary} ${r.actor_name || ''} ${r.target_id || ''}`.toLowerCase().includes(q)) : activityRows;
+  if (!rows.length) return '<div class="py-4 text-center text-xs text-audit-muted">Nothing logged yet.</div>';
+  const icon = { edited: '✏️', moved: '↪️', deleted: '🗑️', role: '🛡️', username: '🏷️', closed: '🚩', approved: '✅', rejected: '✖️', kept_apart: '↔️', hidden: '🙈', shown: '👁️', muted: '🔇', unmuted: '🔈', added: '➕', changed: '✏️', removed: '🗑️' };
+  let lastDay = '';
+  return rows.map(r => {
+    const d = new Date(r.at);
+    const day = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const head = day !== lastDay ? `<div class="pt-3 pb-1 text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">${escapeHtml(day)}</div>` : '';
+    lastDay = day;
+    return head + `<div class="flex items-start gap-3 py-2 border-b border-gray-100">
+        <span class="w-7 text-center text-base shrink-0" aria-hidden="true">${icon[r.action] || '•'}</span>
+        <div class="min-w-0 flex-1">
+          <div class="text-sm text-audit-ink break-words">${escapeHtml(r.summary)}</div>
+          <div class="text-[11px] text-audit-muted">${escapeHtml(d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }))} · ${r.actor_name ? '@' + escapeHtml(r.actor_name) : 'Database or SQL editor'}${r.actor_role ? ' (' + escapeHtml(r.actor_role) + ')' : ''}</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+function activityHtml() {
+  if (activityState === 'idle') { setTimeout(() => loadActivity(), 0); return '<div class="py-4 text-xs text-audit-muted">Loading…</div>'; }
+  if (activityState === 'missing') return '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">The activity log is not set up yet. Run <strong>supabase-activity.sql</strong> in the Supabase SQL editor. Changes are logged from then on.</div>';
+  if (activityState === 'error') return '<div class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-950">Could not load the activity log. <button type="button" onclick="loadActivity()" class="font-bold underline">Try again</button></div>';
+  return `<div class="space-y-3">
+      <p class="text-[11px] text-audit-slate">Who changed what: edits, deletions and merges of ratings, role and username changes, flags closed, neighbourhood names decided, roads and junctions kept apart, feed posts hidden, people muted and sponsor banners. The database writes it, so every change is recorded; new ratings are not listed.</p>
+      <div class="flex flex-col sm:flex-row gap-2 sm:items-center">
+        <select onchange="setActivityArea(this.value)" class="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-audit-ink">${ACTIVITY_AREAS.map(([v, l]) => `<option value="${v}"${v === activityArea ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <input type="search" value="${escapeAttr(activityQuery)}" oninput="setActivityQuery(this.value)" placeholder="Search by person, place or rating ID" class="flex-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-audit-ink" />
+        <button type="button" onclick="loadActivity()" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-gray-100 text-audit-ink hover:bg-gray-200">Refresh</button>
+      </div>
+      ${activityState === 'loading' && !activityRows.length ? '<div class="py-4 flex items-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading…</div>' : `<div id="activity-list">${activityListHtml()}</div>`}
+      ${activityMore ? '<button type="button" onclick="loadActivity(true)" class="w-full py-2 rounded-xl bg-gray-50 hover:bg-gray-100 text-xs font-bold text-audit-ink">Show older</button>' : ''}
+    </div>`;
 }
