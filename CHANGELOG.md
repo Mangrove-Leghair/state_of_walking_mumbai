@@ -2,6 +2,17 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.13
+
+Clearer options on the rating form.
+
+- **Density and road size are tap chips,** like zoning: one tap each instead of opening a list.
+- **Where do people cross:** the separate "Both" chip is gone; tap "At a junction" and "Mid-block" together for both.
+- **Time of day** is now Morning rush, Afternoon, Evening rush and Night.
+- **Personal safety hint** now says lighting is set to "Can't tell" for you in the morning rush and afternoon.
+- **Surface Quality:** the 0 option is now "Unusable: dug up or caved in", so it is clearly different from "Many cracks or potholes" (25).
+- **Cleanliness** is about litter, dumping and sanitation only. Puddles and standing water are rated under Surface Quality and, in the rains, Monsoon conditions, so water no longer lowers the score twice. Ratings already saved keep their scores.
+
 ## v1.12
 
 - **Fix: "A street starting here" from a long press.** The start point was saved but no A pin appeared, so the next tap placed the start again instead of the stop. It now drops the A pin and scrolls the map into view, so the next tap sets the stop.

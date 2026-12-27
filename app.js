@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.12';
+const SITE_VERSION = '1.13';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -923,6 +923,31 @@ function renderZoningChips() {
   }).join('') + `<p id="zoning-picked-hint" class="col-span-2 sm:col-span-3 text-[11px] text-audit-muted ${ZONING_HINTS[current] ? '' : 'hidden'}">${escapeHtml(ZONING_HINTS[current] || '')}</p>`;
 }
 
+// Density and road size as one-tap chips (the hidden selects keep the value, like zoning)
+function renderMetaChips() {
+  const sets = [
+    ['density-chips', 'select-density', 'density', DENSITY_OPTIONS.map(d => ({ id: d, label: d }))],
+    ['road-size-chips', 'select-road-size', 'roadSize', ROAD_SIZE_OPTIONS.map(o => ({ id: o.id, label: o.label }))]
+  ];
+  sets.forEach(([wrapId, selId, field, opts]) => {
+    const wrap = byId(wrapId), select = byId(selId);
+    if (!wrap || !select) return;
+    const cur = select.value, locked = select.disabled;
+    wrap.innerHTML = opts.map(o => {
+      const on = cur === o.id;
+      return `<button type="button" role="radio" aria-checked="${on}" ${locked ? 'disabled' : ''} onclick="pickMetaChip('${field}', '${escapeAttr(o.id)}')"
+          class="rounded-full border px-3 py-1.5 text-xs font-bold text-left leading-tight transition ${on ? 'bg-audit-ink border-audit-ink text-audit-accent' : 'bg-white border-gray-300 ' + (locked ? 'text-gray-400' : 'text-audit-ink hover:bg-gray-50')} ${locked ? (on ? '' : 'opacity-50 ') + 'cursor-not-allowed' : ''}">${escapeHtml(o.label)}</button>`;
+    }).join('');
+  });
+}
+function pickMetaChip(field, value) {
+  const select = byId(field === 'density' ? 'select-density' : 'select-road-size');
+  if (!select || select.disabled) return;
+  select.value = value;
+  updateRoadMeta(field, value);
+  renderMetaChips();
+}
+
 function showZoningHint(btn) {
   const pop = byId('ctx-hint-pop');
   const text = btn && btn.getAttribute('data-zhint');
@@ -1316,9 +1341,9 @@ function validateRouteWithinMMR(pts) {
 }
 
 const TIMING_SLOTS = [
-  { id: 'morning', label: 'Morning' },
+  { id: 'morning', label: 'Morning rush' },
   { id: 'afternoon', label: 'Afternoon' },
-  { id: 'evening', label: 'Evening' },
+  { id: 'evening', label: 'Evening rush' },
   { id: 'night', label: 'Night' }
 ];
 
@@ -1373,7 +1398,7 @@ const PARAMETERS = [
       { score: 75, title: '75 · Minor wear', criteria: 'Mostly smooth, with a few small cracks or worn patches.' },
       { score: 50, title: '50 · Some uneven spots', criteria: 'Noticeable uneven tiles, small dips or puddles.' },
       { score: 25, title: '25 · Many cracks or potholes', note: 'Or broken or missing drain covers', criteria: 'Broken paving or broken and missing drain covers in many places; hard to walk without watching your step.' },
-      { score: 0, title: '0 · Broken paving', criteria: 'Widespread broken, missing or unsafe surface.' }
+      { score: 0, title: '0 · Unusable: dug up or caved in', criteria: 'The surface is dug up, missing or caved in, so you cannot walk on it and have to use the road.' }
     ]
   },
   {
@@ -1411,13 +1436,14 @@ const PARAMETERS = [
     id: 'cleanliness',
     name: 'Cleanliness',
     weight: 12,
+    hint: 'Litter, dumping and sanitation. Puddles and standing water are rated under Surface Quality (and Monsoon conditions in the rains), so leave them out here.',
     textFieldLabel: 'Cleanliness Notes',
-    textFieldPlaceholder: 'Note litter, bins, debris, stagnant water, or sanitation along the footpath & edge...',
+    textFieldPlaceholder: 'Note litter, bins, debris, dumping or sanitation along the footpath & edge...',
     levels: [
-      { score: 100, title: '100 · Spotless', criteria: 'Clean walkway and street edge with no litter, dumping or stagnant water.' },
+      { score: 100, title: '100 · Spotless', criteria: 'Clean walkway and street edge with no litter or dumping.' },
       { score: 75, title: '75 · Mostly clean, minor litter', criteria: 'Generally tidy, with only isolated wrappers or leaves.' },
       { score: 50, title: '50 · Some litter or debris', criteria: 'Noticeable litter, dust piles, or overflowing bins in spots.' },
-      { score: 25, title: '25 · Frequent trash or stagnant water', criteria: 'Piles of garbage, food waste, or damp patches along the walk.' },
+      { score: 25, title: '25 · Frequent trash or overflowing bins', criteria: 'Piles of garbage, food waste or overflowing bins along the walk.' },
       { score: 0, title: '0 · Heavy dumping, unsanitary', criteria: 'Significant waste dumping or unsanitary conditions that make walking unpleasant.' }
     ]
   },
@@ -1439,7 +1465,7 @@ const PARAMETERS = [
     id: 'personal_safety',
     name: 'Personal Safety, Eyes on Street & Lighting',
     weight: 12,
-    hint: 'During daylight, check if lights are present and intact, or pick "Can\'t tell".',
+    hint: 'For morning rush and afternoon ratings, lighting is set to "Can\'t tell" for you; change it if you saw the street lights. In the evening rush or at night, rate the lighting you saw.',
     textFieldLabel: 'Personal Safety & Lighting Notes',
     textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
     levels: [
@@ -6508,7 +6534,7 @@ function syncWizardWithSession() {
     paramNotesOpen = new Set(Object.keys(currentSession.notes || {}).filter(k => String(currentSession.notes[k] || '').trim()));
   }
   applyWizardStep();
-  try { renderAreaSuggestNote(); renderSameAsLastCard(); renderDraftResumeCard(); } catch (_) {}
+  try { renderMetaChips(); renderAreaSuggestNote(); renderSameAsLastCard(); renderDraftResumeCard(); } catch (_) {}
 }
 
 function applyWizardStep() {
@@ -6600,8 +6626,8 @@ function validateWizardStep(step) {
   }
   if (step === 2) {
     if (!ZONING_OPTIONS.includes(currentSession.zoning)) return wizardFail('Please choose the zoning.', byId('zoning-chips')?.querySelector('button'));
-    if (!DENSITY_OPTIONS.includes(currentSession.density)) return wizardFail('Please choose the density level.', byId('select-density'));
-    if (!ROAD_SIZE_IDS.includes(currentSession.roadSize)) return wizardFail('Please choose the road size.', byId('select-road-size'));
+    if (!DENSITY_OPTIONS.includes(currentSession.density)) return wizardFail('Please choose the density level.', byId('density-chips')?.querySelector('button') || byId('select-density'));
+    if (!ROAD_SIZE_IDS.includes(currentSession.roadSize)) return wizardFail('Please choose the road size.', byId('road-size-chips')?.querySelector('button') || byId('select-road-size'));
     if (!TIMING_SLOTS.some(t => t.id === currentSession.timingSlot)) return wizardFail('Please choose the time of day you walked it.', byId('timing-slot-buttons')?.querySelector('button'));
     if (currentSession.sidesAnswered === false) return wizardFail('Please answer: are both sides of the road similar?', byId('road-sides-card'));
     if (currentSession.sideMode === 'one' && !SIDE_LABELS[currentSession.side]) return wizardFail('Please tap the footpath you are rating.', byId('road-sides-field'));
@@ -7093,6 +7119,7 @@ function maybeSuggestAreaDetails() {
   const zs = byId('select-zoning'); if (zs) { zs.value = s.zoning || ''; renderZoningChips(); }
   const ds = byId('select-density'); if (ds) ds.value = s.density || '';
   const rss = byId('select-road-size'); if (rss) rss.value = s.roadSize || '';
+  renderMetaChips();
   if (densityChanged || sizeChanged) { try { renderParameterCards(); renderLiveScoreSummary(); } catch (_) {} }
   renderAreaSuggestNote();
 }
@@ -9745,9 +9772,9 @@ function crossingWhereHtml() {
   const cur = currentSession?.crossingWhere || null;
   const opt = CROSSING_WHERE.find(o => o.id === cur);
   return `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 mb-3">
-      <div class="text-xs font-extrabold text-audit-ink mb-2">Where do people cross on this stretch? <span class="font-medium text-audit-muted">(optional)</span></div>
+      <div class="text-xs font-extrabold text-audit-ink mb-2">Where do people cross on this stretch? <span class="font-medium text-audit-muted">(optional, pick both if both)</span></div>
       <div role="group" data-optional="1" aria-label="Where do people cross on this stretch?" class="flex flex-wrap gap-1.5">
-        ${CROSSING_WHERE.map(o => ({ o, on: o.id === cur || (cur === 'both' && (o.id === 'junction' || o.id === 'midblock')) })).map(({ o, on }) => `<button type="button" aria-pressed="${on}" onclick="pickCrossingWhere('${o.id}')"
+        ${CROSSING_WHERE.filter(o => o.id !== 'both').map(o => ({ o, on: o.id === cur || (cur === 'both' && (o.id === 'junction' || o.id === 'midblock')) })).map(({ o, on }) => `<button type="button" aria-pressed="${on}" onclick="pickCrossingWhere('${o.id}')"
           class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${on ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300 hover:border-audit-ink'}">${escapeHtml(o.label)}</button>`).join('')}
       </div>
       ${opt ? `<p class="text-[11px] leading-relaxed text-audit-slate mt-2">${escapeHtml(opt.tip)}</p>` : ''}
@@ -10022,7 +10049,7 @@ function renderParameterCards() {
           <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${SAFETY_LIGHTING_OPTIONS.map(o => paramOptionButton({
             on: safetyDetail.lighting === o.id, disabled: false, onclick: `pickSafetyLighting('${o.id}')`, score: o.score, title: o.label, hint: SAFETY_LIGHTING_HINTS[o.id]
           })).join('')}</div>
-          ${safetyDetail.autoLight ? `<p class="text-[11px] text-audit-muted mt-2">Set to Can't tell because you rated in the ${currentSession.timingSlot === 'morning' ? 'morning' : 'afternoon'}. Change it if you saw the street lights.</p>` : ''}
+          ${safetyDetail.autoLight ? `<p class="text-[11px] text-audit-muted mt-2">Set to Can't tell because you rated in the ${currentSession.timingSlot === 'morning' ? 'morning rush' : 'afternoon'}. Change it if you saw the street lights.</p>` : ''}
         </div>
         <div class="rounded-xl border ${needEyes ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
           ${subHead('2', 'Eyes on street', safetyDetail.eyes !== null, needEyes)}
