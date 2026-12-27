@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.10';
+const SITE_VERSION = '1.11';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -158,7 +158,10 @@ let trackedAuditSession = null;
 let auditFormDirty = false;
 
 function markAuditFormDirty() {
-  if (currentSession && trackedAuditSession === currentSession) auditFormDirty = true;
+  if (currentSession && trackedAuditSession === currentSession) {
+    auditFormDirty = true;
+    if (typeof scheduleStreetDraftSave === 'function') scheduleStreetDraftSave();
+  }
 }
 
 function hasUnsavedAuditChanges() {
@@ -179,7 +182,9 @@ function guardLeaveAuditForm(action, applies) {
     { confirmLabel: 'Discard changes', cancelLabel: 'Keep editing' }
   ).then(ok => {
     if (ok) {
+      const street = !(typeof rateKind !== 'undefined' && rateKind === 'junction');
       auditFormDirty = false;
+      if (street && typeof clearStreetDraft === 'function') clearStreetDraft();
       if (typeof jnDirty !== 'undefined' && jnDirty) { jnDirty = false; junctionSession = null; }
       action();
     }
@@ -5846,6 +5851,7 @@ function resetFreshBlankSession() {
   waypointPlacementPaused = false;
   hideSubmitFeedbackCard();
   hideBanner();
+  clearStreetDraft();
 
   if (roadSourceMode === 'existing' && currentSession?.isExistingRoad && currentSession?.roadId) {
     const seg = (allSegments || []).find(s => Number(s.roadId) === Number(currentSession.roadId));
@@ -6480,7 +6486,7 @@ let paramNotesOpen = new Set();   // parameters whose note box is open
 function initialWizardStep(session) {
   if (!session) return 1;
   if (session.sideRole === 'other') return 3;                          // second footpath: straight to rating
-  if (session.isExistingRoad && !session.isEditingSavedEntry) return 2; // road and route already known
+  if (session.isExistingRoad && !session.isEditingSavedEntry) return session.metaLocked === false ? 1 : 2; // road and route already known; neighbourhood asked on step 1 when unlocked
   return 1;
 }
 
@@ -6502,6 +6508,7 @@ function syncWizardWithSession() {
     paramNotesOpen = new Set(Object.keys(currentSession.notes || {}).filter(k => String(currentSession.notes[k] || '').trim()));
   }
   applyWizardStep();
+  try { renderAreaSuggestNote(); renderSameAsLastCard(); renderDraftResumeCard(); } catch (_) {}
 }
 
 function applyWizardStep() {
@@ -6661,11 +6668,14 @@ function answerOtherSide(yes) {
   second.sidesAnswered = true;
   second.pairedWithFirst = true;
   clearSideRatings(second);
+  copySharedAnswers(second, first);
   pendingFirstSide = first;
   currentSession = second;
   renderFieldAuditView();          // opens on step 3 (its ratings)
   wizardGoTo(3);
-  showBanner(`Now the opposite footpath, ${SIDE_CHIP[second.side] ? SIDE_CHIP[second.side].toLowerCase() : ''}. Rate it from scratch: the road details carry over, the ratings start empty.`, 'info', 6000);
+  showBanner(second.copiedFromOther.length
+    ? `Now the opposite footpath, ${SIDE_CHIP[second.side] ? SIDE_CHIP[second.side].toLowerCase() : ''}. Noise, crossing safety and personal safety are copied from the first side (they are usually the same); change any that differ.`
+    : `Now the opposite footpath, ${SIDE_CHIP[second.side] ? SIDE_CHIP[second.side].toLowerCase() : ''}. Rate it from scratch: the road details carry over, the ratings start empty.`, 'info', 6000);
 }
 
 // The opposite footpath is rated from scratch: road details stay, ratings start empty
@@ -6710,6 +6720,155 @@ function wizardJump(n) {
   wizardGoTo(n);
 }
 
+// ---- Same as the last stretch: time of day, zoning, density, date and neighbourhood ----
+const LAST_STRETCH_KEY = 'sow_last_stretch';
+const LAST_STRETCH_HOURS = 8;
+function saveLastStretch(sub) {
+  if (!sub) return;
+  try {
+    localStorage.setItem(LAST_STRETCH_KEY, JSON.stringify({ at: Date.now(), roadName: sub.roadName || '', locality: sub.locality || '',
+      timingSlot: sub.timingSlot || null, zoning: sub.zoning || '', density: sub.density || '', auditDate: sub.auditDate || '' }));
+  } catch (_) {}
+}
+function loadLastStretch() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_STRETCH_KEY) || 'null');
+    if (!v || !v.at || Date.now() - v.at > LAST_STRETCH_HOURS * 3600e3) return null;
+    return v;
+  } catch (_) { return null; }
+}
+// What "Use these" would change on this rating
+function sameAsLastChanges(last, s) {
+  if (!last || !s) return {};
+  const locked = s.isExistingRoad && s.metaLocked !== false;
+  const soft = f => !s[f] || (s.suggestedFields || []).includes(f);
+  const out = {};
+  if (TIMING_SLOTS.some(t => t.id === last.timingSlot) && !s.timingSlot) out.timingSlot = last.timingSlot;
+  if (!locked && ZONING_OPTIONS.includes(last.zoning) && soft('zoning') && s.zoning !== last.zoning) out.zoning = last.zoning;
+  if (!locked && DENSITY_OPTIONS.includes(last.density) && soft('density') && s.density !== last.density) out.density = last.density;
+  if (!locked && last.locality && !String(s.locality || '').trim()) out.locality = last.locality;
+  if (last.auditDate && last.auditDate <= getTodayIsoDate() && s.auditDate !== last.auditDate && Object.keys(out).length) out.auditDate = last.auditDate;
+  return out;
+}
+function renderSameAsLastCard() {
+  const box = byId('same-as-last-card');
+  if (!box) return;
+  const s = currentSession;
+  const last = loadLastStretch();
+  const show = s && last && !isSessionReadOnly() && !s.isEditingSavedEntry && s.sideRole !== 'other' && !s.lastDismissed;
+  const ch = show ? sameAsLastChanges(last, s) : {};
+  if (!show || !(ch.timingSlot || ch.zoning || ch.density || ch.locality)) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const parts = [ch.timingSlot ? (TIMING_SLOTS.find(t => t.id === ch.timingSlot) || {}).label : '', ch.zoning, ch.density, ch.locality].filter(Boolean);
+  box.classList.remove('hidden');
+  box.innerHTML = `<div class="rounded-xl border border-audit-line bg-audit-accentSoft px-3.5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-extrabold text-audit-ink">Same as your last stretch?</div>
+        <div class="text-xs text-audit-slate mt-0.5"><span data-no-i18n>${escapeHtml(last.roadName)}</span><span> · </span><span>${escapeHtml(feedAgo(new Date(last.at).toISOString()))}</span></div>
+        <div class="flex flex-wrap gap-1.5 mt-2">${parts.map(p => `<span class="px-2 py-0.5 rounded-full bg-white border border-audit-line text-[11px] font-bold text-audit-ink">${escapeHtml(p)}</span>`).join('')}</div>
+      </div>
+      <div class="flex gap-2 shrink-0">
+        <button type="button" onclick="useSameAsLast()" class="px-4 py-2 rounded-xl text-sm font-extrabold bg-audit-ink text-audit-accent hover:opacity-90">Use these</button>
+        <button type="button" onclick="dismissSameAsLast()" class="px-3 py-2 rounded-xl text-sm font-bold bg-white text-audit-slate border border-audit-line hover:bg-gray-50">No thanks</button>
+      </div>
+    </div>`;
+}
+function useSameAsLast() {
+  const s = currentSession;
+  const ch = sameAsLastChanges(loadLastStretch(), s);
+  if (!s || isSessionReadOnly()) return;
+  markAuditFormDirty();
+  if (ch.auditDate) s.auditDate = ch.auditDate;
+  if (ch.locality) { s.locality = ch.locality; s.localityTouched = true; }
+  if (ch.zoning) updateRoadMeta('zoning', ch.zoning);
+  if (ch.density) updateRoadMeta('density', ch.density);
+  s.lastDismissed = true;
+  if (ch.timingSlot) setTimingSlot(ch.timingSlot);
+  renderFieldAuditView();
+  showBanner('Filled in from your last stretch. Change anything that is different here.', 'success', 3500);
+}
+function dismissSameAsLast() {
+  if (currentSession) currentSession.lastDismissed = true;
+  renderSameAsLastCard();
+}
+
+// ---- Save and finish later: a rating in progress is kept on this device ----
+const STREET_DRAFT_KEY = 'sow_street_draft';
+const STREET_DRAFT_DAYS = 7;
+let draftSaveTimer = null;
+function draftableSession() {
+  return Boolean(currentSession && trackedAuditSession === currentSession && auditFormDirty && !currentSession.isEditingSavedEntry
+    && !(typeof isSessionReadOnly === 'function' && isSessionReadOnly()) && (typeof rateKind === 'undefined' || rateKind !== 'junction'));
+}
+function saveStreetDraftNow() {
+  draftSaveTimer = null;
+  if (!draftableSession()) return;
+  try {
+    localStorage.setItem(STREET_DRAFT_KEY, JSON.stringify({ v: 1, at: Date.now(), step: wizardStep, mode: roadSourceMode,
+      session: currentSession, first: pendingFirstSide || null }));
+  } catch (_) {}
+}
+function scheduleStreetDraftSave() {
+  if (draftSaveTimer) clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(saveStreetDraftNow, 500);
+}
+function loadStreetDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STREET_DRAFT_KEY) || 'null');
+    if (!d || !d.session || !d.at || Date.now() - d.at > STREET_DRAFT_DAYS * 86400e3) return null;
+    return d;
+  } catch (_) { return null; }
+}
+function clearStreetDraft() {
+  if (draftSaveTimer) { clearTimeout(draftSaveTimer); draftSaveTimer = null; }
+  try { localStorage.removeItem(STREET_DRAFT_KEY); } catch (_) {}
+  renderDraftResumeCard();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && draftSaveTimer) saveStreetDraftNow(); });
+function renderDraftResumeCard() {
+  const box = byId('draft-resume-card');
+  if (!box) return;
+  const d = loadStreetDraft();
+  const s = currentSession;
+  const show = d && s && !auditFormDirty && !s.isEditingSavedEntry && d.session.submissionId !== s.submissionId
+    && !(pendingFirstSide && d.session.submissionId === pendingFirstSide.submissionId);
+  if (!show) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const rated = PARAMETERS.filter(p => hasRecordedScore(d.session.scores?.[p.id])).length;
+  box.classList.remove('hidden');
+  box.innerHTML = `<div class="rounded-2xl border-2 border-audit-accent bg-white px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3 shadow-xs">
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-extrabold text-audit-ink">Finish your unfinished rating?</div>
+        <div class="text-xs text-audit-slate mt-0.5"><span data-no-i18n>${escapeHtml(d.session.roadName || '')}</span>${d.session.roadName ? '<span> · </span>' : ''}<span>${escapeHtml(feedAgo(new Date(d.at).toISOString()))}</span><span> · </span><span>${rated} of ${PARAMETERS.length} rated</span></div>
+      </div>
+      <div class="flex gap-2 shrink-0">
+        <button type="button" onclick="resumeStreetDraft()" class="px-4 py-2 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover">Continue</button>
+        <button type="button" onclick="discardStreetDraft()" class="px-3 py-2 rounded-xl text-sm font-bold bg-white text-audit-slate border border-audit-line hover:bg-gray-50">Discard</button>
+      </div>
+    </div>`;
+}
+function resumeStreetDraft() {
+  const d = loadStreetDraft();
+  if (!d) { renderDraftResumeCard(); return; }
+  try {
+    if (typeof setRateKind === 'function') setRateKind('street');
+    waypointPlacementPaused = false;
+    roadSourceMode = d.mode === 'existing' ? 'existing' : 'new';
+    showExistingPicker = false;
+    pendingFirstSide = d.first || null;
+    currentSession = d.session;
+    renderFieldAuditView();
+    if (getCurrentPathPoints().length >= 2) { setRouteMethod('trace'); try { syncAuditMapOverlays(true); } catch (_) {} }
+    wizardGoTo(Number(d.step) || 1);
+    markAuditFormDirty();
+    showBanner('Picked up where you left off.', 'success', 3000);
+  } catch (err) {
+    surfaceRuntimeError('Continue the saved rating', err);
+  }
+}
+async function discardStreetDraft() {
+  const ok = await requestUserConfirmation('Discard the unfinished rating?', 'Its answers will be deleted from this device.', { confirmLabel: 'Discard', cancelLabel: 'Keep it' });
+  if (ok) clearStreetDraft();
+}
+
 function renderWizardStepper() {
   const box = byId('wizard-stepper');
   if (!box) return;
@@ -6730,9 +6889,28 @@ function renderWizardStepper() {
       </ol>
       <div class="flex items-center gap-2">
         <div class="flex-1 h-1.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full bg-audit-accent transition-all" style="width:${Math.round(((wizardStep - 1) / (WIZARD_STEPS.length - 1)) * 100)}%"></div></div>
-        <span class="text-[11px] font-semibold text-audit-muted tabular-nums whitespace-nowrap">${wizardStep === 3 ? `${rated} of ${PARAMETERS.length} rated${pendingFirstSide ? ' · opposite footpath' : ''}` : `Step ${wizardStep} of ${WIZARD_STEPS.length}`}</span>
+        <span class="text-[11px] font-semibold text-audit-muted tabular-nums whitespace-nowrap"><span>${wizardStep === 3 ? `${rated} of ${PARAMETERS.length} rated${pendingFirstSide ? ' · opposite footpath' : ''}` : `Step ${wizardStep} of ${WIZARD_STEPS.length}`}</span>${(() => { const t = ratingTimeLeft(); return isSessionReadOnly() || currentSession?.isEditingSavedEntry ? '' : (t.secs > 0 ? `<span> · </span><span>about ${Math.max(1, Math.round(t.secs / 60))} min left</span>` : (wizardStep === 3 ? '<span> · </span><span>all done</span>' : '')); })()}</span>
       </div>
     </div>`;
+}
+
+// Rough time still needed: what is left on every step, a few seconds per tap
+function ratingTimeLeft() {
+  const s = currentSession;
+  if (!s) return { items: 0, secs: 0 };
+  let items = 0, secs = 0;
+  const add = (n, sec) => { items += n; secs += sec; };
+  if (getCurrentPathPoints().length < 2) add(1, 45);
+  if (!String(s.roadName || '').trim()) add(1, 8);
+  if (!ZONING_OPTIONS.includes(s.zoning)) add(1, 5);
+  if (!DENSITY_OPTIONS.includes(s.density)) add(1, 5);
+  if (!ROAD_SIZE_IDS.includes(s.roadSize)) add(1, 5);
+  if (!TIMING_SLOTS.some(t => t.id === s.timingSlot)) add(1, 4);
+  if (s.sidesAnswered === false) add(1, 6);
+  const TWO_PART = ['level', 'intersection', 'personal_safety', 'shade', 'accessibility'];
+  getMissingParameters().forEach(p => add(1, TWO_PART.includes(p.id) ? 22 : 12));
+  monsoonMissing('street').forEach(() => add(1, 5));
+  return { items, secs };
 }
 
 function renderWizardNav() {
@@ -6871,6 +7049,59 @@ function maybeSuggestLocality() {
   updateLocalityNewNote();
   const hint = byId('locality-suggest-note');
   if (hint) hint.classList.remove('hidden');
+}
+
+// Zoning, density and road size for a new route, from the nearest rated road: zoning and density
+// from one within 300 m, road size only from one within 40 m (almost certainly the same road).
+// A suggested value can be replaced by a better match while the route is still changing; once the
+// reviewer picks a value themselves it is theirs.
+function maybeSuggestAreaDetails() {
+  const s = currentSession;
+  if (!s || s.isExistingRoad || s.isEditingSavedEntry || isSessionReadOnly()) return;
+  const pts = getCurrentPathPoints();
+  if (pts.length < 2) return;
+  const mid = toXY(pts[Math.floor(pts.length / 2)]);
+  const near = [];
+  (allSegments || []).forEach(seg => {
+    let d = Infinity;
+    segmentLines(seg).forEach(l => { d = Math.min(d, distToLineXY(mid, l.map(toXY))); });
+    if (d < 300) near.push({ seg, d });
+  });
+  near.sort((a, b) => a.d - b.d);
+  if (!near.length) return;
+  s.suggestedFields = Array.isArray(s.suggestedFields) ? s.suggestedFields : [];
+  s.areaTouched = Array.isArray(s.areaTouched) ? s.areaTouched : [];
+  const canSet = f => !s.areaTouched.includes(f) && (!s[f] || s.suggestedFields.includes(f));
+  let changed = false, densityChanged = false, sizeChanged = false;
+  const z = near.find(n => ZONING_OPTIONS.includes(n.seg.zoning));
+  if (z && canSet('zoning')) {
+    if (s.zoning !== z.seg.zoning) { s.zoning = z.seg.zoning; changed = true; }
+    if (!s.suggestedFields.includes('zoning')) s.suggestedFields.push('zoning');
+  }
+  const dn = near.find(n => DENSITY_OPTIONS.includes(n.seg.density));
+  if (dn && canSet('density')) {
+    if (s.density !== dn.seg.density) { s.density = dn.seg.density; changed = densityChanged = true; }
+    if (!s.suggestedFields.includes('density')) s.suggestedFields.push('density');
+  }
+  const rs = near.find(n => n.d < 40 && ROAD_SIZE_IDS.includes(n.seg.roadSize));
+  if (rs && canSet('roadSize')) {
+    if (s.roadSize !== rs.seg.roadSize) { applyRoadSize(rs.seg.roadSize); changed = sizeChanged = true; }
+    if (!s.suggestedFields.includes('roadSize')) s.suggestedFields.push('roadSize');
+  }
+  if (!changed) { renderAreaSuggestNote(); return; }
+  if (densityChanged && s.widthBandCode) s.scores.footpath = computeMatrixWidthScore(s.widthBandCode, s.density);
+  const zs = byId('select-zoning'); if (zs) { zs.value = s.zoning || ''; renderZoningChips(); }
+  const ds = byId('select-density'); if (ds) ds.value = s.density || '';
+  const rss = byId('select-road-size'); if (rss) rss.value = s.roadSize || '';
+  if (densityChanged || sizeChanged) { try { renderParameterCards(); renderLiveScoreSummary(); } catch (_) {} }
+  renderAreaSuggestNote();
+}
+function renderAreaSuggestNote() {
+  const el = byId('area-suggest-note');
+  if (!el) return;
+  const s = currentSession;
+  const left = s && !isSessionReadOnly() ? (s.suggestedFields || []).filter(f => s[f]) : [];
+  el.classList.toggle('hidden', !left.length);
 }
 
 // =======================================================================
@@ -8109,6 +8340,7 @@ function syncAuditMapOverlays(fitToLine = false) {
   renderOverlapWarning();
   renderLongRouteNote();
   maybeSuggestLocality();
+  try { maybeSuggestAreaDetails(); } catch (_) {}
   updateBasemapToggleButtonText();
   updateAuditLineSummaryDom();
   if (useLeafletEsri && syncLeafletMapOverlays(fitToLine)) return;
@@ -8629,19 +8861,7 @@ function startOtherSideRating(submissionId) {
     session.sideRole = 'other';
     clearSideRatings(session);
     // Things that are the same on both sides of a road start with the first footpath's answers
-    session.copiedFromOther = [];
-    if (hasRecordedScore(first.scores?.noise)) { session.scores.noise = Number(first.scores.noise); session.copiedFromOther.push('noise'); }
-    if (first.crossingDetail && (first.crossingDetail.across !== null && first.crossingDetail.across !== undefined) && first.crossingDetail.along) {
-      session.crossingDetail = normalizeCrossingDetail(first.crossingDetail);
-      if (first.crossingWhere) session.crossingWhere = first.crossingWhere;
-      session.scores.intersection = computeCrossingScore(session.crossingDetail);
-      session.copiedFromOther.push('intersection');
-    }
-    if (first.safetyDetail && first.safetyDetail.eyes !== null && first.safetyDetail.eyes !== undefined && first.safetyDetail.lighting) {
-      session.safetyDetail = { ...normalizeSafetyDetail(first.safetyDetail), autoLight: false };
-      session.scores.personal_safety = computeSafetyScore(session.safetyDetail);
-      session.copiedFromOther.push('personal_safety');
-    }
+    copySharedAnswers(session, first);
     currentSession = session;
     hideSubmitFeedbackCard();
     appMode = 'audit';
@@ -8686,6 +8906,11 @@ function updateRoadMeta(field, value) {
   markAuditFormDirty();
 
   if (field === 'locality') { currentSession.localityTouched = true; byId('locality-suggest-note')?.classList.add('hidden'); updateLocalityNewNote(); }
+  if (['zoning', 'density', 'roadSize'].includes(field)) {
+    currentSession.areaTouched = Array.from(new Set([...(currentSession.areaTouched || []), field]));
+    currentSession.suggestedFields = (currentSession.suggestedFields || []).filter(f => f !== field);
+    renderAreaSuggestNote();
+  }
   if (field === 'roadSize') {
     applyRoadSize(value);
     renderParameterCards();
@@ -8747,6 +8972,41 @@ function syncAutoLighting(session = currentSession) {
   session.scores = session.scores || {};
   session.scores.personal_safety = computeSafetyScore(d);
 }
+// No footpath: wheelchairs and prams share the road, so "On wheels" starts as "Pushed onto the road".
+// A footpath width other than none clears that automatic choice; a choice you made yourself is kept.
+function syncAutoAccess(session = currentSession) {
+  if (!session || (typeof isSessionReadOnly === 'function' && isSessionReadOnly()) || session.isEditingSavedEntry) return;
+  if (!session.accessDetail) session.accessDetail = { move: null, sight: null };
+  const d = session.accessDetail;
+  if (session.noFootpath && !d.move) { d.move = 'm25'; d.autoMove = true; }
+  else if (!session.noFootpath && d.autoMove && d.move === 'm25') { d.move = null; d.autoMove = false; }
+  else return;
+  session.scores = session.scores || {};
+  session.scores.accessibility = computeAccessScore(d);
+}
+
+// Answers that are the same for both footpaths of one road, rated on one visit. Returns what was copied.
+function copySharedAnswers(session, first) {
+  session.copiedFromOther = [];
+  if (!first) return session.copiedFromOther;
+  if (hasRecordedScore(first.scores?.noise)) { session.scores.noise = Number(first.scores.noise); session.copiedFromOther.push('noise'); }
+  if (first.crossingDetail && (first.crossingDetail.across !== null && first.crossingDetail.across !== undefined) && first.crossingDetail.along) {
+    session.crossingDetail = normalizeCrossingDetail(first.crossingDetail);
+    if (first.crossingWhere) session.crossingWhere = first.crossingWhere;
+    session.scores.intersection = computeCrossingScore(session.crossingDetail);
+    session.copiedFromOther.push('intersection');
+  }
+  if (first.safetyDetail && first.safetyDetail.eyes !== null && first.safetyDetail.eyes !== undefined && first.safetyDetail.lighting) {
+    session.safetyDetail = { ...normalizeSafetyDetail(first.safetyDetail), autoLight: false };
+    session.scores.personal_safety = computeSafetyScore(session.safetyDetail);
+    session.copiedFromOther.push('personal_safety');
+  }
+  // Whether it had rained is the same on both sides
+  const fm = normalizeMonsoon(first.monsoon);
+  if (fm.rain) session.monsoon = { ...(session.monsoon || {}), rain: fm.rain };
+  return session.copiedFromOther;
+}
+
 function setTimingSlot(slotId) {
   if (isSessionReadOnly() || !currentSession) return;
   if (!TIMING_SLOTS.some(s => s.id === slotId)) return;
@@ -8833,6 +9093,7 @@ function pickAccessPartNow(field, id) {
   const d = currentSession.accessDetail;
   const list = field === 'move' ? ACCESS_MOVE_OPTIONS : ACCESS_SIGHT_OPTIONS;
   d[field] = list.some(o => o.id === id) ? id : null;
+  if (field === 'move') d.autoMove = false;
   delete d.legacy;
   currentSession.scores.accessibility = computeAccessScore(d);
   renderLiveScoreSummary();
@@ -9482,6 +9743,7 @@ function renderParameterCards() {
     accessibility: 'Pedestrian street: rate how easy the whole street is for wheelchairs, prams and walking aids.'
   };
 
+  syncAutoAccess();
   container.innerHTML = PARAMETERS.map((paramDef, idx) => {
     const id = paramDef.id;
     const isWidthParam = id === 'footpath';
@@ -9629,7 +9891,7 @@ function renderParameterCards() {
         <div class="rounded-xl border ${needMove ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
           ${head('1', 'On wheels or with a walking aid', 'Room for wheelchairs, prams, walkers and walking sticks: width, gaps between bollards and sideways tilt.', !!ad.move, needMove)}
           ${group('move', ACCESS_MOVE_OPTIONS, ad.move, 'On wheels or with a walking aid')}
-          ${aSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(aSel.criteria)}</p>` : ''}
+          ${ad.autoMove ? `<p class="text-[11px] text-audit-muted mt-2">Set for you because there is no footpath: wheelchairs and prams have to use the road. Change it if that's wrong.</p>` : (aSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(aSel.criteria)}</p>` : '')}
         </div>
         <div class="rounded-xl border ${needSight ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
           ${head('2', 'With little or no sight', 'Blind and low-vision walkers, with or without a cane.', !!ad.sight, needSight)}
@@ -9688,7 +9950,7 @@ function renderParameterCards() {
       const alongSel = CROSSING_ALONG_OPTIONS.find(o => o.id === crossingDetail.along);
       const acrossSel = levels.find(l => l.score === crossingDetail.across);
       optionsHtml = `
-        ${pedestrianStreet ? '' : crossingWhereHtml()}
+        ${pedestrianStreet || currentSession.roadSize === 'lane' ? '' : crossingWhereHtml()}
         <div class="rounded-xl border ${needAcross ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
           ${subHead('1', 'Across the road', NARROW_ROAD_SIZES.includes(currentSession.roadSize) ? 'Getting from one side of this road to the other. On a road this narrow, no refuge island is needed.' : 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
           ${crossingExplainerHtml('across')}
@@ -12695,6 +12957,7 @@ function showSubmitSuccess(items, contributionNote) {
   const isJunction = Boolean(items[0].junction);
   // Two footpaths of one road (rated together, or one after the other): one combined report card
   let pair = null;
+  if (!isJunction) { clearStreetDraft(); saveLastStretch(items[items.length - 1].sub); }
   if (!isJunction && items.length === 2) pair = [items[0].sub.submissionId, items[1].sub.submissionId];
   else if (!isJunction && items.length === 1) { const o = otherFootpathRating(items[0].sub); if (o) pair = [o.submissionId, items[0].sub.submissionId]; }
   body.innerHTML = `

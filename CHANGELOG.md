@@ -2,6 +2,20 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.11
+
+Rating a road takes fewer taps.
+
+- **Suggested area details:** a new route gets its zoning and density from the nearest rated road (within 300 m), and its road size from one within 40 m. A note says they were suggested; anything the reviewer picks themselves is kept.
+- **Same as the last stretch:** within 8 hours of submitting a rating, the next one offers to reuse its time of day, zoning, density, date and neighbourhood in one tap.
+- **Save and finish later:** a rating in progress is kept on the device for 7 days. Opening the form again offers to continue it or discard it.
+- **Time left:** the step bar shows roughly how many minutes are left.
+- **Questions that don't apply:**
+  - No footpath: accessibility "On wheels" starts as "Pushed onto the road", with a note; it can still be changed.
+  - Lane or gali: the optional "Where do people cross?" question is not shown.
+  - Opposite footpath rated before submitting: noise, crossing safety and personal safety are now copied here too, as they already were when rated one after the other. Whether it had rained (monsoon) is copied as well.
+- **Fix:** when another segment of a road on the map is rated, the form now opens on the first step, so the neighbourhood is asked along with the other area details.
+
 ## v1.10 · 27 December 2026
 
 - **One report card for both footpaths:** when both sides of a road are rated, together or one after the other on the same day, the success window offers a single PDF with a page for each footpath, instead of a separate file for each side.
