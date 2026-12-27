@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.03 · 27 December 2026
+
+- **Traffic calming (junctions):** clearer options. "Speed breakers or rumble strips" now says speed breakers in plain words; "Raised crossing" explains it is like a wide flat speed breaker; "Kerb extensions: road narrows at crossings" replaces "Narrowed lanes or kerb build-outs" and explains what that looks like. Each option now shows a short line under its name. Scores are unchanged.
+
 ## v1.02 · 27 December 2026
 
 - **Press and hold to rate:** replaces triple tap. Press and hold a spot on the map (or right-click it on a computer) to open the Rate this spot box. Double tap zooms in as usual again.

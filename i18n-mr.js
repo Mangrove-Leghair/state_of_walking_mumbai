@@ -2652,5 +2652,15 @@ window.SOW_I18N.mr = {
   "This is your start point; then tap where you stopped.": "हा तुमचा सुरुवातीचा बिंदू; मग जिथे थांबलात तिथे टॅप करा.",
   "The junction pin goes on this spot.": "जंक्शनची पिन या ठिकाणी लागेल.",
   "You have a rating in progress. Finish or clear it first, then press and hold on the map again.": "तुमचे एक रेटिंग सुरू आहे. आधी ते पूर्ण करा किंवा साफ करा, मग नकाशावर पुन्हा दाबून धरा.",
-  "Yes. On the map, press and hold a spot (or right-click it on a computer). Choose A street starting here to begin a street rating with that spot as the start point, or A junction here to rate a junction there.": "हो. नकाशावर एखादे ठिकाण दाबून धरा (किंवा संगणकावर त्यावर राइट-क्लिक करा). ते ठिकाण सुरुवातीचा बिंदू ठेवून रस्त्याचे रेटिंग सुरू करण्यासाठी 'इथून सुरू होणारा रस्ता' निवडा, किंवा तिथल्या जंक्शनला रेटिंग देण्यासाठी 'इथले जंक्शन' निवडा."
+  "Yes. On the map, press and hold a spot (or right-click it on a computer). Choose A street starting here to begin a street rating with that spot as the start point, or A junction here to rate a junction there.": "हो. नकाशावर एखादे ठिकाण दाबून धरा (किंवा संगणकावर त्यावर राइट-क्लिक करा). ते ठिकाण सुरुवातीचा बिंदू ठेवून रस्त्याचे रेटिंग सुरू करण्यासाठी 'इथून सुरू होणारा रस्ता' निवडा, किंवा तिथल्या जंक्शनला रेटिंग देण्यासाठी 'इथले जंक्शन' निवडा.",
+  "Raised crossing": "उंचावलेला क्रॉसिंग",
+  "The zebra is raised to footpath height, like a wide flat speed breaker, so vehicles must slow down.": "झेब्रा फूटपाथच्या उंचीपर्यंत उंचावलेला असतो, रुंद सपाट स्पीड ब्रेकरसारखा, त्यामुळे वाहनांना वेग कमी करावा लागतो.",
+  "Speed breakers or rumble strips": "स्पीड ब्रेकर किंवा रंबल स्ट्रिप्स",
+  "Speed breakers (humps) or rumble strips just before the crossings.": "क्रॉसिंगच्या अगदी आधी स्पीड ब्रेकर (गतिरोधक) किंवा रंबल स्ट्रिप्स.",
+  "Road narrowed at the crossing": "क्रॉसिंगजवळ रस्ता अरुंद केलेला",
+  "The footpath sticks out into the road at the corner, or the lanes get narrower, so the crossing is shorter. No speed breakers.": "कोपऱ्यावर फूटपाथ रस्त्यात पुढे आलेला असतो किंवा लेन अरुंद होतात, त्यामुळे क्रॉसिंग लहान होते. स्पीड ब्रेकर नाहीत.",
+  "Like a wide, flat speed breaker": "रुंद, सपाट स्पीड ब्रेकरसारखा",
+  "Humps just before the zebra": "झेब्राच्या अगदी आधी गतिरोधक",
+  "Footpath juts out at the corner, or lanes narrow": "कोपऱ्यावर फूटपाथ पुढे आलेला, किंवा लेन अरुंद",
+  "Kerb extensions: road narrows at crossings": "कर्ब एक्स्टेंशन: क्रॉसिंगजवळ रस्ता अरुंद होतो"
 };

@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.02';
+const SITE_VERSION = '1.03';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -9193,14 +9193,14 @@ function renderLiveScoreSummary() {
 }
 
 // One tappable option (used for every parameter level, width band and eyes-on-street level)
-function paramOptionButton({ on, disabled, onclick, score, title, hint }) {
+function paramOptionButton({ on, disabled, onclick, score, title, hint, note }) {
   const col = score === null || score === undefined ? '#9CA3AF' : scoreToColorHex(Number(score));
   // Hovering (or tabbing to) an answer shows what it means, using the same pop-up as the zoning hints
   const hintAttrs = hint ? `data-zhint="${escapeAttr(hint)}" aria-description="${escapeAttr(hint)}" onmouseenter="showZoningHint(this)" onmouseleave="hideZoningHint(this)" onfocus="showZoningHint(this)" onblur="hideZoningHint(this)"` : '';
   return `<button type="button" role="radio" aria-checked="${on ? 'true' : 'false'}" ${disabled ? 'disabled' : ''} onclick="hideZoningHint(); ${onclick}" ${hintAttrs}
       class="param-opt w-full flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition disabled:opacity-50 disabled:cursor-not-allowed ${on ? 'border-audit-ink bg-audit-accentSoft ring-1 ring-audit-ink' : 'border-gray-200 bg-white hover:border-gray-400 hover:bg-gray-50'}">
       <span aria-hidden="true" class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${col}"></span>
-      <span class="flex-1 min-w-0 text-[13px] font-semibold text-audit-ink leading-snug">${escapeHtml(title)}</span>
+      <span class="flex-1 min-w-0"><span class="block text-[13px] font-semibold text-audit-ink leading-snug">${escapeHtml(title)}</span>${note ? `<span class="block text-[11px] leading-4 text-audit-muted mt-0.5">${escapeHtml(note)}</span>` : ''}</span>
       ${score === null || score === undefined ? '' : `<span class="text-xs font-extrabold tabular-nums shrink-0" style="color:${col}">${Number(score)}</span>`}
     </button>`;
 }
@@ -13824,9 +13824,9 @@ const JUNCTION_PARAMETERS = [
         { id: 'y3', score: 25, title: 'Rarely slow; you wait for a gap', criteria: 'Long waits for a gap; you have to judge fast traffic.' },
         { id: 'y0', score: 0, title: 'Fast, continuous traffic', criteria: 'Vehicles never slow; you dodge them to cross.' } ] },
       { id: 'calm', label: 'Traffic calming', sub: 'Is anything built in to slow vehicles at the crossings?', options: [
-        { id: 'c1', score: 100, title: 'Raised crossing or speed table', criteria: 'The crossing is raised to footpath height, so vehicles must slow down.' },
-        { id: 'c2', score: 70, title: 'Speed humps or rumble strips', criteria: 'Humps or rumble strips just before the crossings.' },
-        { id: 'c3', score: 40, title: 'Narrowed lanes or kerb build-outs only', criteria: 'The road narrows at the crossing, but nothing else slows vehicles.' },
+        { id: 'c1', score: 100, title: 'Raised crossing', note: 'Like a wide, flat speed breaker', criteria: 'The zebra is raised to footpath height, like a wide flat speed breaker, so vehicles must slow down.' },
+        { id: 'c2', score: 70, title: 'Speed breakers or rumble strips', note: 'Humps just before the zebra', criteria: 'Speed breakers (humps) or rumble strips just before the crossings.' },
+        { id: 'c3', score: 40, title: 'Kerb extensions: road narrows at crossings', note: 'Footpath juts out at the corner, or lanes narrow', criteria: 'The footpath sticks out into the road at the corner, or the lanes get narrower, so the crossing is shorter. No speed breakers.' },
         { id: 'c0', score: 0, title: 'Nothing slows vehicles', criteria: 'No calming at all.' } ] },
       { id: 'needs', label: 'Does it need signals?', sub: 'Given its lanes, traffic and how many people cross, does it need signals?', options: [
         { id: 'n1', score: 100, title: 'No: small or quiet enough without', criteria: 'People cross safely without signals.' },
@@ -15021,7 +15021,7 @@ function jnPartsHtml(pm, s) {
         </div><p class="text-[11px] text-audit-muted mt-1 ml-7">${escapeHtml(pt.sub)}</p>
         ${pt.id === 'desire' && pm.explain ? `<div class="ml-7">${desireLineExplainerHtml(pm)}</div>` : ''}</div>
         <div role="radiogroup" aria-label="${escapeAttr(pt.label)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${pt.options.filter(o => !o.showIf || o.showIf(s)).map(o => paramOptionButton({
-          on: cur === o.id, disabled: false, onclick: `jnPickPart('${pm.id}', '${pt.id}', '${o.id}')`, score: o.score, title: o.title, hint: o.criteria })).join('')}</div>
+          on: cur === o.id, disabled: false, onclick: `jnPickPart('${pm.id}', '${pt.id}', '${o.id}')`, score: o.score, title: o.title, hint: o.criteria, note: o.note })).join('')}</div>
         ${sel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(sel.criteria)}</p>` : ''}
       </div>`;
   }).join('');
