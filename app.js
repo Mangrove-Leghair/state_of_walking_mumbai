@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.11';
+const SITE_VERSION = '1.12';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -9597,7 +9597,26 @@ function settleAfterPick(cardId, beforeTop, advance, stepperId) {
     else sc.scrollBy({ top: dy, behavior: smooth ? 'smooth' : 'instant' });
   };
   if (beforeTop !== null) scrollByPx(el.getBoundingClientRect().top - beforeTop, false);
-  if (!advance) return;
+  if (!advance) {
+    // A card with two or more parts: once one part is answered, glide to the part still to pick
+    const groups = Array.from(el.querySelectorAll('[role=radiogroup]')).filter(g => !g.dataset.optional && g.offsetParent !== null);
+    const answered = g => Boolean(g.querySelector('[aria-checked=true]'));
+    const todo = groups.find(g => !answered(g));
+    if (!todo || !groups.some(answered)) return;
+    const box = todo.closest('.rounded-xl') || todo;
+    const stepper = byId(stepperId);
+    const barH = stepper && stepper.offsetParent !== null ? stepper.offsetHeight : 0;
+    const scTop = sc === window ? 0 : sc.getBoundingClientRect().top;
+    const viewH = sc === window ? window.innerHeight : sc.clientHeight;
+    const top = box.getBoundingClientRect().top - scTop;
+    // Already comfortably in view: leave the page where it is
+    if (top >= barH + 4 && top + Math.min(box.offsetHeight, viewH * 0.5) <= viewH - 90) return;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scrollByPx(top - barH - 10, !reduce);
+    const first = todo.querySelector('[role=radio]');
+    if (first) try { first.focus({ preventScroll: true }); } catch (_) {}
+    return;
+  }
   let next = el.nextElementSibling;
   while (next && (next.dataset.done === '1' || next.offsetParent === null)) next = next.nextElementSibling;
   if (!next) return;
@@ -9710,7 +9729,15 @@ function crossingWhereLabel(id) { return (CROSSING_WHERE.find(o => o.id === id) 
 function pickCrossingWhere(id) { withParamFlow('intersection', () => pickCrossingWhereNow(id)); }
 function pickCrossingWhereNow(id) {
   if (!currentSession || isSessionReadOnly()) return;
-  currentSession.crossingWhere = currentSession.crossingWhere === id ? null : id;
+  // Junction and mid-block together are "Both": all three light up. Tapping one of them again
+  // while on Both leaves the other; tapping Both again clears it.
+  const cur = currentSession.crossingWhere || null;
+  let next;
+  if (cur === id) next = null;
+  else if (cur === 'both' && (id === 'junction' || id === 'midblock')) next = id === 'junction' ? 'midblock' : 'junction';
+  else if ((cur === 'junction' && id === 'midblock') || (cur === 'midblock' && id === 'junction')) next = 'both';
+  else next = id;
+  currentSession.crossingWhere = next;
   markAuditFormDirty();
   renderParameterCards();
 }
@@ -9719,9 +9746,9 @@ function crossingWhereHtml() {
   const opt = CROSSING_WHERE.find(o => o.id === cur);
   return `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 mb-3">
       <div class="text-xs font-extrabold text-audit-ink mb-2">Where do people cross on this stretch? <span class="font-medium text-audit-muted">(optional)</span></div>
-      <div role="radiogroup" aria-label="Where do people cross on this stretch?" class="flex flex-wrap gap-1.5">
-        ${CROSSING_WHERE.map(o => `<button type="button" role="radio" aria-checked="${o.id === cur}" onclick="pickCrossingWhere('${o.id}')"
-          class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${o.id === cur ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300 hover:border-audit-ink'}">${escapeHtml(o.label)}</button>`).join('')}
+      <div role="group" data-optional="1" aria-label="Where do people cross on this stretch?" class="flex flex-wrap gap-1.5">
+        ${CROSSING_WHERE.map(o => ({ o, on: o.id === cur || (cur === 'both' && (o.id === 'junction' || o.id === 'midblock')) })).map(({ o, on }) => `<button type="button" aria-pressed="${on}" onclick="pickCrossingWhere('${o.id}')"
+          class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${on ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300 hover:border-audit-ink'}">${escapeHtml(o.label)}</button>`).join('')}
       </div>
       ${opt ? `<p class="text-[11px] leading-relaxed text-audit-slate mt-2">${escapeHtml(opt.tip)}</p>` : ''}
     </div>`;
@@ -18251,8 +18278,18 @@ function startRatingAt(kind, lat, lng) {
     try { if (typeof wizardGoTo === 'function') wizardGoTo(1); } catch (_) {}
     setTimeout(() => {
       try {
-        appendAuditWaypoint(pt);
+        try { leafletMapInstance?.invalidateSize(); } catch (_) {}
+        // A and B pins (the default) are drawn from the pin picks, not the traced points
+        if (isPinMode()) placeRoutePinFromMap(pt);
+        else appendAuditWaypoint(pt);
         leafletMapInstance?.setView([pt.lat, pt.lng], Math.max(leafletMapInstance.getZoom() || 0, 17));
+        // The map sits below other cards: bring it into view for the next tap
+        const card = byId('audit-route-card');
+        if (card) {
+          const bar = byId('wizard-stepper');
+          const y = card.getBoundingClientRect().top + window.scrollY - ((bar && bar.offsetHeight) || 0) - 8;
+          window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+        }
         showBanner('Start point set. Now tap where you stopped walking.', 'success', 5000);
       } catch (_) {}
     }, 350);

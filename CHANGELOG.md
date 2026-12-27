@@ -2,6 +2,12 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.12
+
+- **Fix: "A street starting here" from a long press.** The start point was saved but no A pin appeared, so the next tap placed the start again instead of the stop. It now drops the A pin and scrolls the map into view, so the next tap sets the stop.
+- **Scrolls to the next part of a card.** On cards with two parts (Level & step-free, crossing safety, shade & seating, accessibility, personal safety, and the junction cards), answering one part now glides to the part still to pick, if it isn't already in view.
+- **Where do people cross:** tapping "At a junction" and "Mid-block" together now selects "Both", with all three highlighted. Tapping one of them again leaves the other.
+
 ## v1.11
 
 Rating a road takes fewer taps.
