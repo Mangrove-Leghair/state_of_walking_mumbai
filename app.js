@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.01';
+const SITE_VERSION = '1.02';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -17770,38 +17770,71 @@ function activityHtml() {
 
 
 // =======================================================================
-// MAP: double tap zooms in, triple tap starts a rating at that spot
+// MAP: press and hold (or right-click) to start a rating at that spot
 // =======================================================================
-// Leaflet's own double-click zoom is replaced so a third tap can be told apart from a double tap.
 function setupMapTapCounter() {
   if (!leafletMap) return;
-  try { leafletMap.doubleClickZoom.disable(); } catch (_) {}
-  let taps = [], zoomTimer = null;
-  leafletMap.on('click', e => {
-    const now = Date.now(), pt = e.containerPoint;
-    taps = taps.filter(t => now - t.at < 650 && Math.hypot(t.pt.x - pt.x, t.pt.y - pt.y) < 40);
-    taps.push({ at: now, pt, latlng: e.latlng });
-    clearTimeout(zoomTimer);
-    if (taps.length === 2) {
-      const at = taps[0].latlng;
-      zoomTimer = setTimeout(() => { try { leafletMap.setZoomAround(at, leafletMap.getZoom() + 1); } catch (_) {} taps = []; }, 280);
-    } else if (taps.length >= 3) {
-      const at = taps[0].latlng;
-      taps = [];
-      offerRatingAt(at);
-    }
+  const el = leafletMap.getContainer();
+  const HOLD_MS = 550, MOVE_PX = 10;
+  let timer = null, start = null, firedAt = 0;
+  const onFeature = t => t && t.closest && t.closest('.leaflet-marker-icon, .leaflet-interactive, .leaflet-popup, .leaflet-control, .jn-icon-wrap');
+  const cancel = () => { clearTimeout(timer); timer = null; start = null; };
+  const fireAt = (clientX, clientY) => {
+    const r = el.getBoundingClientRect();
+    const latlng = leafletMap.containerPointToLatLng([clientX - r.left, clientY - r.top]);
+    firedAt = Date.now();
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
+    offerRatingAt(latlng);
+  };
+  const begin = (x, y, target) => {
+    cancel();
+    if (onFeature(target)) return;
+    start = { x, y };
+    timer = setTimeout(() => { timer = null; if (start) fireAt(start.x, start.y); start = null; }, HOLD_MS);
+  };
+  const move = (x, y) => { if (start && Math.hypot(x - start.x, y - start.y) > MOVE_PX) cancel(); };
+  el.addEventListener('touchstart', e => { if (e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY, e.target); else cancel(); }, { passive: true });
+  el.addEventListener('touchmove', e => { if (e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY); else cancel(); }, { passive: true });
+  el.addEventListener('touchend', cancel, { passive: true });
+  el.addEventListener('touchcancel', cancel, { passive: true });
+  el.addEventListener('mousedown', e => { if (e.button === 0) begin(e.clientX, e.clientY, e.target); });
+  el.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+  el.addEventListener('mouseup', cancel);
+  el.addEventListener('mouseleave', cancel);
+  // Right-click on a computer; also the browser's own long-press menu on some phones
+  el.addEventListener('contextmenu', e => {
+    if (onFeature(e.target)) return;
+    e.preventDefault();
+    if (Date.now() - firedAt < 1000) return;   // the hold already opened it
+    cancel();
+    fireAt(e.clientX, e.clientY);
   });
+  // The click that ends a hold must not reach the map (it would close the box straight away)
+  el.addEventListener('click', e => { if (Date.now() - firedAt < 900 && !(e.target.closest && e.target.closest('.leaflet-popup'))) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
 function offerRatingAt(latlng) {
   if (!leafletMap || !window.L) return;
   const lat = Number(latlng.lat), lng = Number(latlng.lng);
-  const btn = 'w-full px-3 py-2 rounded-xl text-xs font-extrabold transition';
-  const html = `<div class="space-y-2 min-w-[190px]">
-      <div class="text-sm font-extrabold text-audit-ink">Rate this spot</div>
-      <button type="button" onclick="startRatingAt('street', ${lat}, ${lng})" class="${btn} bg-audit-accent text-audit-ink hover:bg-audit-accentHover">A street starting here</button>
-      <button type="button" onclick="startRatingAt('junction', ${lat}, ${lng})" class="${btn} bg-audit-ink text-audit-accent hover:bg-gray-800">A junction here</button>
+  const area = (() => { try { return nearestRoadLocality({ lat, lng }) || ''; } catch (_) { return ''; } })();
+  const opt = (kind, icon, title, sub) => `<button type="button" onclick="startRatingAt('${kind}', ${lat}, ${lng})" class="spot-opt group w-full flex items-center gap-3 text-left rounded-xl border border-audit-line bg-white px-3 py-2.5 hover:border-audit-ink hover:bg-audit-accent/10 transition">
+      <span class="w-9 h-9 rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0">${icon}</span>
+      <span class="min-w-0 flex-1"><span class="block text-[13px] leading-5 font-extrabold text-audit-ink">${title}</span><span class="block text-[11px] leading-4 text-audit-muted">${sub}</span></span>
+      <svg class="w-4 h-4 text-audit-muted group-hover:text-audit-ink shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+    </button>`;
+  const streetIcon = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3L5 21M16 3l3 18M12 4v3M12 10.5v3M12 17v3"></path></svg>';
+  const jnIcon = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18M3 12h18"></path><circle cx="12" cy="12" r="3.2" fill="#FDC700" stroke="currentColor"></circle></svg>';
+  const html = `<div class="spot-card">
+      <div class="flex items-center gap-2.5 pr-6">
+        <span class="w-8 h-8 rounded-full bg-audit-ink text-audit-accent flex items-center justify-center shrink-0" aria-hidden="true"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"></path></svg></span>
+        <div class="min-w-0"><div class="text-[15px] font-extrabold text-audit-ink leading-tight">Rate this spot</div>
+          <div class="text-[11px] text-audit-muted truncate"${area ? ' data-no-i18n' : ''}>${area ? escapeHtml(area) : 'What would you like to rate here?'}</div></div>
+      </div>
+      <div class="mt-3 space-y-2">
+        ${opt('street', streetIcon, 'A street starting here', 'This is your start point; then tap where you stopped.')}
+        ${opt('junction', jnIcon, 'A junction here', 'The junction pin goes on this spot.')}
+      </div>
     </div>`;
-  window.L.popup({ closeButton: true, autoPan: true, maxWidth: 260 }).setLatLng([lat, lng]).setContent(html).openOn(leafletMap);
+  window.L.popup({ closeButton: true, autoPan: true, maxWidth: 320, minWidth: 290, className: 'spot-popup' }).setLatLng([lat, lng]).setContent(html).openOn(leafletMap);
 }
 function startRatingAt(kind, lat, lng) {
   leafletMap?.closePopup();
@@ -17809,7 +17842,7 @@ function startRatingAt(kind, lat, lng) {
   const busy = hasUnsavedAuditChanges() || (rateKind === 'junction' && jnDirty) || Boolean(currentSession?.isEditingSavedEntry);
   if (busy) {
     switchAppMode('audit');
-    showBanner('You have a rating in progress. Finish or clear it first, then triple-tap the map again.', 'warn', 6000);
+    showBanner('You have a rating in progress. Finish or clear it first, then press and hold on the map again.', 'warn', 6000);
     return;
   }
   closeRateKindModal();

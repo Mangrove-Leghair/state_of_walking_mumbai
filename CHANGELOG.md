@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.02 · 27 December 2026
+
+- **Press and hold to rate:** replaces triple tap. Press and hold a spot on the map (or right-click it on a computer) to open the Rate this spot box. Double tap zooms in as usual again.
+- **Rate this spot box:** redesigned with a location pin and the nearest neighbourhood, and two clearer choices, each with an icon and a line on what happens next.
+
 ## v1.01 · 27 December 2026
 
 - **Triple tap to rate:** tapping the same spot on the map three times offers "A street starting here" (starts a street rating with that spot as the start point) or "A junction here" (places the junction pin there). Double tap still zooms in. Added to the FAQ.
