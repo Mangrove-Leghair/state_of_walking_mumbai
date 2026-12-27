@@ -2664,5 +2664,14 @@ window.SOW_I18N.hi = {
   "Footpath juts out at the corner, or lanes narrow": "कोने पर फ़ुटपाथ आगे निकला, या लेन संकरी",
   "Kerb extensions: road narrows at crossings": "कर्ब एक्सटेंशन: क्रॉसिंग पर सड़क संकरी होती है",
   "Press and hold the map to rate a spot": "किसी जगह को रेट करने के लिए नक्शा दबाकर रखें",
-  "Right-click the map to rate a spot": "किसी जगह को रेट करने के लिए नक्शे पर राइट-क्लिक करें"
+  "Right-click the map to rate a spot": "किसी जगह को रेट करने के लिए नक्शे पर राइट-क्लिक करें",
+  "Set to Can't tell because you rated in the morning. Change it if you saw the street lights.": "आपने सुबह रेटिंग दी, इसलिए 'बता नहीं सकते' चुना गया है। सड़क की बत्तियाँ दिखीं हों तो बदलें।",
+  "Set to Can't tell because you rated in the afternoon. Change it if you saw the street lights.": "आपने दोपहर में रेटिंग दी, इसलिए 'बता नहीं सकते' चुना गया है। सड़क की बत्तियाँ दिखीं हों तो बदलें।",
+  "Or broken or missing drain covers": "या टूटे या गायब नाली के ढक्कन",
+  "Broken paving or broken and missing drain covers in many places; hard to walk without watching your step.": "कई जगह टूटा फ़र्श या टूटे और गायब नाली के ढक्कन; पैरों के नीचे देखे बिना चलना मुश्किल।",
+  "Copied from the other side": "दूसरी तरफ़ से कॉपी किया",
+  "Download report card (PDF, both footpaths)": "रिपोर्ट कार्ड डाउनलोड करें (PDF, दोनों फ़ुटपाथ)",
+  "Report card downloaded: one page for each footpath.": "रिपोर्ट कार्ड डाउनलोड हो गया: हर फ़ुटपाथ के लिए एक पेज।",
+  "Rating \"{0}\". Pick the neighbourhood, zoning, density and road size for this stretch, then score the parameters.": "\"{0}\" की रेटिंग. इस हिस्से के लिए इलाका, ज़ोनिंग, घनत्व और सड़क का आकार चुनें, फिर मापदंडों को अंक दें.",
+  "Rating This Road · Pick the area details below": "यह सड़क रेट कर रहे हैं · नीचे इलाके का विवरण चुनें",
 };

@@ -2,6 +2,20 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.10 · 27 December 2026
+
+- **One report card for both footpaths:** when both sides of a road are rated, together or one after the other on the same day, the success window offers a single PDF with a page for each footpath, instead of a separate file for each side.
+- **Area details of existing roads:** "Rate this street" in a road's side panel rates that same stretch, so its neighbourhood, zoning, density and road size stay copied and locked. Picking the road from the list, or a traced route matching it on the map, keeps only the road name and route: neighbourhood, zoning, density and road size are asked again, since a long road can pass through different neighbourhoods and kinds of area. The opposite footpath, rated straight after, keeps what was chosen for the first side.
+
+## v1.09 · 27 December 2026
+
+- **Second footpath:** when you rate the opposite side of a road, Noise, Crossing safety and Personal safety start with the first side's answers (they are usually the same for both sides), marked "Copied from the other side". Change any that differ.
+
+## v1.08 · 27 December 2026
+
+- **Street rating, lighting:** for morning and afternoon visits, Personal safety › Lighting is set to "Can't tell" for you, with a note, since street lights can't be judged in daylight. Switching to evening or night clears it; a choice you made yourself is kept.
+- **Street rating, surface quality:** the 25-point option now says "Or broken or missing drain covers" under its name.
+
 ## v1.07 · 27 December 2026
 
 - **Map start view:** the map opens centred on the middle of all rated streets and junctions, zoomed out to at least a neighbourhood view, instead of zooming in on a single street when there are only a few ratings. "Fit All" works the same way.

@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.07';
+const SITE_VERSION = '1.10';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -1367,7 +1367,7 @@ const PARAMETERS = [
       { score: 100, title: '100 · Smooth and level', criteria: 'Even paving with no cracks, potholes or puddles.' },
       { score: 75, title: '75 · Minor wear', criteria: 'Mostly smooth, with a few small cracks or worn patches.' },
       { score: 50, title: '50 · Some uneven spots', criteria: 'Noticeable uneven tiles, small dips or puddles.' },
-      { score: 25, title: '25 · Many cracks or potholes', criteria: 'Broken paving in many places; hard to walk without watching your step.' },
+      { score: 25, title: '25 · Many cracks or potholes', note: 'Or broken or missing drain covers', criteria: 'Broken paving or broken and missing drain covers in many places; hard to walk without watching your step.' },
       { score: 0, title: '0 · Broken paving', criteria: 'Widespread broken, missing or unsafe surface.' }
     ]
   },
@@ -2570,6 +2570,7 @@ function createBlankSession(options = {}) {
     isRatingExistingRoad: Boolean(opts.isRatingExistingRoad),
     isEditingSavedEntry: Boolean(opts.isEditingSavedEntry),
     bypassExistingPicker: Boolean(opts.bypassExistingPicker),
+    metaLocked: opts.metaLocked !== false,   // area details of an existing road are locked unless asked again
     auditDate: typeof opts.auditDate === 'string' && opts.auditDate.trim() ? opts.auditDate.trim() : getTodayIsoDate(),
     roadName: typeof opts.roadName === 'string' ? opts.roadName : '',
     locality: typeof opts.locality === 'string' ? opts.locality : '',
@@ -3487,17 +3488,22 @@ function openSavedTabFromHeader() {
 
 // Blank rating session for an existing road: road details, location and route are pre-filled
 // and locked; only timing slot, parameter scores/notes and reviewer name are editable.
-function buildRatingSessionForSegment(seg, bypassPicker) {
+// locked: started from "Rate this street" in the road's side panel, so the same stretch: its
+// neighbourhood, zoning, density and road size are copied and locked. Otherwise (picked from the list
+// or matched on the map) only the road name and route are kept, and the area details are asked again,
+// since a long road can pass through different neighbourhoods and kinds of area.
+function buildRatingSessionForSegment(seg, bypassPicker, locked = false) {
   return createBlankSession({
     roadId: seg.roadId,
     isExistingRoad: true,
     isRatingExistingRoad: true,
     bypassExistingPicker: Boolean(bypassPicker),
+    metaLocked: Boolean(locked),
     roadName: seg.roadName,
-    locality: seg.locality,
-    zoning: seg.zoning,
-    density: seg.density,
-    roadSize: seg.roadSize,
+    locality: locked ? seg.locality : '',
+    zoning: locked ? seg.zoning : '',
+    density: locked ? seg.density : '',
+    roadSize: locked ? seg.roadSize : null,
     auditDate: getTodayIsoDate(),
     stretchNotes: seg.stretchNotes || '',
     pathCoords: seg.pathCoords,
@@ -3516,7 +3522,7 @@ function addRatingForRoadFromInspector(segId) {
     waypointPlacementPaused = false;
     roadSourceMode = 'existing';
     showExistingPicker = false;
-    currentSession = buildRatingSessionForSegment(seg, true);
+    currentSession = buildRatingSessionForSegment(seg, true, true);
 
     hideSubmitFeedbackCard();
     appMode = 'audit';
@@ -5166,7 +5172,7 @@ function renderReportLogoPng() {
 }
 
 // ---- PDF: white, print-safe layout (no full-bleed fills; content stays inside printer margins) ----
-async function buildReportCardPdf(submissionId) {
+async function buildReportCardPdf(submissionId, intoDoc = null) {
   const JsPdf = await loadJsPdf();
   const idStr = String(submissionId || '').trim();
   const found = loadSavedSubmissions().find(item => item.submission?.submissionId === idStr);
@@ -5215,7 +5221,7 @@ async function buildReportCardPdf(submissionId) {
     method: `Scores come from ${PARAMETERS.length} parameters whose weights total 100%. A road's score on the map is the median of its ratings from the last two years, so one unusual rating does not distort it. Bands: Good 70-100, Moderate 40-69.9, Poor below 40.`,
     fileName: `Walkability-Report-Card_${(pdfSafeText(sub.roadName || 'road').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'road')}_${String(sub.submissionId).replace(/[^A-Za-z0-9_-]+/g, '')}.pdf`
   };
-  return renderOnePageReport(JsPdf, R, renderReportLogoPng());
+  return renderOnePageReport(JsPdf, R, renderReportLogoPng(), intoDoc);
 }
 
 // ---- One-page report card (streets and junctions share this layout) ----
@@ -5368,7 +5374,8 @@ class CanvasReportDoc {
   addImage(src, _type, x, y, w, h) { const im = this.images[src]; if (im) this.ctx.drawImage(im, x * this.S, y * this.S, w * this.S, h * this.S); }
 }
 
-async function renderOnePageReport(JsPdf, R, logoPng) {
+// intoDoc: add this report as a new page of an existing PDF (used for both footpaths in one file)
+async function renderOnePageReport(JsPdf, R, logoPng, intoDoc = null) {
   // Marathi and Hindi (and names typed in Devanagari) are drawn on a page-sized canvas, where the
   // browser shapes the script correctly; the page then goes into the PDF as one image.
   const lang = (window.sowI18n && window.sowI18n.lang) || 'en';
@@ -5381,8 +5388,8 @@ async function renderOnePageReport(JsPdf, R, logoPng) {
     await loadReportFonts();
     for (const src of [logoPng, R.mapImg && R.mapImg.dataUrl].filter(Boolean)) images[src] = await loadImageEl(src);
   }
-  const doc = needsCanvas ? new CanvasReportDoc(images) : new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-  try { doc.setProperties({ title: R.docTitle, subject: R.subject, author: 'Walking Project', creator: 'Mumbai State of Walking' }); doc.setLineHeightFactor(1.25); } catch (_) {}
+  const doc = needsCanvas ? new CanvasReportDoc(images) : (intoDoc ? (intoDoc.addPage('a4', 'portrait'), intoDoc) : new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' }));
+  try { if (!intoDoc || needsCanvas) doc.setProperties({ title: R.docTitle, subject: R.subject, author: 'Walking Project', creator: 'Mumbai State of Walking' }); doc.setLineHeightFactor(1.25); } catch (_) {}
   const PW = doc.internal.pageSize.getWidth(), PH = doc.internal.pageSize.getHeight();
   const M = 12, CW = PW - 2 * M, BOTTOM = PH - 13;
   const C = { ink: [20, 24, 31], text2: [55, 65, 81], muted: [90, 98, 110], line: [214, 219, 226], track: [229, 231, 235], soft: [247, 248, 250], accent: [253, 199, 0], accentSoft: [255, 248, 214], amber: [150, 108, 0], white: [255, 255, 255] };
@@ -5573,14 +5580,43 @@ async function renderOnePageReport(JsPdf, R, logoPng) {
   T(ml, M, Math.min(y + 2.5, BOTTOM - ml.length * 2.9 + 2.5), 7, 'normal', C.muted);
   T(`${L('Walking Project')}  |  Mumbai State of Walking  |  sow.walkingproject.org`, PW / 2, PH - 7, 7.5, 'normal', C.muted, { align: 'center' });
   if (needsCanvas) {
-    const pdf = new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-    try { pdf.setProperties({ title: R.docTitle, subject: R.subject, author: 'Walking Project', creator: 'Mumbai State of Walking' }); } catch (_) {}
+    const pdf = intoDoc ? (intoDoc.addPage('a4', 'portrait'), intoDoc) : new JsPdf({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    if (!intoDoc) { try { pdf.setProperties({ title: R.docTitle, subject: R.subject, author: 'Walking Project', creator: 'Mumbai State of Walking' }); } catch (_) {} }
     pdf.addImage(doc.canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, PW, PH);
-    pdf.__reportFileName = R.fileName.replace(/\.pdf$/, lang === 'en' ? '.pdf' : `_${lang}.pdf`);
+    if (!intoDoc) pdf.__reportFileName = R.fileName.replace(/\.pdf$/, lang === 'en' ? '.pdf' : `_${lang}.pdf`);
     return pdf;
   }
-  doc.__reportFileName = R.fileName;
+  if (!intoDoc) doc.__reportFileName = R.fileName;
   return doc;
+}
+
+// Both footpaths of one road: one PDF with a page for each side
+async function downloadBothSidesReport(btn, idA, idB) {
+  const label = btn?.querySelector('span');
+  const old = label ? label.textContent : '';
+  if (label) label.textContent = 'Preparing PDF…';
+  if (btn) btn.disabled = true;
+  try {
+    const doc = await buildReportCardPdf(idA);
+    await buildReportCardPdf(idB, doc);
+    const name = String(doc.__reportFileName || 'Walkability-Report-Card.pdf').replace(/_[^_]+(_[a-z]{2})?\.pdf$/, (m, langPart) => `_both-footpaths${langPart || ''}.pdf`);
+    doc.save(name);
+    showBanner('Report card downloaded: one page for each footpath.', 'success', 3500);
+  } catch (err) {
+    showBanner(`Could not create the report card: ${err?.message || err}`, 'warn', 6000);
+  } finally {
+    if (label) label.textContent = old;
+    if (btn) btn.disabled = false;
+  }
+}
+// The other footpath of a one-side rating, rated on the same day (by the same person), if there is one
+function otherFootpathRating(sub) {
+  if (!sub || sub.sideMode !== 'one' || !SIDE_OPPOSITE[sub.side]) return null;
+  const want = SIDE_OPPOSITE[sub.side];
+  const found = loadSavedSubmissions().map(i => i.submission).filter(Boolean).find(o => o.submissionId !== sub.submissionId
+    && Number(o.roadId) === Number(sub.roadId) && o.sideMode === 'one' && o.side === want && o.auditDate === sub.auditDate
+    && String(o.userId || '') === String(sub.userId || '') && (o.userId || String(o.reviewerName || '') === String(sub.reviewerName || '')));
+  return found || null;
 }
 
 async function downloadReportCard(submissionId) {
@@ -5786,7 +5822,7 @@ function chooseExistingRoadFromList(segId) {
   currentSession = buildRatingSessionForSegment(seg, false);
 
   renderFieldAuditView();
-  showBanner(`Rating "${seg.roadName}". Road details and route are locked — set the audit date and timing slot, then score the parameters.`, 'info', 4500);
+  showBanner(`Rating "${seg.roadName}". Pick the neighbourhood, zoning, density and road size for this stretch, then score the parameters.`, 'info', 4500);
 }
 
 function returnToExistingRoadList() {
@@ -5819,11 +5855,12 @@ function resetFreshBlankSession() {
         isExistingRoad: true,
         isRatingExistingRoad: Boolean(currentSession.isRatingExistingRoad),
         bypassExistingPicker: currentSession.bypassExistingPicker,
+        metaLocked: currentSession.metaLocked !== false,
         roadName: seg.roadName,
-        locality: seg.locality,
-        zoning: seg.zoning,
-        density: seg.density,
-        roadSize: seg.roadSize,
+        locality: currentSession.metaLocked !== false ? seg.locality : '',
+        zoning: currentSession.metaLocked !== false ? seg.zoning : '',
+        density: currentSession.metaLocked !== false ? seg.density : '',
+        roadSize: currentSession.metaLocked !== false ? seg.roadSize : null,
         auditDate: seg.auditDate || getTodayIsoDate(),
         stretchNotes: seg.stretchNotes || '',
         pathCoords: seg.pathCoords,
@@ -8028,6 +8065,10 @@ function switchToOverlappingRoad(segId) {
   session.accessChecked = Array.isArray(prev.accessChecked) ? prev.accessChecked.slice() : [];
   session.timingSlot = prev.timingSlot;
   session.auditDate = prev.auditDate || session.auditDate;
+  session.zoning = prev.zoning || '';
+  session.locality = prev.locality || '';
+  session.density = prev.density || '';
+  if (prev.roadSize) { session.roadSize = prev.roadSize; session.pedestrianStreet = prev.roadSize === 'pedestrian'; }
   session.reviewerName = prev.reviewerName;
   if (!session.pedestrianStreet && prev.widthBandCode && prev.widthBandCode !== 'pedestrian') {
     session.widthBandCode = prev.widthBandCode;
@@ -8576,9 +8617,10 @@ function startOtherSideRating(submissionId) {
     waypointPlacementPaused = false;
     roadSourceMode = 'existing';
     showExistingPicker = false;
-    const session = buildRatingSessionForSegment(seg, true);
+    const session = buildRatingSessionForSegment(seg, true, true);
     session.timingSlot = first.timingSlot;
     session.auditDate = first.auditDate || session.auditDate;
+    if (first.zoning) session.zoning = normalizeZoningValue(first.zoning);
     session.reviewerName = first.reviewerName && !isSignedIn() ? first.reviewerName : '';
     if (!session.roadSize && first.roadSize) { session.roadSize = first.roadSize; session.pedestrianStreet = first.roadSize === 'pedestrian'; }
     session.sideMode = 'one';
@@ -8586,6 +8628,20 @@ function startOtherSideRating(submissionId) {
     session.side = SIDE_OPPOSITE[first.side] || null;
     session.sideRole = 'other';
     clearSideRatings(session);
+    // Things that are the same on both sides of a road start with the first footpath's answers
+    session.copiedFromOther = [];
+    if (hasRecordedScore(first.scores?.noise)) { session.scores.noise = Number(first.scores.noise); session.copiedFromOther.push('noise'); }
+    if (first.crossingDetail && (first.crossingDetail.across !== null && first.crossingDetail.across !== undefined) && first.crossingDetail.along) {
+      session.crossingDetail = normalizeCrossingDetail(first.crossingDetail);
+      if (first.crossingWhere) session.crossingWhere = first.crossingWhere;
+      session.scores.intersection = computeCrossingScore(session.crossingDetail);
+      session.copiedFromOther.push('intersection');
+    }
+    if (first.safetyDetail && first.safetyDetail.eyes !== null && first.safetyDetail.eyes !== undefined && first.safetyDetail.lighting) {
+      session.safetyDetail = { ...normalizeSafetyDetail(first.safetyDetail), autoLight: false };
+      session.scores.personal_safety = computeSafetyScore(session.safetyDetail);
+      session.copiedFromOther.push('personal_safety');
+    }
     currentSession = session;
     hideSubmitFeedbackCard();
     appMode = 'audit';
@@ -8593,7 +8649,9 @@ function startOtherSideRating(submissionId) {
     syncModeAndViewVisibility();
     renderFieldAuditView();
     markAuditFormDirty();
-    showBanner(`Rating the opposite footpath of "${seg.roadName}". Rate it from scratch: the ratings start empty.`, 'info', 5500);
+    showBanner(session.copiedFromOther.length
+      ? `Rating the opposite footpath of "${seg.roadName}". Noise, crossing safety and personal safety are copied from the other side (they are usually the same); change any that differ.`
+      : `Rating the opposite footpath of "${seg.roadName}". Rate it from scratch: the ratings start empty.`, 'info', 7000);
     // Road details and route are already set, so go straight to the parameters
     setTimeout(() => byId('active-context-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
   } catch (err) {
@@ -8622,7 +8680,8 @@ function applyRoadSize(value) {
 
 function updateRoadMeta(field, value) {
   if (isSessionReadOnly()) return;
-  if (currentSession?.isExistingRoad && field !== 'auditDate' && !(field === 'roadSize' && !currentSession.roadSizeFromRoad)) return;
+  if (currentSession?.isExistingRoad && field !== 'auditDate'
+      && (field === 'roadName' || (currentSession.metaLocked !== false && !(field === 'roadSize' && !currentSession.roadSizeFromRoad)))) return;
   if (!['roadName', 'locality', 'auditDate', 'zoning', 'density', 'roadSize'].includes(field)) return;
   markAuditFormDirty();
 
@@ -8675,18 +8734,37 @@ function updateSessionReviewerName(val) {
   renderActiveContextHeading();
 }
 
+// Daylight visits (morning, afternoon): lighting can't be judged, so it is set to "Can't tell" for you.
+// Changing to evening or night clears that automatic choice; a choice you made yourself is kept.
+function syncAutoLighting(session = currentSession) {
+  if (!session || (typeof isSessionReadOnly === 'function' && isSessionReadOnly())) return;
+  if (!session.safetyDetail) session.safetyDetail = { eyes: null, lighting: null };
+  const d = session.safetyDetail;
+  const daylight = session.timingSlot === 'morning' || session.timingSlot === 'afternoon';
+  if (daylight && !d.lighting) { d.lighting = 'na'; d.autoLight = true; }
+  else if (!daylight && d.autoLight && d.lighting === 'na') { d.lighting = null; d.autoLight = false; }
+  else return;
+  session.scores = session.scores || {};
+  session.scores.personal_safety = computeSafetyScore(d);
+}
 function setTimingSlot(slotId) {
   if (isSessionReadOnly() || !currentSession) return;
   if (!TIMING_SLOTS.some(s => s.id === slotId)) return;
   markAuditFormDirty();
   currentSession.timingSlot = slotId;
+  syncAutoLighting();
+  if (typeof renderParameterCards === 'function') renderParameterCards();
   renderTimingSlotButtons();
   renderLiveScoreSummary();
 }
 
+function uncopyParam(id) {
+  if (currentSession && Array.isArray(currentSession.copiedFromOther)) currentSession.copiedFromOther = currentSession.copiedFromOther.filter(x => x !== id);
+}
 function updateSafetyDetail(field, value) {
   if (isSessionReadOnly() || !currentSession) return;
   markAuditFormDirty();
+  uncopyParam('personal_safety');
   if (!currentSession.safetyDetail) currentSession.safetyDetail = { eyes: null, lighting: null };
   const d = currentSession.safetyDetail;
   if (field === 'eyes') {
@@ -8695,6 +8773,7 @@ function updateSafetyDetail(field, value) {
     d.eyes = value !== '' && value !== null && valid.includes(n) ? n : null;
   } else if (field === 'lighting') {
     d.lighting = SAFETY_LIGHTING_OPTIONS.some(o => o.id === value) ? value : null;
+    d.autoLight = false;   // chosen by the reviewer
   }
   currentSession.scores.personal_safety = computeSafetyScore(d);
   renderLiveScoreSummary();
@@ -8704,6 +8783,7 @@ function updateSafetyDetail(field, value) {
 function updateCrossingDetail(field, value) {
   if (isSessionReadOnly() || !currentSession) return;
   markAuditFormDirty();
+  uncopyParam('intersection');
   if (!currentSession.crossingDetail) currentSession.crossingDetail = { across: null, along: null };
   const d = currentSession.crossingDetail;
   if (field === 'across') {
@@ -8928,15 +9008,16 @@ function renderFieldAuditView() {
     if (lockedNotice) lockedNotice.classList.toggle('hidden', !isLockedExisting || isEditingEntry);
     const lockedTitleEl = byId('locked-road-badge-title');
     if (lockedTitleEl) {
-      lockedTitleEl.textContent = currentSession.isRatingExistingRoad
-        ? 'Rating This Road · Road Details Locked'
-        : 'Existing Road Selected · Data View';
+      lockedTitleEl.textContent = !currentSession.isRatingExistingRoad
+        ? 'Existing Road Selected · Data View'
+        : (currentSession.metaLocked === false ? 'Rating This Road · Pick the area details below' : 'Rating This Road · Road Details Locked');
     }
     if (lockedIdLabel && isLockedExisting && currentSession.roadId) {
       lockedIdLabel.textContent = `(Road #${currentSession.roadId}${readOnly ? ' · Read-Only' : ''})`;
     }
 
-    const lockMeta = Boolean(readOnly || isLockedExisting);
+    const lockName = Boolean(readOnly || isLockedExisting);
+    const lockMeta = Boolean(readOnly || (isLockedExisting && currentSession.metaLocked !== false));
     const roadInput = byId('input-road-name');
     const dateInput = byId('input-audit-date');
     const locInput = byId('input-locality');
@@ -8947,7 +9028,7 @@ function renderFieldAuditView() {
 
     if (roadInput) {
       roadInput.value = currentSession.roadName || '';
-      roadInput.disabled = lockMeta;
+      roadInput.disabled = lockName;
     }
     if (dateInput) {
       dateInput.value = currentSession.auditDate || getTodayIsoDate();
@@ -8974,7 +9055,7 @@ function renderFieldAuditView() {
         roadSizeSelect.insertAdjacentHTML('beforeend', ROAD_SIZE_OPTIONS.map(o => `<option value="${o.id}">${escapeHtml(o.label)}</option>`).join(''));
       }
       roadSizeSelect.value = ROAD_SIZE_IDS.includes(currentSession.roadSize) ? currentSession.roadSize : '';
-      roadSizeSelect.disabled = Boolean(readOnly || (isLockedExisting && currentSession.roadSizeFromRoad));
+      roadSizeSelect.disabled = Boolean(readOnly || (isLockedExisting && currentSession.metaLocked !== false && currentSession.roadSizeFromRoad));
     }
     renderRoadSidesField();
     if (revInput) {
@@ -9294,6 +9375,7 @@ function pickParamLevel(paramId, value) {
 }
 function pickParamLevelNow(paramId, value) {
   if (isSessionReadOnly() || !currentSession) return;
+  uncopyParam(paramId);
   if (paramId === 'personal_safety') updateSafetyDetail('eyes', value);
   else if (paramId === 'intersection') updateCrossingDetail('across', value);
   else updateParameterScore(paramId, value);
@@ -9387,6 +9469,7 @@ function crossingWhereHtml() {
 function renderParameterCards() {
   const container = byId('parameters-list');
   if (!container || !currentSession) return;
+  syncAutoLighting();
   const readOnly = isSessionReadOnly();
   const hasDensityChoice = DENSITY_OPTIONS.includes(currentSession.density);
   const activeDensity = normalizeDensityValue(currentSession.density);
@@ -9473,7 +9556,7 @@ function renderParameterCards() {
           </span>
           <div class="flex-1 min-w-0">
             <div class="text-sm font-bold text-audit-ink">${escapeHtml(paramDef.name)} <span class="text-[11px] font-semibold text-audit-muted">${paramDef.weight}%</span></div>
-            <div class="text-xs text-audit-muted truncate">${escapeHtml(chosen || 'Not rated')}${!readOnly && noteVal ? ' · note added' : ''}</div>
+            <div class="text-xs text-audit-muted truncate">${!readOnly && (currentSession.copiedFromOther || []).includes(id) ? '<span class="inline-block mr-1 px-1.5 rounded bg-sky-100 text-sky-900 text-[10px] font-extrabold align-middle">Copied from the other side</span>' : ''}${escapeHtml(chosen || 'Not rated')}${!readOnly && noteVal ? ' · note added' : ''}</div>
           </div>
           <span class="text-base font-extrabold tabular-nums shrink-0" style="color:${col}">${hasScore ? Number(rawScore) : '—'}</span>
           ${!readOnly && !locked ? `<button type="button" onclick="expandParam('${id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold text-audit-slate bg-gray-100 hover:bg-gray-200">Change</button>` : ''}
@@ -9638,7 +9721,7 @@ function renderParameterCards() {
       }
     } else if (isSafetyParam) {
       const needLight = safetyDetail.eyes !== null && !safetyDetail.lighting;
-      const needEyes = !!safetyDetail.lighting && safetyDetail.eyes === null;
+      const needEyes = !!safetyDetail.lighting && !safetyDetail.autoLight && safetyDetail.eyes === null;
       const subHead = (num, label, done, needed) => `<div class="flex items-center gap-2 mb-2">
           <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${done ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${done ? '✓' : num}</span>
           <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${label}</span>
@@ -9650,6 +9733,7 @@ function renderParameterCards() {
           <div role="radiogroup" aria-label="Lighting" id="safety-lighting-group" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${SAFETY_LIGHTING_OPTIONS.map(o => paramOptionButton({
             on: safetyDetail.lighting === o.id, disabled: false, onclick: `pickSafetyLighting('${o.id}')`, score: o.score, title: o.label, hint: SAFETY_LIGHTING_HINTS[o.id]
           })).join('')}</div>
+          ${safetyDetail.autoLight ? `<p class="text-[11px] text-audit-muted mt-2">Set to Can't tell because you rated in the ${currentSession.timingSlot === 'morning' ? 'morning' : 'afternoon'}. Change it if you saw the street lights.</p>` : ''}
         </div>
         <div class="rounded-xl border ${needEyes ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
           ${subHead('2', 'Eyes on street', safetyDetail.eyes !== null, needEyes)}
@@ -9665,7 +9749,7 @@ function renderParameterCards() {
     } else {
       const unpavedOn = id === 'surface' && noFootpath && currentSession.surfaceUnpaved;
       optionsHtml = `<div role="radiogroup" aria-label="${escapeAttr(paramDef.name)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
-        on: hasScore && !unpavedOn && Number(rawScore) === l.score, disabled: false, onclick: `pickParamLevel('${id}', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria
+        on: hasScore && !unpavedOn && Number(rawScore) === l.score, disabled: false, onclick: `pickParamLevel('${id}', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria, note: l.note
       })).join('')}${id === 'surface' && noFootpath ? paramOptionButton({ on: unpavedOn, disabled: false, onclick: 'pickSurfaceUnpaved()', score: UNPAVED_EDGE.score, title: UNPAVED_EDGE.title, hint: UNPAVED_EDGE.criteria }) : ''}</div>`;
       const sel = unpavedOn ? UNPAVED_EDGE : (hasScore ? levels.find(l => l.score === Number(rawScore)) : null);
       if (sel) explain = sel.criteria;
@@ -12609,6 +12693,10 @@ function showSubmitSuccess(items, contributionNote) {
   const allSynced = items.every(it => it.cloudResult && it.cloudResult.ok);
   const firstId = items[0].sub.submissionId;
   const isJunction = Boolean(items[0].junction);
+  // Two footpaths of one road (rated together, or one after the other): one combined report card
+  let pair = null;
+  if (!isJunction && items.length === 2) pair = [items[0].sub.submissionId, items[1].sub.submissionId];
+  else if (!isJunction && items.length === 1) { const o = otherFootpathRating(items[0].sub); if (o) pair = [o.submissionId, items[0].sub.submissionId]; }
   body.innerHTML = `
     <div class="flex flex-col items-center text-center gap-2">
       <span class="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow">
@@ -12627,13 +12715,18 @@ function showSubmitSuccess(items, contributionNote) {
               <div class="text-[11px] text-audit-muted tabular-nums">${escapeHtml(it.sub.submissionId)}</div></div>
             <div class="text-right shrink-0"><span class="text-2xl font-extrabold tabular-nums" style="color:${sc !== null ? scoreToColorHex(sc) : '#9CA3AF'}">${sc !== null ? sc.toFixed(1) : '—'}</span><span class="text-xs text-audit-muted"> / 100</span></div>
           </div>
-          ${`<button type="button" onclick="${it.junction ? 'downloadJunctionReport' : 'successDownload'}(this, '${escapeAttr(it.sub.submissionId)}')"
+          ${pair ? '' : `<button type="button" onclick="${it.junction ? 'downloadJunctionReport' : 'successDownload'}(this, '${escapeAttr(it.sub.submissionId)}')"
             class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-audit-ink/20 text-sm font-extrabold text-audit-ink hover:bg-gray-100">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"></path></svg>
             <span>Download report card (PDF)</span>
           </button>`}
         </div>`;
       }).join('')}
+      ${pair ? `<button type="button" onclick="downloadBothSidesReport(this, '${escapeAttr(pair[0])}', '${escapeAttr(pair[1])}')"
+            class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-audit-ink/20 text-sm font-extrabold text-audit-ink hover:bg-gray-100">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"></path></svg>
+            <span>Download report card (PDF, both footpaths)</span>
+          </button>` : ''}
     </div>
     ${shareBlockHtml(items, allSynced)}
     <p class="text-[11px] text-center mt-3 ${allSynced ? 'text-emerald-800' : 'text-amber-800'}">${allSynced ? 'Saved to the shared database.' : 'Saved in this browser. It will be shared when the connection works again.'}${contributionNote ? ' ' + escapeHtml(contributionNote) : ''}</p>
