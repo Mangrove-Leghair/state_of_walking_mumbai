@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.17';
+const SITE_VERSION = '1.18';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -12273,6 +12273,7 @@ function renderLeaderboardView() {
       <div id="lb-needs-slot" class="lg:col-span-5">${lbNeedsHtml()}</div>
     </div>`;
   drawContributorMap();
+  requestAnimationFrame(() => { try { fitFeedToTenPosts(); } catch (_) {} });
   if (feedState === 'idle') loadFeed();
   if (sponsorState === 'idle') loadSponsors(); else startSponsorRotation();
 }
@@ -17791,7 +17792,27 @@ async function loadFeed() {
   }
   refreshFeed();
 }
-function refreshFeed() { const el = byId('feed-slot'); if (el) el.innerHTML = feedHtml(); }
+// The feed keeps a fixed height and scrolls inside; a refresh keeps the reader's place in it
+function refreshFeed() {
+  const el = byId('feed-slot');
+  if (!el) return;
+  const top = byId('feed-scroll')?.scrollTop || 0;
+  el.innerHTML = feedHtml();
+  const sc = byId('feed-scroll');
+  if (!sc) return;
+  fitFeedToTenPosts(sc);
+  if (top) sc.scrollTop = top;
+}
+// The box is as tall as the first 10 posts (posts differ in length, so measure them)
+const FEED_VISIBLE = 10;
+function fitFeedToTenPosts(sc = byId('feed-scroll')) {
+  if (!sc || !sc.offsetHeight) return;
+  const items = sc.querySelectorAll('ul > li');
+  if (items.length <= FEED_VISIBLE) { sc.style.maxHeight = 'none'; return; }
+  const tenth = items[FEED_VISIBLE - 1];
+  sc.style.maxHeight = `${Math.ceil(tenth.offsetTop + tenth.offsetHeight + 1)}px`;
+}
+window.addEventListener('resize', () => { try { fitFeedToTenPosts(); } catch (_) {} });
 
 // Automatic updates made from the ratings: new ratings, milestones, neighbourhood counts
 function feedAutoItems() {
@@ -17895,8 +17916,10 @@ function feedHtml() {
       ${note}
       ${feedComposeHtml()}
       ${feedState === 'loading' && !feedPosts.length ? '<div class="py-4 flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading…</div>' : ''}
-      ${shown.length ? `<ul class="divide-y divide-gray-100">${shown.map(feedItemHtml).join('')}</ul>` : '<div class="py-4 text-center text-xs text-audit-muted">Nothing here yet. Be the first to post.</div>'}
-      ${items.length > shown.length ? `<button type="button" onclick="feedShowCount += 25; refreshFeed()" class="w-full py-2 rounded-xl bg-gray-50 hover:bg-gray-100 text-xs font-bold text-audit-ink">Show more</button>` : ''}
+      ${shown.length ? `<div id="feed-scroll" class="relative max-h-[48rem] overflow-y-auto overscroll-contain -mx-1 px-1 rounded-xl border border-gray-100">
+          <ul class="divide-y divide-gray-100 px-2">${shown.map(feedItemHtml).join('')}</ul>
+          ${items.length > shown.length ? `<div class="p-2"><button type="button" onclick="feedShowCount += 25; refreshFeed()" class="w-full py-2 rounded-xl bg-gray-50 hover:bg-gray-100 text-xs font-bold text-audit-ink">Show older</button></div>` : ''}
+        </div>` : '<div class="py-4 text-center text-xs text-audit-muted">Nothing here yet. Be the first to post.</div>'}
     </div>`;
 }
 const FEED_LINK_RE = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|in|org|net|io|co|me|ly|xyz)\b)/i;

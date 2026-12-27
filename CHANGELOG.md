@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.18
+
+- **Walking feed stays the same size:** the box shows 10 posts and updates, and the rest scroll inside it, instead of making the leaderboard page longer and longer. "Show older" loads more inside the box, and a refresh keeps your place.
+
 ## v1.17
 
 - **One city walkability score:** the Analysis page now works it out the same way as the map: the median of the roads' own scores, so each road counts once however often it was rated. Before, Analysis took the median of every single rating, so busy roads pulled it their way and it didn't match the map. The two now agree when the map has no filters on.
