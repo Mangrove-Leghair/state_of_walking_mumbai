@@ -2631,5 +2631,13 @@ window.SOW_I18N.mr = {
   "Google Analytics, loaded through Google Tag Manager, sets its own cookies to count visits and see how pages are used. Google receives your IP address, browser details and the pages you open, and handles them under its own privacy policy. We see only totals, not who you are. You can block it with your browser's privacy settings or an ad blocker; the site works the same without it.": "Google Tag Manager द्वारे लोड होणारे Google Analytics भेटी मोजण्यासाठी आणि पाने कशी वापरली जातात हे पाहण्यासाठी स्वतःच्या कुकीज ठेवते. Google ला तुमचा IP पत्ता, ब्राउझरची माहिती आणि तुम्ही उघडलेली पाने मिळतात, आणि ते त्याच्या स्वतःच्या गोपनीयता धोरणानुसार हाताळते. आम्हाला फक्त एकूण आकडे दिसतात, तुम्ही कोण आहात ते नाही. ब्राउझरच्या गोपनीयता सेटिंग्जने किंवा ॲड ब्लॉकरने तुम्ही ते थांबवू शकता; त्याशिवायही साइट तशीच चालते.",
   "Your ad here": "तुमची जाहिरात इथे",
   "Sponsor us by having your advertisement run here": "तुमची जाहिरात इथे देऊन आम्हाला प्रायोजित करा",
-  "Write to info@walkingproject.org": "info@walkingproject.org वर लिहा"
+  "Write to info@walkingproject.org": "info@walkingproject.org वर लिहा",
+  "Sponsor banners may appear on the leaderboard. They are plain images kept with our own data, so no sponsor code or tracking runs here; tapping one opens the sponsor's website. We use Google Analytics, through Google Tag Manager, to count visits and see which pages are used.": "लीडरबोर्डवर प्रायोजकांचे बॅनर दिसू शकतात. ती साधी चित्रे आमच्याच डेटासोबत ठेवलेली असतात, त्यामुळे इथे प्रायोजकांचा कोणताही कोड किंवा ट्रॅकिंग चालत नाही; बॅनरवर टॅप केल्यास प्रायोजकाची वेबसाइट उघडते. भेटी मोजण्यासाठी आणि कोणती पाने वापरली जातात हे पाहण्यासाठी आम्ही Google Tag Manager द्वारे Google Analytics वापरतो.",
+  "Banner {0} × {1} px · Write to info@walkingproject.org": "बॅनर {0} × {1} px · info@walkingproject.org वर लिहा",
+  "Sponsor": "प्रायोजक",
+  "Rankings and feed": "क्रमवारी आणि फीड",
+  "All ratings": "सर्व रेटिंग्ज",
+  "Manage ratings": "रेटिंग्ज व्यवस्थापन",
+  "Every rating submitted so far. Search, filter, open one on the map or download its report card.": "आतापर्यंत दिलेली सर्व रेटिंग्ज. शोधा, फिल्टर करा, नकाशावर उघडा किंवा रिपोर्ट कार्ड डाउनलोड करा.",
+  "← Back to All ratings": "← सर्व रेटिंग्जकडे परत"
 };

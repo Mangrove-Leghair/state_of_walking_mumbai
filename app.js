@@ -3380,7 +3380,8 @@ function syncModeAndViewVisibility() {
     setTab(analyticsHeaderBtn, isAnalysis, 'nav-tab');
     // Menu items for About and Leaderboard, and the menu button itself, show where you are
     const onAbout = !isDashboard && ['about', 'privacy', 'terms'].includes(currentView);
-    const onLb = !isDashboard && currentView === 'leaderboard';
+    const onLb = !isDashboard && (currentView === 'leaderboard' || currentView === 'saved');
+    renderLbTabs();
     setTab(byId('header-info-btn'), onAbout, 'hm-item');
     setTab(byId('mode-btn-leaderboard'), onLb, 'nav-tab');
     setTab(byId('header-lb-btn'), onLb, '');
@@ -11423,13 +11424,16 @@ async function loadAdminUsers() {
     adminUsersError = String(err?.message || err || 'Unknown error');
   }
   refreshAdminPanel();
-  if (currentView === 'saved' && typeof savedTab !== 'undefined' && savedTab === 'manage') renderManagePanel();
+  if (isManageOpen()) renderManagePanel();
 }
 
 function refreshAdminPanel() {
   const slot = byId('admin-panel-slot');
   if (slot) slot.innerHTML = buildAdminPanelHtml();
+  if (slot && adminTab === 'manage') renderManagePanel();
 }
+// The Manage ratings table now lives in Admin tools
+function isManageOpen() { return currentView === 'admin' && adminTab === 'manage'; }
 
 function setAdminUserQuery(value) {
   adminUserQuery = String(value || '');
@@ -11533,8 +11537,8 @@ function buildAdminPanelHtml() {
           <h3 class="text-sm sm:text-base font-bold text-audit-ink">Manage submissions and people</h3>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" onclick="openSavedTabFromHeader()" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Find &amp; edit submissions</button>
-          <button type="button" onclick="openSavedTabFromHeader(); toggleSavedFiltersPanel(true)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Advanced search</button>
+          <button type="button" onclick="setAdminTab('manage')" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Find &amp; edit submissions</button>
+          <button type="button" onclick="setAdminTab('manage')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Advanced search</button>
           <button type="button" onclick="exportSavedCsv()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Export CSV</button>
         </div>
       </div>
@@ -11547,10 +11551,11 @@ function buildAdminPanelHtml() {
       </div>
 
       <ul class="text-[11px] text-audit-slate space-y-1">
-        <li>• In <strong>Submissions</strong> you get Edit and Delete on every entry, plus <strong>Jump to Review</strong> (type an ID and press Enter).</li>
+        <li>• In <strong>Manage ratings</strong> you can edit, delete and act on many ratings at once. In <strong>Leaderboard › All ratings</strong> you also get Edit and Delete on every entry, plus <strong>Jump to Review</strong> (type an ID and press Enter).</li>
         <li>• On the <strong>map</strong>, the road inspector shows a Delete button for whole roads.</li>
         <li>• These rights are enforced by the database, not just this page.</li>
       </ul>`,
+    manage: `<div id="manage-panel" class="space-y-3"></div>`,
     flags: `      <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="text-xs font-extrabold text-audit-ink">Flagged audits${adminFlagsState === 'ok' && adminFlags.length ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${adminFlags.length}</span>` : ''}</div>
@@ -11578,6 +11583,7 @@ function buildAdminPanelHtml() {
 
 `,
     feed: `${feedAdminHtml()}`,
+    sponsors: `${sponsorsAdminHtml()}`,
     people: `      <div class="space-y-2">
         <div class="text-xs font-extrabold text-audit-ink">Users &amp; roles</div>
         ${usersBody}
@@ -11601,15 +11607,16 @@ function buildModeratorPanelHtml() {
           <h3 class="text-sm sm:text-base font-bold text-audit-ink">Fix ratings and work through flags</h3>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" onclick="openSavedTabFromHeader()" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Find &amp; edit submissions</button>
+          <button type="button" onclick="setAdminTab('manage')" class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Find &amp; edit submissions</button>
           <button type="button" onclick="exportSavedCsv()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Export CSV</button>
         </div>
       </div>
       <ul class="text-[11px] text-audit-slate space-y-1">
-        <li>• You can <strong>edit</strong> any street or junction rating, including redrawing its route, and use <strong>Jump to Review</strong> in Submissions.</li>
+        <li>• You can <strong>edit</strong> any street or junction rating, including redrawing its route, from <strong>Manage ratings</strong> or <strong>Leaderboard › All ratings</strong>.</li>
         <li>• You can mark flags as fixed or dismiss them. Flags you raise go to the top of the queue for admins.</li>
         <li>• Deleting ratings, merging roads and changing roles stay with admins.</li>
       </ul>`,
+    manage: `<div id="manage-panel" class="space-y-3"></div>`,
     flags: `      <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="text-xs font-extrabold text-audit-ink">Flagged audits${adminFlagsState === 'ok' && adminFlags.length ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${adminFlags.length}</span>` : ''}</div>
@@ -11754,6 +11761,7 @@ function renderLeaderboardView() {
   // the profile only for people shown on the leaderboard
   if (contributorUid && !leaderboardVisibleRows().some(r => r.uid === contributorUid)) contributorUid = null;
   box.innerHTML = `
+    <div id="lb-sponsor-slot">${lbSponsorHtml()}</div>
     <div id="lb-stats-slot">${lbStatsHtml()}</div>
     <div id="lb-me-slot">${lbMeHtml()}</div>
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start lg:grid-flow-dense">
@@ -11764,10 +11772,10 @@ function renderLeaderboardView() {
       </div>
       <div id="lb-champs-slot" class="lg:col-span-5">${lbChampionsHtml()}</div>
       <div id="lb-needs-slot" class="lg:col-span-5">${lbNeedsHtml()}</div>
-      <div class="lg:col-span-5">${lbSponsorHtml()}</div>
     </div>`;
   drawContributorMap();
   if (feedState === 'idle') loadFeed();
+  if (sponsorState === 'idle') loadSponsors(); else startSponsorRotation();
 }
 
 // ---------- Contributor profile: what one person has rated, on a map (like Mapillary) ----------
@@ -11927,6 +11935,16 @@ function refreshLeaderboardCard() {
   if (el) el.outerHTML = buildLeaderboardCardHtml();
   const set = (id, html) => { const x = byId(id); if (x) x.innerHTML = html; };
   set('lb-me-slot', lbMeHtml()); set('lb-champs-slot', lbChampionsHtml());
+  if (byId('feed-slot')) refreshFeed(); // names arrive after the page first draws
+}
+function renderLbTabs() {
+  const onRatings = currentView === 'saved';
+  const btn = (label, active, on) => `<button type="button" role="tab" aria-selected="${active}" onclick="${on}" class="px-4 py-2 rounded-xl text-sm font-extrabold transition ${active ? 'bg-audit-ink text-audit-accent' : 'text-audit-ink hover:bg-gray-100'}">${label}</button>`;
+  const html = `<div role="tablist" aria-label="Leaderboard" class="inline-flex gap-1 p-1 rounded-2xl bg-white border border-audit-line shadow-xs">
+      ${btn('Rankings and feed', !onRatings, "guardLeaveAuditForm(() => switchView('leaderboard'), Boolean(currentSession?.isEditingSavedEntry))")}
+      ${btn('All ratings', onRatings, 'guardLeaveAuditForm(() => openSavedTabFromHeader())')}
+    </div>`;
+  document.querySelectorAll('.lb-tabs-slot').forEach(el => { el.innerHTML = html; });
 }
 function setLeaderboardPeriod(p) { leaderboardPeriod = p === 'month' ? 'month' : 'all'; refreshLeaderboardCard(); }
 
@@ -13171,7 +13189,7 @@ function renderSavedRoadsView() {
   // Admins and moderators: the Manage tab replaces the list
   if (typeof renderSavedTabs === 'function') {
     renderSavedTabs();
-    if (savedTab === 'manage') { renderManagePanel(); return; }
+    savedTab = 'list';
   }
   if (typeof renderJunctionSubmissions === 'function') setTimeout(renderJunctionSubmissions, 0);
   const container = byId('saved-roads-list');
@@ -14229,7 +14247,8 @@ async function loadJunctionRatings() {
   setTimeout(openSharedLinkIfReady, 400);
   renderSegmentSidebarList(byId('timing-filter-select')?.value || 'all');
   if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
-  if (currentView === 'saved') { if (savedTab === 'manage') renderManagePanel(); else renderJunctionSubmissions(); }
+  if (isManageOpen()) renderManagePanel();
+  if (currentView === 'saved') renderJunctionSubmissions();
   if (currentView === 'account' && typeof renderAccountView === 'function') { try { renderAccountView(); } catch (_) {} }
 }
 
@@ -16659,8 +16678,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !byId('lan
 window.addEventListener('sow:lang', () => { if (!byId('account-drawer-wrap')?.classList.contains('hidden')) renderAccountDrawer(); });
 
 // ---- Admin tools page (admins and moderators) ----
-const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'feed', label: 'Feed', count: 'feed' }, { id: 'people', label: 'People & roles' }];
-const MOD_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'feed', label: 'Feed', count: 'feed' }];
+const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'feed', label: 'Feed', count: 'feed' }, { id: 'sponsors', label: 'Sponsors' }, { id: 'people', label: 'People & roles' }];
+const MOD_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'feed', label: 'Feed', count: 'feed' }];
 let adminTab = 'overview';
 function adminTabsHtml(tabs, active, counts) {
   return `<div class="flex items-center justify-between gap-3 flex-wrap">
@@ -16878,8 +16897,8 @@ function closeInstallHelp() { byId('install-modal')?.classList.add('hidden'); }
 const CITY_GOAL = { target: 1000, by: '2027-01-26', label: '1,000 ratings by Republic Day' };
 
 function allRatingsList() {
-  const roads = loadSavedSubmissions().map(i => i.submission).filter(Boolean).map(s => ({ kind: 'road', id: s.submissionId, uid: s.userId ? String(s.userId) : null, at: String(s.createdAt || s.auditDate || ''), placeId: s.roadId, name: s.roadName, locality: canonicalNeighbourhood(s.locality) || '' }));
-  const jns = (typeof junctionRatings !== 'undefined' ? junctionRatings : []).map(j => ({ kind: 'junction', id: j.submissionId, uid: j.userId ? String(j.userId) : null, at: String(j.createdAt || j.auditDate || ''), placeId: j.junctionId, name: j.junctionName, locality: canonicalNeighbourhood(j.locality) || '' }));
+  const roads = loadSavedSubmissions().map(i => i.submission).filter(Boolean).map(s => ({ kind: 'road', id: s.submissionId, uid: s.userId ? String(s.userId) : null, at: String(s.createdAt || s.auditDate || ''), placeId: s.roadId, name: s.roadName, reviewer: String(s.reviewerName || '').trim(), locality: canonicalNeighbourhood(s.locality) || '' }));
+  const jns = (typeof junctionRatings !== 'undefined' ? junctionRatings : []).map(j => ({ kind: 'junction', id: j.submissionId, uid: j.userId ? String(j.userId) : null, at: String(j.createdAt || j.auditDate || ''), placeId: j.junctionId, name: j.junctionName, reviewer: String(j.reviewerName || '').trim(), locality: canonicalNeighbourhood(j.locality) || '' }));
   return roads.concat(jns);
 }
 function lbPublicName(uid) {
@@ -17036,13 +17055,181 @@ function lbNeedsHtml() {
     </div>`;
 }
 
-// A space for a sponsor's advertisement on the leaderboard page
+// ---- Sponsor banners on the leaderboard page (managed in Admin tools > Sponsors) ----
+// Every banner is shown at the same shape on every screen: 3 wide by 1 tall (1200 x 400 pixels).
+const SPONSOR_W = 1200, SPONSOR_H = 400, SPONSOR_MAX_BYTES = 1024 * 1024;
+let sponsorState = 'idle';          // idle | loading | ok | missing | error
+let sponsorAds = [];
+let sponsorIdx = 0;
+let sponsorTimer = null;
+function sponsorImageUrl(path) {
+  try { return supabaseClient.storage.from('sponsors').getPublicUrl(path).data.publicUrl; } catch (_) { return ''; }
+}
+function sponsorIsLive(ad) {
+  const today = new Date().toISOString().slice(0, 10);
+  return ad.active && (!ad.starts_on || ad.starts_on <= today) && (!ad.ends_on || ad.ends_on >= today);
+}
+async function loadSponsors() {
+  if (!isSupabaseReady()) { sponsorState = 'missing'; refreshSponsor(); return; }
+  sponsorState = 'loading';
+  try {
+    const { data, error } = await withTimeout(supabaseClient.from('sponsor_ads').select('*').order('sort', { ascending: true }).order('id', { ascending: true }), 15000, 'Sponsors');
+    if (error) throw error;
+    sponsorAds = data || [];
+    sponsorState = 'ok';
+  } catch (err) {
+    sponsorState = /sponsor_ads|does not exist|schema cache|relation/i.test(String(err?.message || '')) ? 'missing' : 'error';
+    sponsorAds = [];
+  }
+  refreshSponsor();
+  if (currentView === 'admin') refreshAdminPanel();
+}
+function liveSponsors() { return sponsorAds.filter(sponsorIsLive); }
+function refreshSponsor() { const el = byId('lb-sponsor-slot'); if (el) el.innerHTML = lbSponsorHtml(); startSponsorRotation(); }
+function startSponsorRotation() {
+  clearInterval(sponsorTimer); sponsorTimer = null;
+  if (liveSponsors().length > 1) sponsorTimer = setInterval(() => {
+    if (currentView !== 'leaderboard' || !byId('lb-sponsor-slot')) { clearInterval(sponsorTimer); sponsorTimer = null; return; }
+    showSponsor(sponsorIdx + 1);
+  }, 8000);
+}
+function showSponsor(i) {
+  const n = liveSponsors().length; if (!n) return;
+  sponsorIdx = ((i % n) + n) % n;
+  const el = byId('lb-sponsor-slot'); if (el) el.innerHTML = lbSponsorHtml();
+}
 function lbSponsorHtml() {
-  return `<a href="mailto:info@walkingproject.org?subject=${encodeURIComponent('Sponsoring Mumbai State of Walking')}" class="block rounded-2xl border-2 border-dashed border-gray-300 bg-white/60 hover:bg-white hover:border-audit-ink transition px-5 py-8 text-center">
-      <span class="block text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Your ad here</span>
-      <span class="block mt-1 text-base sm:text-lg font-extrabold text-audit-ink">Sponsor us by having your advertisement run here</span>
-      <span class="block mt-1 text-xs text-audit-slate">Write to info@walkingproject.org</span>
-    </a>`;
+  const ads = liveSponsors();
+  const box = 'relative block w-full rounded-2xl overflow-hidden';
+  if (!ads.length) {
+    return `<a href="mailto:info@walkingproject.org?subject=${encodeURIComponent('Sponsoring Mumbai State of Walking')}" class="${box} border-2 border-dashed border-gray-300 bg-white/60 hover:bg-white hover:border-audit-ink transition" style="aspect-ratio:${SPONSOR_W}/${SPONSOR_H}">
+        <span class="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+          <span class="block text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Your ad here</span>
+          <span class="block mt-1 text-sm sm:text-xl font-extrabold text-audit-ink">Sponsor us by having your advertisement run here</span>
+          <span class="block mt-1 text-[11px] sm:text-xs text-audit-slate">Banner ${SPONSOR_W} × ${SPONSOR_H} px · Write to info@walkingproject.org</span>
+        </span>
+      </a>`;
+  }
+  const ad = ads[sponsorIdx % ads.length];
+  const img = `<img src="${escapeAttr(sponsorImageUrl(ad.image_path))}" alt="${escapeAttr(ad.alt_text || ad.name)}" width="${SPONSOR_W}" height="${SPONSOR_H}" loading="lazy" class="absolute inset-0 w-full h-full object-cover" />`;
+  const label = '<span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/55 text-white text-[10px] font-bold uppercase tracking-wider">Sponsor</span>';
+  const dots = ads.length > 1 ? `<span class="absolute bottom-2 right-2 flex gap-1.5">${ads.map((x, i) => `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); showSponsor(${i}); startSponsorRotation();" aria-label="Sponsor ${i + 1}" class="w-2.5 h-2.5 rounded-full ${i === sponsorIdx % ads.length ? 'bg-white' : 'bg-white/50'} shadow"></button>`).join('')}</span>` : '';
+  const inner = img + label + dots;
+  return ad.link_url
+    ? `<a href="${escapeAttr(ad.link_url)}" target="_blank" rel="noopener sponsored" class="${box} bg-gray-100" style="aspect-ratio:${SPONSOR_W}/${SPONSOR_H}" title="${escapeAttr(ad.name)}">${inner}</a>`
+    : `<div class="${box} bg-gray-100" style="aspect-ratio:${SPONSOR_W}/${SPONSOR_H}">${inner}</div>`;
+}
+
+// ---- Admin tools: the Sponsors tab ----
+let sponsorDraft = null;            // { file, url, w, h }
+function sponsorsAdminHtml() {
+  if (sponsorState === 'idle') { setTimeout(loadSponsors, 0); return '<div class="py-4 text-xs text-audit-muted">Loading…</div>'; }
+  if (sponsorState === 'loading') return '<div class="py-4 flex items-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading…</div>';
+  if (sponsorState === 'missing') return '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">Sponsor banners are not set up yet. Run <strong>supabase-sponsors.sql</strong> in the Supabase SQL editor.</div>';
+  if (sponsorState === 'error') return '<div class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-950">Could not load sponsors. <button type="button" onclick="loadSponsors()" class="font-bold underline">Try again</button></div>';
+  const input = 'w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent';
+  const btn = (label, on, cls = 'bg-gray-100 text-audit-ink hover:bg-gray-200') => `<button type="button" onclick="${on}" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${cls}">${label}</button>`;
+  const status = ad => sponsorIsLive(ad) ? '<span class="px-1.5 rounded bg-emerald-100 text-emerald-900 text-[10px] font-extrabold">Showing</span>'
+    : !ad.active ? '<span class="px-1.5 rounded bg-gray-200 text-audit-slate text-[10px] font-extrabold">Off</span>'
+    : '<span class="px-1.5 rounded bg-amber-100 text-amber-900 text-[10px] font-extrabold">Outside its dates</span>';
+  const list = sponsorAds.length ? sponsorAds.map((ad, i) => `<div class="flex flex-col sm:flex-row gap-3 rounded-xl border border-audit-line p-3">
+      <img src="${escapeAttr(sponsorImageUrl(ad.image_path))}" alt="" class="w-full sm:w-48 rounded-lg bg-gray-100 object-cover shrink-0" style="aspect-ratio:${SPONSOR_W}/${SPONSOR_H}" />
+      <div class="min-w-0 flex-1 space-y-1">
+        <div class="flex items-center gap-2 flex-wrap"><span class="text-sm font-extrabold text-audit-ink">${escapeHtml(ad.name)}</span>${status(ad)}</div>
+        <div class="text-[11px] text-audit-slate break-all">${ad.link_url ? escapeHtml(ad.link_url) : 'No link'}</div>
+        <div class="text-[11px] text-audit-muted">${ad.starts_on || ad.ends_on ? `${ad.starts_on ? 'From ' + escapeHtml(ad.starts_on) : ''}${ad.starts_on && ad.ends_on ? ' · ' : ''}${ad.ends_on ? 'Until ' + escapeHtml(ad.ends_on) : ''}` : 'No end date'}</div>
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          ${btn(ad.active ? 'Turn off' : 'Turn on', `setSponsorActive(${ad.id}, ${ad.active ? 'false' : 'true'})`)}
+          ${i > 0 ? btn('Move up', `moveSponsor(${ad.id}, -1)`) : ''}${i < sponsorAds.length - 1 ? btn('Move down', `moveSponsor(${ad.id}, 1)`) : ''}
+          ${btn('Remove', `removeSponsor(${ad.id})`, 'bg-rose-50 text-rose-800 hover:bg-rose-100')}
+        </div>
+      </div>
+    </div>`).join('') : '<div class="text-xs text-audit-muted">No banners yet. The leaderboard shows the "Your ad here" card until you add one.</div>';
+  return `<div class="space-y-5">
+      <div class="space-y-2">
+        <div class="text-xs font-extrabold text-audit-ink">Add a banner</div>
+        <p class="text-[11px] text-audit-slate">Ask the sponsor for an image exactly <strong>${SPONSOR_W} × ${SPONSOR_H} pixels</strong> (or a larger image of the same 3 : 1 shape), as PNG, JPG or WebP, up to 1 MB. It is shown at this shape on every screen, so keep words large and away from the edges. When more than one banner is on, they take turns every 8 seconds.</p>
+        <form onsubmit="submitSponsor(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <label class="text-[11px] font-bold text-audit-slate">Sponsor name<input id="sp-name" required maxlength="80" class="${input} mt-1" /></label>
+          <label class="text-[11px] font-bold text-audit-slate">Link (https://…)<input id="sp-link" type="url" pattern="https://.*" maxlength="500" placeholder="https://" class="${input} mt-1" /></label>
+          <label class="text-[11px] font-bold text-audit-slate sm:col-span-2">Description for screen readers<input id="sp-alt" maxlength="160" placeholder="What the banner says" class="${input} mt-1" /></label>
+          <label class="text-[11px] font-bold text-audit-slate">Show from (optional)<input id="sp-start" type="date" class="${input} mt-1" /></label>
+          <label class="text-[11px] font-bold text-audit-slate">Show until (optional)<input id="sp-end" type="date" class="${input} mt-1" /></label>
+          <label class="text-[11px] font-bold text-audit-slate sm:col-span-2">Banner image<input id="sp-file" type="file" accept="image/png,image/jpeg,image/webp" required onchange="pickSponsorImage(this)" class="${input} mt-1" /></label>
+          <div id="sp-preview" class="sm:col-span-2">${sponsorDraft ? `<img src="${sponsorDraft.url}" alt="" class="w-full rounded-xl object-cover" style="aspect-ratio:${SPONSOR_W}/${SPONSOR_H}" /><div class="text-[11px] text-emerald-800 mt-1">${sponsorDraft.w} × ${sponsorDraft.h} px · looks right</div>` : ''}</div>
+          <div class="sm:col-span-2"><button id="sp-save" type="submit" class="px-4 py-2 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold disabled:opacity-50">Add banner</button></div>
+        </form>
+      </div>
+      <div class="space-y-2"><div class="flex items-center justify-between"><div class="text-xs font-extrabold text-audit-ink">Banners</div>${btn('Refresh', 'loadSponsors()')}</div>${list}</div>
+    </div>`;
+}
+function pickSponsorImage(input) {
+  const file = input.files && input.files[0];
+  const prev = byId('sp-preview');
+  sponsorDraft = null;
+  if (!file) { if (prev) prev.innerHTML = ''; return; }
+  const bad = msg => { if (prev) prev.innerHTML = `<div class="text-[11px] text-rose-800 font-bold">${msg}</div>`; input.value = ''; };
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return bad('Use a PNG, JPG or WebP image.');
+  if (file.size > SPONSOR_MAX_BYTES) return bad('The image is over 1 MB. Ask for a smaller file.');
+  const url = URL.createObjectURL(file);
+  const im = new Image();
+  im.onload = () => {
+    const w = im.naturalWidth, h = im.naturalHeight;
+    if (w < SPONSOR_W || h < SPONSOR_H) return bad(`The image is ${w} × ${h} px. It needs to be at least ${SPONSOR_W} × ${SPONSOR_H} px.`);
+    if (Math.abs(w / h - SPONSOR_W / SPONSOR_H) > 0.01) return bad(`The image is ${w} × ${h} px, which is not 3 : 1. It needs to be ${SPONSOR_W} × ${SPONSOR_H} px.`);
+    sponsorDraft = { file, url, w, h };
+    if (prev) prev.innerHTML = `<img src="${url}" alt="" class="w-full rounded-xl object-cover" style="aspect-ratio:${SPONSOR_W}/${SPONSOR_H}" /><div class="text-[11px] text-emerald-800 mt-1">${w} × ${h} px · looks right</div>`;
+  };
+  im.onerror = () => bad('Could not read this image.');
+  im.src = url;
+}
+async function submitSponsor(e) {
+  e?.preventDefault?.();
+  if (!isAdminUser() || !sponsorDraft) { showBanner('Choose a banner image first.', 'warn', 4000); return; }
+  const name = String(byId('sp-name')?.value || '').trim();
+  const link = String(byId('sp-link')?.value || '').trim();
+  if (link && !/^https:\/\//i.test(link)) { showBanner('The link must start with https://', 'warn', 4000); return; }
+  const btn = byId('sp-save'); if (btn) btn.disabled = true;
+  const ext = sponsorDraft.file.type === 'image/png' ? 'png' : sponsorDraft.file.type === 'image/webp' ? 'webp' : 'jpg';
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  try {
+    const up = await supabaseClient.storage.from('sponsors').upload(path, sponsorDraft.file, { contentType: sponsorDraft.file.type, upsert: false });
+    if (up.error) throw up.error;
+    const nextSort = sponsorAds.reduce((m, a) => Math.max(m, Number(a.sort) || 0), 0) + 1;
+    const { error } = await supabaseClient.from('sponsor_ads').insert({
+      name, image_path: path, link_url: link || null, alt_text: String(byId('sp-alt')?.value || '').trim() || null,
+      starts_on: byId('sp-start')?.value || null, ends_on: byId('sp-end')?.value || null, sort: nextSort, active: true
+    });
+    if (error) { await supabaseClient.storage.from('sponsors').remove([path]).catch(() => {}); throw error; }
+    sponsorDraft = null;
+    showToast('Banner added.', 'success');
+    await loadSponsors();
+  } catch (err) {
+    showBanner(`Could not add the banner: ${err?.message || err}`, 'warn', 6000);
+  } finally { const b = byId('sp-save'); if (b) b.disabled = false; }
+}
+async function setSponsorActive(id, active) {
+  const { error } = await supabaseClient.from('sponsor_ads').update({ active }).eq('id', id);
+  if (error) { showBanner('Could not change the banner.', 'warn', 4000); return; }
+  loadSponsors();
+}
+async function moveSponsor(id, dir) {
+  const i = sponsorAds.findIndex(a => a.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= sponsorAds.length) return;
+  const a = sponsorAds[i], b = sponsorAds[j];
+  const sa = Number(a.sort) || i, sb = Number(b.sort) || j;
+  const r1 = await supabaseClient.from('sponsor_ads').update({ sort: sb === sa ? sa + dir : sb }).eq('id', a.id);
+  const r2 = await supabaseClient.from('sponsor_ads').update({ sort: sa }).eq('id', b.id);
+  if (r1.error || r2.error) showBanner('Could not change the order.', 'warn', 4000);
+  loadSponsors();
+}
+async function removeSponsor(id) {
+  const ad = sponsorAds.find(a => a.id === id); if (!ad) return;
+  if (!confirm(`Remove the ${ad.name} banner? The image is deleted too.`)) return;
+  const { error } = await supabaseClient.from('sponsor_ads').delete().eq('id', id);
+  if (error) { showBanner('Could not remove the banner.', 'warn', 4000); return; }
+  await supabaseClient.storage.from('sponsors').remove([ad.image_path]).catch(() => {});
+  loadSponsors();
 }
 
 function openPlace(kind, id) {
@@ -17110,7 +17297,8 @@ function feedAutoItems() {
       const n = (perArea.get(r.locality) || 0) + 1; perArea.set(r.locality, n);
       if (r.at >= since && AREA_STEPS.includes(n)) items.push({ type: 'area', at: r.at, area: r.locality, n });
     }
-    if (r.at >= since) items.push({ type: 'rating', at: r.at, name, uid: r.uid, r });
+    // the account's public username; otherwise the reviewer name typed on the rating (already shown with it)
+    if (r.at >= since) items.push({ type: 'rating', at: r.at, name: name || r.reviewer || null, uid: name ? r.uid : null, r });
   });
   // keep the feed readable: at most 30 rating updates
   const ratings = items.filter(i => i.type === 'rating').slice(-30);
@@ -17118,7 +17306,7 @@ function feedAutoItems() {
 }
 function feedItemHtml(it) {
   const time = `<span class="text-[11px] text-audit-muted">${escapeHtml(feedAgo(it.at))}</span>`;
-  const who = (name, uid) => name ? `<button type="button" onclick="openContributor('${escapeAttr(uid)}')" class="font-extrabold text-audit-ink hover:underline" data-no-i18n>${escapeHtml(name)}</button>` : '<span class="font-extrabold text-audit-ink">Someone</span>';
+  const who = (name, uid) => name && uid ? `<button type="button" onclick="openContributor('${escapeAttr(uid)}')" class="font-extrabold text-audit-ink hover:underline" data-no-i18n>${escapeHtml(name)}</button>` : name ? `<span class="font-extrabold text-audit-ink" data-no-i18n>${escapeHtml(name)}</span>` : '<span class="font-extrabold text-audit-ink">Someone</span>';
   const auto = (icon, html) => `<li class="flex gap-3 py-3"><span class="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center text-base shrink-0" aria-hidden="true">${icon}</span><div class="min-w-0 text-sm text-audit-slate">${html} <div>${time}</div></div></li>`;
   if (it.type === 'rating') {
     const r = it.r;
