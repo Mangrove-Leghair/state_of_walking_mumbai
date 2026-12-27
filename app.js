@@ -199,6 +199,31 @@ function isSignedIn() {
   return Boolean(currentAuthSession && currentAuthSession.user);
 }
 
+// ---- Language preference, kept with the account (in its sign-in details) ----
+function accountLangPref() {
+  return isSignedIn() ? (currentAuthSession.user.user_metadata?.lang || null) : null;
+}
+let lastAppliedLangUser = null;
+function applyAccountLang() {
+  const uid = currentUserId(), want = accountLangPref();
+  if (!uid || lastAppliedLangUser === uid) return;
+  lastAppliedLangUser = uid;
+  if (want && window.sowI18n && sowI18n.lang !== want) sowI18n.setLang(want);
+  else if (!want) setTimeout(showLangPrompt, 400); // first sign-in (or older accounts): ask once
+}
+let langSaveTimer = null;
+function saveAccountLang(lang) {
+  if (!isSignedIn() || !isSupabaseReady() || !lang || accountLangPref() === lang) return;
+  clearTimeout(langSaveTimer);
+  langSaveTimer = setTimeout(async () => {
+    try {
+      const { data } = await supabaseClient.auth.updateUser({ data: { lang } });
+      if (data?.user && currentAuthSession) currentAuthSession.user = data.user;
+    } catch (_) {}
+  }, 600);
+}
+window.addEventListener('sow:lang', e => { if (lastAppliedLangUser && lastAppliedLangUser === currentUserId()) saveAccountLang(e.detail); });
+
 function currentUserId() {
   return isSignedIn() ? String(currentAuthSession.user.id) : null;
 }
@@ -433,7 +458,7 @@ function onUsernameInput(inputEl, hintId, currentName) {
   }, 350);
 }
 
-async function signUpWithEmail(username, email, password) {
+async function signUpWithEmail(username, email, password, lang) {
   const name = normalizeUsername(username);
   const problem = usernameProblem(name);
   if (problem) {
@@ -467,7 +492,7 @@ async function signUpWithEmail(username, email, password) {
       password,
       options: {
         // The database turns this into the profile's username (see supabase-setup.sql)
-        data: { username: name, full_name: name },
+        data: { username: name, full_name: name, ...(lang ? { lang } : {}) },
         emailRedirectTo: getAuthRedirectUrl()
       }
     });
@@ -3357,17 +3382,19 @@ function syncModeAndViewVisibility() {
     const onAbout = !isDashboard && ['about', 'privacy', 'terms'].includes(currentView);
     const onLb = !isDashboard && currentView === 'leaderboard';
     setTab(byId('header-info-btn'), onAbout, 'hm-item');
-    setTab(byId('header-leaderboard-btn'), onLb, 'hm-item');
-    byId('header-menu-btn')?.classList.toggle('is-active', onAbout || onLb);
+    setTab(byId('mode-btn-leaderboard'), onLb, 'nav-tab');
+    setTab(byId('header-lb-btn'), onLb, '');
+    byId('header-menu-btn')?.classList.toggle('is-active', onAbout);
     // phone bottom bar
     setTab(byId('bn-map'), isDashboard, 'bn-item');
     setTab(byId('bn-saved'), isSubmissionsCluster, 'bn-item');
     setTab(byId('bn-add'), isAuditTab, 'bn-item bn-add');
     setTab(byId('bn-analytics'), isAnalysis, 'bn-item');
-    setTab(byId('bn-account'), isAccount, 'bn-item');
+    setTab(byId('bn-account'), isAccount || (!isDashboard && currentView === 'admin'), 'bn-item');
 
-    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms', 'leaderboard'];
+    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms', 'leaderboard', 'admin'];
     const viewMap = {
+      admin: byId('view-admin'),
       leaderboard: byId('view-leaderboard'),
       audit: byId('view-audit'),
       analytics: byId('view-analytics'),
@@ -9667,7 +9694,7 @@ function validateParametersComplete(showErrorBanner = true) {
 
 function switchView(viewName) {
   try {
-    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms', 'leaderboard'];
+    const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms', 'leaderboard', 'admin'];
     const nextView = validViews.includes(viewName) ? viewName : 'audit';
     appMode = 'audit';
     currentView = nextView;
@@ -9677,6 +9704,7 @@ function switchView(viewName) {
     if (currentView === 'audit') renderFieldAuditView();
     else if (currentView === 'analytics') renderAnalyticsView();
     else if (currentView === 'leaderboard') renderLeaderboardView();
+    else if (currentView === 'admin') renderAdminView();
     else if (currentView === 'account') renderAccountView();
     else if (currentView === 'saved') {
       syncExportDataPanelState();
@@ -10453,9 +10481,10 @@ async function submitAccountSignUp(event) {
   const name = String(byId('acct-username')?.value || '').trim();
   const email = String(byId('acct-email')?.value || '').trim();
   const password = String(byId('acct-password')?.value || '');
+  const lang = String(byId('acct-lang')?.value || window.sowI18n?.lang || 'en');
   const btn = byId('acct-submit-btn');
   if (btn) { btn.disabled = true; btn.textContent = 'Creating account…'; }
-  const ok = await signUpWithEmail(name, email, password);
+  const ok = await signUpWithEmail(name, email, password, lang);
   if (btn) { btn.disabled = false; btn.textContent = 'Create account'; }
   if (ok && !isSignedIn()) {
     accountAuthTab = 'signin';
@@ -10624,6 +10653,14 @@ function renderAccountView() {
                 class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent" />
               ${passwordToolsHtml('acct-password', isSignup)}
             </div>
+            ${isSignup ? `<div>
+              <label for="acct-lang" class="block text-xs font-bold uppercase tracking-wider text-audit-slate mb-1.5">Language for the site</label>
+              <select id="acct-lang" data-no-i18n onchange="window.sowI18n && sowI18n.setLang(this.value)"
+                class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink focus:outline-none focus:ring-2 focus:ring-audit-accent">
+                ${(window.sowI18n?.LANGS || [{ id: 'en', name: 'English' }]).map(l => `<option value="${l.id}"${l.id === (window.sowI18n?.lang || 'en') ? ' selected' : ''}>${l.name}</option>`).join('')}
+              </select>
+              <div class="mt-1 text-[11px] text-audit-muted">The site opens in this language whenever you sign in. You can change it any time from the menu.</div>
+            </div>` : ''}
             <button id="acct-submit-btn" type="submit"
               class="w-full px-4 py-2.5 rounded-xl text-sm font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition disabled:opacity-60 disabled:cursor-wait">
               ${isSignup ? 'Create account' : 'Sign in'}
@@ -10804,14 +10841,11 @@ function renderAccountView() {
 
     ${buildCertificateCardHtml()}
 
-    ${admin ? `<div id="admin-panel-slot">${buildAdminPanelHtml()}</div>` : ''}
+    ${admin ? `<button type="button" onclick="openAdminTab('overview')" class="w-full text-left bg-white rounded-2xl border-2 border-audit-ink shadow-xs p-4 sm:p-5 flex items-center justify-between gap-3 hover:bg-gray-50"><span><span class="block text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">${isAdminUser() ? 'Admin tools' : 'Moderator tools'}</span><span class="block text-sm sm:text-base font-bold text-audit-ink">Flags, overlaps, neighbourhood names${isAdminUser() ? ' and people' : ''}</span></span><span class="text-xl" aria-hidden="true">→</span></button>` : ''}
   `;
 
   setTimeout(renderCertificatePreview, 0);
-  if (isAdminUser() && adminUsersState === 'idle') loadAdminUsers();
-  if (isAdminUser() && nbSugState === 'idle') loadNbSuggestions();
   if (admin && adminFlagsState === 'idle') loadAdminFlags();
-  if (isAdminUser() && overlapDecisionsState === 'idle') loadOverlapDecisions();
 }
 
 function fmtScore1(v) {
@@ -11490,11 +11524,12 @@ function buildAdminPanelHtml() {
       <div id="admin-user-list" class="divide-y divide-gray-100">${buildAdminUserRowsHtml()}</div>`;
   }
 
-  return `
-    <div class="bg-white rounded-2xl border-2 border-audit-ink shadow-xs p-4 sm:p-5 space-y-4">
+  const tab = ADMIN_TABS.some(t => t.id === adminTab) ? adminTab : 'overview';
+  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, nb: nbSugState === 'ok' ? nbSuggestions.length : 0 };
+  const sections = {
+    overview: `
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
-          <span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Admin tools</span>
           <h3 class="text-sm sm:text-base font-bold text-audit-ink">Manage submissions and people</h3>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -11515,9 +11550,8 @@ function buildAdminPanelHtml() {
         <li>• In <strong>Submissions</strong> you get Edit and Delete on every entry, plus <strong>Jump to Review</strong> (type an ID and press Enter).</li>
         <li>• On the <strong>map</strong>, the road inspector shows a Delete button for whole roads.</li>
         <li>• These rights are enforced by the database, not just this page.</li>
-      </ul>
-
-      <div class="space-y-2">
+      </ul>`,
+    flags: `      <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="text-xs font-extrabold text-audit-ink">Flagged audits${adminFlagsState === 'ok' && adminFlags.length ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${adminFlags.length}</span>` : ''}</div>
           <button type="button" onclick="loadAdminFlags()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
@@ -11525,14 +11559,16 @@ function buildAdminPanelHtml() {
         <div id="admin-flags-slot" class="space-y-2 scroll-mt-24">${buildAdminFlagsHtml()}</div>
       </div>
 
-      <div class="space-y-2">
+`,
+    overlaps: `      <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="text-xs font-extrabold text-audit-ink inline-flex items-center">Overlapping roads${hintIcon('Pairs of rated roads whose lines run along each other on the map. Merge moves one road\'s ratings onto the other; Keep both marks them as different stretches so they are not listed again.')}</div>
         </div>
         <div id="admin-overlaps-slot" class="space-y-2">${buildAdminOverlapsHtml()}</div>
       </div>
 
-      <div class="space-y-2">
+`,
+    nb: `      <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="text-xs font-extrabold text-audit-ink inline-flex items-center gap-1">Neighbourhood names <span id="admin-nb-count" class="${nbSugState === 'ok' && nbSuggestions.length ? '' : 'hidden'} ml-1 px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] tabular-nums">${nbSugState === 'ok' && nbSuggestions.length ? nbSuggestions.length : ''}</span>${hintIcon('New names people typed while rating. Approve adds a name to the list; Merge treats it as an existing name and moves its ratings; Reject leaves it off the list.')}</div>
           <button type="button" onclick="loadNbSuggestions()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
@@ -11540,20 +11576,27 @@ function buildAdminPanelHtml() {
         <div id="admin-nb-slot" class="space-y-2">${buildAdminNbHtml()}</div>
       </div>
 
-      <div class="space-y-2">
+`,
+    people: `      <div class="space-y-2">
         <div class="text-xs font-extrabold text-audit-ink">Users &amp; roles</div>
         ${usersBody}
       </div>
+`
+  };
+  return `
+    <div class="space-y-4">
+      ${adminTabsHtml(ADMIN_TABS, tab, counts)}
+      ${sections[tab]}
     </div>`;
 }
-
 // Moderators: edit tools and the flag queue (no deleting, merging or roles)
 function buildModeratorPanelHtml() {
-  return `
-    <div class="bg-white rounded-2xl border-2 border-violet-600 shadow-xs p-4 sm:p-5 space-y-4">
+  const tab = MOD_TABS.some(t => t.id === adminTab) ? adminTab : 'overview';
+  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0 };
+  const sections = {
+    overview: `
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
-          <span class="text-[11px] font-extrabold uppercase tracking-wider text-violet-700">Moderator tools</span>
           <h3 class="text-sm sm:text-base font-bold text-audit-ink">Fix ratings and work through flags</h3>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -11565,14 +11608,20 @@ function buildModeratorPanelHtml() {
         <li>• You can <strong>edit</strong> any street or junction rating, including redrawing its route, and use <strong>Jump to Review</strong> in Submissions.</li>
         <li>• You can mark flags as fixed or dismiss them. Flags you raise go to the top of the queue for admins.</li>
         <li>• Deleting ratings, merging roads and changing roles stay with admins.</li>
-      </ul>
-      <div class="space-y-2">
+      </ul>`,
+    flags: `      <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="text-xs font-extrabold text-audit-ink">Flagged audits${adminFlagsState === 'ok' && adminFlags.length ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${adminFlags.length}</span>` : ''}</div>
           <button type="button" onclick="loadAdminFlags()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Refresh</button>
         </div>
         <div id="admin-flags-slot" class="space-y-2 scroll-mt-24">${buildAdminFlagsHtml()}</div>
       </div>
+`
+  };
+  return `
+    <div class="space-y-4">
+      ${adminTabsHtml(MOD_TABS, tab, counts)}
+      ${sections[tab]}
     </div>`;
 }
 
@@ -13198,7 +13247,7 @@ function renderSavedRoadsView() {
       `;
     const openFlags = canManage ? (flagCounts.get(subId) || 0) : 0;
     const flagChip = openFlags
-      ? `<button type="button" onclick="switchView('account'); setTimeout(() => byId('admin-flags-slot')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)" class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">${openFlags} flag${openFlags === 1 ? '' : 's'}</button>`
+      ? `<button type="button" onclick="openAdminTab('flags')" class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">${openFlags} flag${openFlags === 1 ? '' : 's'}</button>`
       : '';
     const oldChip = !isRatingCurrent(sub)
       ? '<span class="px-2 py-0.5 rounded-md bg-gray-200 text-audit-slate text-[10px] font-bold" title="Ratings older than two years no longer count towards the map">Over 2 years old · not counted</span>'
@@ -13588,6 +13637,8 @@ function initApp() {
             await loadCurrentUserProfile();
             adminUsersState = 'idle';
           }
+          if (session) applyAccountLang(); else lastAppliedLangUser = null;
+          renderAccountDrawer();
           renderAuthUiState();
           renderRateSigninBanner();
           if (event === 'SIGNED_IN' && prevUser !== currentUserId() && /access_token|code=/.test(window.location.href)) {
@@ -15277,7 +15328,7 @@ function renderJunctionSubmissions() {
       : '';
     const nFlags = flagCounts.get(id) || 0;
     const flagChip = nFlags
-      ? `<button type="button" onclick="switchView('account'); setTimeout(() => byId('admin-flags-slot')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)" class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">${nFlags} flag${nFlags === 1 ? '' : 's'}</button>`
+      ? `<button type="button" onclick="openAdminTab('flags')" class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold">${nFlags} flag${nFlags === 1 ? '' : 's'}</button>`
       : '';
     const oldChip = !isRatingCurrent(r)
       ? '<span class="px-2 py-0.5 rounded-md bg-gray-200 text-audit-slate text-[10px] font-bold" title="Ratings older than two years no longer count towards the map">Over 2 years old · not counted</span>'
@@ -16527,25 +16578,102 @@ async function copyPassword(inputId) {
 }
 
 // ---- Header menu (leaderboard, about, language) ----
-function closeHeaderMenu() {
-  byId('header-menu')?.classList.add('hidden');
-  byId('header-menu-btn')?.setAttribute('aria-expanded', 'false');
+function closeHeaderMenu() { closeAccountDrawer(); }
+
+// ---- Account drawer: slides in from the account button (account, admin tools, about, language) ----
+function renderAccountDrawer() {
+  const who = byId('account-drawer-who'), links = byId('account-drawer-links'), foot = byId('account-drawer-foot');
+  if (!who) return;
+  const item = (icon, label, onclick, extra = '') => `<button type="button" class="hm-item${extra}" onclick="closeAccountDrawer(); ${onclick}">${icon}<span>${label}</span></button>`;
+  const ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const go = v => `guardLeaveAuditForm(() => switchView('${v}'), Boolean(currentSession?.isEditingSavedEntry))`;
+  if (isSignedIn()) {
+    const name = currentUserDisplayName();
+    const role = isAdminUser() ? 'Admin' : isModeratorUser() ? 'Moderator' : 'Contributor';
+    who.innerHTML = `<div class="flex items-center gap-3 rounded-2xl bg-audit-ink text-white px-3.5 py-3">
+        <span class="w-11 h-11 rounded-full bg-audit-accent text-audit-ink flex items-center justify-center text-lg font-extrabold shrink-0" aria-hidden="true">${escapeHtml((name.trim()[0] || 'U').toUpperCase())}</span>
+        <span class="min-w-0"><span class="block text-sm font-extrabold truncate" data-no-i18n>${escapeHtml(name)}</span><span class="block text-[11px] text-audit-accent font-bold">${role}</span></span>
+      </div>`;
+    const flags = canModerate() && adminFlagsState === 'ok' && adminFlags.length ? `<span class="ml-auto px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${adminFlags.length}</span>` : '';
+    links.innerHTML = item(ic('<path d="M12 20V10M18 20V4M6 20v-4"></path>'), 'My contributions', go('account'), currentView === 'account' && appMode !== 'dashboard' ? ' is-active' : '')
+      + (canModerate() ? `<button type="button" class="hm-item${currentView === 'admin' && appMode !== 'dashboard' ? ' is-active' : ''}" onclick="closeAccountDrawer(); openAdminTab()">${ic('<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"></path><path d="M9 12l2 2 4-4"></path>')}<span>${isAdminUser() ? 'Admin tools' : 'Moderator tools'}</span>${flags}</button>` : '');
+    foot.innerHTML = `<button type="button" onclick="closeAccountDrawer(); signOutCurrentUser()" class="w-full px-4 py-2.5 rounded-xl border border-audit-line text-sm font-extrabold text-audit-ink hover:bg-gray-50">Sign out</button>`;
+  } else {
+    who.innerHTML = `<div class="rounded-2xl bg-audit-ink text-white px-4 py-4">
+        <div class="text-sm font-extrabold">Sign in to track what you contribute</div>
+        <p class="text-[11px] text-white/70 mt-1">Count your roads and kilometres, earn milestones and appear on the leaderboard.</p>
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <button type="button" onclick="closeAccountDrawer(); accountAuthTab = 'signin'; ${go('account')}" class="px-3 py-2 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold">Sign in</button>
+          <button type="button" onclick="closeAccountDrawer(); accountAuthTab = 'signup'; ${go('account')}" class="px-3 py-2 rounded-xl bg-white/10 border border-white/25 text-white text-xs font-extrabold">Create account</button>
+        </div>
+      </div>`;
+    links.innerHTML = '';
+    foot.innerHTML = '';
+  }
+  const about = byId('header-info-btn');
+  if (about) about.classList.toggle('is-active', appMode !== 'dashboard' && ['about', 'privacy', 'terms'].includes(currentView));
+  refreshInstallButton();
 }
-function toggleHeaderMenu() {
-  const menu = byId('header-menu');
-  if (!menu) return;
-  const open = menu.classList.contains('hidden');
-  menu.classList.toggle('hidden', !open);
-  byId('header-menu-btn')?.setAttribute('aria-expanded', String(open));
-  if (open) setTimeout(() => menu.querySelector('.hm-item')?.focus(), 0);
+function openAccountDrawer() {
+  const w = byId('account-drawer-wrap'); if (!w) return;
+  renderAccountDrawer();
+  w.classList.remove('hidden'); w.setAttribute('aria-hidden', 'false');
+  byId('header-account-btn')?.setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => { w.classList.add('is-open'); setTimeout(() => w.querySelector('#account-drawer button')?.focus(), 60); });
 }
-document.addEventListener('click', e => {
-  if (!e.target.closest) return;
-  if (e.target.closest('#header-menu-btn')) { toggleHeaderMenu(); return; }
-  if (e.target.closest('#lang-menu [data-lang]')) { setTimeout(closeHeaderMenu, 120); return; }
-  if (!e.target.closest('#header-menu')) closeHeaderMenu();
-});
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !byId('header-menu')?.classList.contains('hidden')) { closeHeaderMenu(); byId('header-menu-btn')?.focus(); } });
+function closeAccountDrawer() {
+  const w = byId('account-drawer-wrap'); if (!w || w.classList.contains('hidden')) return;
+  w.classList.remove('is-open'); w.setAttribute('aria-hidden', 'true');
+  byId('header-account-btn')?.setAttribute('aria-expanded', 'false');
+  setTimeout(() => w.classList.add('hidden'), 220);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !byId('lang-prompt')?.classList.contains('hidden')) { chooseAccountLang(window.sowI18n?.lang || 'en'); return; } if (e.key === 'Escape' && !byId('account-drawer-wrap')?.classList.contains('hidden')) { closeAccountDrawer(); byId('header-account-btn')?.focus(); } });
+window.addEventListener('sow:lang', () => { if (!byId('account-drawer-wrap')?.classList.contains('hidden')) renderAccountDrawer(); });
+
+// ---- Admin tools page (admins and moderators) ----
+const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'people', label: 'People & roles' }];
+const MOD_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'flags', label: 'Flags', count: 'flags' }];
+let adminTab = 'overview';
+function adminTabsHtml(tabs, active, counts) {
+  return `<div class="flex items-center justify-between gap-3 flex-wrap">
+      <h2 class="text-lg sm:text-xl font-extrabold text-audit-ink">${isAdminUser() ? 'Admin tools' : 'Moderator tools'}</h2>
+    </div>
+    <div class="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1" role="tablist" aria-label="Admin sections">${tabs.map(t => {
+      const n = t.count ? counts[t.count] : 0;
+      return `<button type="button" role="tab" aria-selected="${t.id === active}" onclick="setAdminTab('${t.id}')" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border ${t.id === active ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-ink border-audit-line hover:bg-gray-50'}">${t.label}${n ? `<span class="px-1.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${n}</span>` : ''}</button>`;
+    }).join('')}</div>`;
+}
+function setAdminTab(tab) { adminTab = tab; refreshAdminPanel(); }
+function openAdminTab(tab) {
+  if (tab) adminTab = tab;
+  guardLeaveAuditForm(() => switchView('admin'), Boolean(currentSession?.isEditingSavedEntry));
+}
+function renderAdminView() {
+  const box = byId('admin-view-container'); if (!box) return;
+  if (!canModerate()) {
+    box.innerHTML = `<div class="bg-white rounded-2xl border border-audit-line p-5 text-sm text-audit-slate">Admin tools are only for approved admins and moderators. <button type="button" onclick="switchView('account')" class="font-bold text-audit-ink underline">Go to your account</button></div>`;
+    return;
+  }
+  box.innerHTML = `<div id="admin-panel-slot">${buildAdminPanelHtml()}</div>`;
+  if (adminFlagsState === 'idle') loadAdminFlags();
+  if (isAdminUser() && adminUsersState === 'idle') loadAdminUsers();
+  if (isAdminUser() && nbSugState === 'idle') loadNbSuggestions();
+  if (isAdminUser() && overlapDecisionsState === 'idle') loadOverlapDecisions();
+}
+
+// ---- First sign-in: ask which language to use ----
+function showLangPrompt() {
+  const box = byId('lang-prompt'), opts = byId('lang-prompt-opts');
+  if (!box || !opts || !window.sowI18n) return;
+  opts.innerHTML = sowI18n.LANGS.map(l => `<button type="button" onclick="chooseAccountLang('${l.id}')" lang="${l.id}" class="flex items-center gap-3 w-full px-4 py-3 rounded-xl border text-left ${l.id === sowI18n.lang ? 'border-audit-ink bg-audit-accent/20' : 'border-audit-line hover:bg-gray-50'}"><span class="w-9 h-9 rounded-full ${l.id === sowI18n.lang ? 'bg-audit-accent' : 'bg-gray-100'} flex items-center justify-center text-xs font-extrabold">${l.short}</span><span class="text-sm font-extrabold text-audit-ink">${l.name}</span></button>`).join('');
+  box.classList.remove('hidden');
+  setTimeout(() => opts.querySelector('button')?.focus(), 30);
+}
+function chooseAccountLang(id) {
+  byId('lang-prompt')?.classList.add('hidden');
+  if (window.sowI18n && sowI18n.lang !== id) sowI18n.setLang(id);
+  saveAccountLang(id);
+}
 
 // ---- Road, junction and neighbourhood names in Marathi and Hindi ----
 // Names come from OpenStreetMap's name:mr and name:hi tags, looked up once per name and kept in
@@ -16668,3 +16796,47 @@ function applyLocalNames(cache) {
   window.sowI18n.addNames(out);
 }
 window.addEventListener('sow:lang', () => { applyLocalNames(); refreshLocalNames(); });
+
+
+// =======================================================================
+// ADD TO HOME SCREEN (Android, iPhone and iPad, and desktop Chrome / Edge)
+// =======================================================================
+let deferredInstallPrompt = null;
+const isStandaloneApp = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+function refreshInstallButton() {
+  const b = byId('header-install-btn');
+  if (b) b.classList.toggle('hidden', isStandaloneApp());
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstallPrompt = e; refreshInstallButton(); });
+window.addEventListener('appinstalled', () => { deferredInstallPrompt = null; refreshInstallButton(); showToast('Added to your home screen.', 'success'); });
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}
+document.addEventListener('DOMContentLoaded', refreshInstallButton);
+
+async function installWebApp() {
+  if (isStandaloneApp()) { showToast('You are already using the app.', 'info'); return; }
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    try { await deferredInstallPrompt.userChoice; } catch (_) {}
+    deferredInstallPrompt = null;
+    return;
+  }
+  showInstallHelp();
+}
+function showInstallHelp() {
+  const ua = navigator.userAgent || '';
+  const iOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/.test(ua);
+  const inApp = /FBAN|FBAV|Instagram|Line\/|WhatsApp|wv\)/.test(ua);
+  const shareIcon = '<svg class="inline w-4 h-4 -mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5M5 12v8h14v-8"></path></svg>';
+  const step = (n, html) => `<div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0">${n}</span><span>${html}</span></div>`;
+  let html;
+  if (inApp) html = step(1, 'Open this page in your phone browser (Chrome on Android, Safari on iPhone) using the ⋮ or ⋯ menu.') + step(2, 'Then choose Add to home screen from the browser menu.');
+  else if (iOS) html = step(1, `<span>Tap the Share button</span> ${shareIcon} <span>at the bottom or top of Safari.</span>`) + step(2, 'Scroll down and tap Add to Home Screen.') + step(3, 'Tap Add.');
+  else if (android) html = step(1, 'Tap the ⋮ menu at the top right of Chrome.') + step(2, 'Tap Add to home screen or Install app.') + step(3, 'Tap Install.');
+  else html = step(1, 'In Chrome or Edge, click the install icon at the right end of the address bar, or open the ⋮ menu and choose Install.') + step(2, 'On a phone, open this site and use Add to home screen in your browser.');
+  const box = byId('install-steps'); if (box) box.innerHTML = html;
+  byId('install-modal')?.classList.remove('hidden');
+}
+function closeInstallHelp() { byId('install-modal')?.classList.add('hidden'); }

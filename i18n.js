@@ -235,11 +235,35 @@
   // Language buttons: in the header, in the ☰ menu and in the welcome popup (any [data-lang-options])
   const SHORT = { en: 'EN', mr: 'मरा', hi: 'हिं' };
   function renderSwitcher() {
-    document.querySelectorAll('[data-lang-options], #lang-menu').forEach(box => {
+    // In the header: one circle showing the current language; tapping it opens the three choices.
+    const quick = document.getElementById('lang-quick');
+    if (quick) {
+      const cur = LANGS.find(l => l.id === lang);
+      quick.innerHTML = `<button type="button" class="lang-circle" aria-haspopup="true" aria-expanded="false" aria-label="Language / भाषा: ${cur.name}" title="${cur.name}" lang="${lang}">${SHORT[lang]}</button>
+        <div class="lang-pop" role="radiogroup" aria-label="Language / भाषा" hidden>${LANGS.map(l => `<button type="button" role="radio" aria-checked="${l.id === lang}" data-lang="${l.id}" lang="${l.id}" class="lang-pick${l.id === lang ? ' is-on' : ''}"><span class="lang-pick-short">${SHORT[l.id]}</span><span>${l.name}</span></button>`).join('')}</div>`;
+    }
+    document.querySelectorAll('[data-lang-options]:not(#lang-quick), #lang-menu').forEach(box => {
       box.innerHTML = LANGS.map(l => `<button type="button" role="radio" aria-checked="${l.id === lang}" data-lang="${l.id}" lang="${l.id}" title="${l.name}"
         class="lang-opt${l.id === lang ? ' is-on' : ''}"><span class="lang-long">${l.name}</span><span class="lang-short" aria-hidden="true">${SHORT[l.id]}</span></button>`).join('');
     });
   }
+  function closeQuick() {
+    const q = document.getElementById('lang-quick'); if (!q) return;
+    const pop = q.querySelector('.lang-pop'), b = q.querySelector('.lang-circle');
+    if (pop) pop.hidden = true; if (b) b.setAttribute('aria-expanded', 'false');
+  }
+  document.addEventListener('click', e => {
+    const circle = e.target.closest && e.target.closest('#lang-quick .lang-circle');
+    if (circle) {
+      const pop = circle.parentNode.querySelector('.lang-pop');
+      const open = pop.hidden;
+      pop.hidden = !open; circle.setAttribute('aria-expanded', String(open));
+      if (open) (pop.querySelector('.is-on') || pop.querySelector('button'))?.focus();
+      return;
+    }
+    if (!(e.target.closest && e.target.closest('#lang-quick'))) closeQuick();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQuick(); });
   document.addEventListener('click', e => {
     const opt = e.target.closest && e.target.closest('[data-lang-options] [data-lang], #lang-menu [data-lang]');
     if (opt) setLang(opt.dataset.lang);
