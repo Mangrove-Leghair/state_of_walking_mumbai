@@ -11764,6 +11764,7 @@ function renderLeaderboardView() {
       </div>
       <div id="lb-champs-slot" class="lg:col-span-5">${lbChampionsHtml()}</div>
       <div id="lb-needs-slot" class="lg:col-span-5">${lbNeedsHtml()}</div>
+      <div class="lg:col-span-5">${lbSponsorHtml()}</div>
     </div>`;
   drawContributorMap();
   if (feedState === 'idle') loadFeed();
@@ -17033,6 +17034,15 @@ function lbNeedsHtml() {
         </li>`).join('')}</ul>` : ''}
       ${none.length ? `<div class="rounded-xl bg-gray-50 px-3 py-2.5 text-xs text-audit-slate"><strong class="text-audit-ink">${none.length} neighbourhoods have no ratings yet</strong>, such as <span data-no-i18n>${pick.map(escapeHtml).join(', ')}</span>. <button type="button" onclick="switchAppMode('audit'); maybeAskRateKind();" class="font-bold text-audit-ink underline">Be the first</button></div>` : ''}
     </div>`;
+}
+
+// A space for a sponsor's advertisement on the leaderboard page
+function lbSponsorHtml() {
+  return `<a href="mailto:info@walkingproject.org?subject=${encodeURIComponent('Sponsoring Mumbai State of Walking')}" class="block rounded-2xl border-2 border-dashed border-gray-300 bg-white/60 hover:bg-white hover:border-audit-ink transition px-5 py-8 text-center">
+      <span class="block text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Your ad here</span>
+      <span class="block mt-1 text-base sm:text-lg font-extrabold text-audit-ink">Sponsor us by having your advertisement run here</span>
+      <span class="block mt-1 text-xs text-audit-slate">Write to info@walkingproject.org</span>
+    </a>`;
 }
 
 function openPlace(kind, id) {

@@ -2625,5 +2625,11 @@ window.SOW_I18N.hi = {
   "Could not send the report.": "रिपोर्ट भेजी नहीं जा सकी।",
   "Could not change the post.": "पोस्ट बदली नहीं जा सकी।",
   "Delete this post? This cannot be undone.": "यह पोस्ट हटाएँ? इसे वापस नहीं किया जा सकता।",
-  "Why are you reporting this post? (optional)": "आप यह पोस्ट क्यों रिपोर्ट कर रहे हैं? (वैकल्पिक)"
+  "Why are you reporting this post? (optional)": "आप यह पोस्ट क्यों रिपोर्ट कर रहे हैं? (वैकल्पिक)",
+  "Mumbai State of Walking is about public roads, not people. We do not run ads or sell anything. This page explains the little we do store and why.": "Mumbai State of Walking सार्वजनिक सड़कों के बारे में है, लोगों के बारे में नहीं। हम विज्ञापन नहीं दिखाते और कुछ नहीं बेचते। हम जो थोड़ी जानकारी रखते हैं और क्यों, यह पेज बताता है।",
+  "There is no advertising. We use Google Analytics, through Google Tag Manager, to count visits and see which pages are used.": "कोई विज्ञापन नहीं है। विज़िट गिनने और कौन-से पेज इस्तेमाल होते हैं यह देखने के लिए हम Google Tag Manager के ज़रिए Google Analytics इस्तेमाल करते हैं।",
+  "Google Analytics, loaded through Google Tag Manager, sets its own cookies to count visits and see how pages are used. Google receives your IP address, browser details and the pages you open, and handles them under its own privacy policy. We see only totals, not who you are. You can block it with your browser's privacy settings or an ad blocker; the site works the same without it.": "Google Tag Manager से लोड होने वाला Google Analytics विज़िट गिनने और पेज कैसे इस्तेमाल होते हैं यह देखने के लिए अपनी कुकीज़ रखता है। Google को आपका IP पता, ब्राउज़र की जानकारी और आपके खोले पेज मिलते हैं, और वह उन्हें अपनी गोपनीयता नीति के तहत संभालता है। हमें सिर्फ़ कुल आँकड़े दिखते हैं, आप कौन हैं यह नहीं। ब्राउज़र की गोपनीयता सेटिंग या ऐड ब्लॉकर से आप इसे रोक सकते हैं; इसके बिना भी साइट वैसे ही चलती है।",
+  "Your ad here": "आपका विज्ञापन यहाँ",
+  "Sponsor us by having your advertisement run here": "अपना विज्ञापन यहाँ चलाकर हमें प्रायोजित करें",
+  "Write to info@walkingproject.org": "info@walkingproject.org पर लिखें"
 };

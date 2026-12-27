@@ -2625,5 +2625,11 @@ window.SOW_I18N.mr = {
   "Could not send the report.": "रिपोर्ट पाठवता आला नाही.",
   "Could not change the post.": "पोस्ट बदलता आली नाही.",
   "Delete this post? This cannot be undone.": "ही पोस्ट हटवायची? हे परत करता येणार नाही.",
-  "Why are you reporting this post? (optional)": "तुम्ही ही पोस्ट का रिपोर्ट करत आहात? (ऐच्छिक)"
+  "Why are you reporting this post? (optional)": "तुम्ही ही पोस्ट का रिपोर्ट करत आहात? (ऐच्छिक)",
+  "Mumbai State of Walking is about public roads, not people. We do not run ads or sell anything. This page explains the little we do store and why.": "Mumbai State of Walking सार्वजनिक रस्त्यांबद्दल आहे, लोकांबद्दल नाही. आम्ही जाहिराती दाखवत नाही आणि काहीही विकत नाही. आम्ही थोडी माहिती का आणि कोणती साठवतो ते हे पान सांगते.",
+  "There is no advertising. We use Google Analytics, through Google Tag Manager, to count visits and see which pages are used.": "जाहिराती नाहीत. भेटी मोजण्यासाठी आणि कोणती पाने वापरली जातात हे पाहण्यासाठी आम्ही Google Tag Manager द्वारे Google Analytics वापरतो.",
+  "Google Analytics, loaded through Google Tag Manager, sets its own cookies to count visits and see how pages are used. Google receives your IP address, browser details and the pages you open, and handles them under its own privacy policy. We see only totals, not who you are. You can block it with your browser's privacy settings or an ad blocker; the site works the same without it.": "Google Tag Manager द्वारे लोड होणारे Google Analytics भेटी मोजण्यासाठी आणि पाने कशी वापरली जातात हे पाहण्यासाठी स्वतःच्या कुकीज ठेवते. Google ला तुमचा IP पत्ता, ब्राउझरची माहिती आणि तुम्ही उघडलेली पाने मिळतात, आणि ते त्याच्या स्वतःच्या गोपनीयता धोरणानुसार हाताळते. आम्हाला फक्त एकूण आकडे दिसतात, तुम्ही कोण आहात ते नाही. ब्राउझरच्या गोपनीयता सेटिंग्जने किंवा ॲड ब्लॉकरने तुम्ही ते थांबवू शकता; त्याशिवायही साइट तशीच चालते.",
+  "Your ad here": "तुमची जाहिरात इथे",
+  "Sponsor us by having your advertisement run here": "तुमची जाहिरात इथे देऊन आम्हाला प्रायोजित करा",
+  "Write to info@walkingproject.org": "info@walkingproject.org वर लिहा"
 };
