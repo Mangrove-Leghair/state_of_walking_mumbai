@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.05 · 27 December 2026
+
+- **Map hint:** after the "Tap a road to see its rating" hint, a second hint shows "Press and hold the map to rate a spot" (on a computer, "Right-click the map to rate a spot"). It goes away once someone uses it or closes it.
+
 ## v1.04 · 27 December 2026
 
 - **Phones:** the Account button is gone from the bottom bar, which is now Map, Rate and Analysis. Account, admin tools, About, language and Add to home screen are in the menu at the top right.

@@ -2662,5 +2662,7 @@ window.SOW_I18N.hi = {
   "Like a wide, flat speed breaker": "चौड़े, सपाट स्पीड ब्रेकर जैसा",
   "Humps just before the zebra": "ज़ेब्रा से ठीक पहले गतिरोधक",
   "Footpath juts out at the corner, or lanes narrow": "कोने पर फ़ुटपाथ आगे निकला, या लेन संकरी",
-  "Kerb extensions: road narrows at crossings": "कर्ब एक्सटेंशन: क्रॉसिंग पर सड़क संकरी होती है"
+  "Kerb extensions: road narrows at crossings": "कर्ब एक्सटेंशन: क्रॉसिंग पर सड़क संकरी होती है",
+  "Press and hold the map to rate a spot": "किसी जगह को रेट करने के लिए नक्शा दबाकर रखें",
+  "Right-click the map to rate a spot": "किसी जगह को रेट करने के लिए नक्शे पर राइट-क्लिक करें"
 };

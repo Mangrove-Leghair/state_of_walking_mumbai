@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.04';
+const SITE_VERSION = '1.05';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -4299,9 +4299,10 @@ function closeWelcome() {
 
 function maybeShowRoadTapHint() {
   const hint = byId('road-tap-hint');
-  if (!hint || storageFlag(ROAD_HINT_KEY)) return;
+  if (!hint || storageFlag(ROAD_HINT_KEY)) { maybeShowHoldHint(); return; }
   hint.classList.remove('hidden');
   hint.classList.add('flex');
+  maybeShowHoldHint();   // computers don't show the road hint, so they get this one straight away
 }
 
 function dismissRoadTapHint() {
@@ -4310,6 +4311,26 @@ function dismissRoadTapHint() {
   hint.classList.add('hidden');
   hint.classList.remove('flex');
   storageFlag(ROAD_HINT_KEY, true);
+  // Once they know how to look at a road, show how to add a rating (after a short pause)
+  setTimeout(maybeShowHoldHint, 12000);
+}
+
+// ---- Second hint: press and hold (right-click on a computer) to rate a spot ----
+const HOLD_HINT_KEY = 'sow_hold_hint_done';
+function maybeShowHoldHint() {
+  const hint = byId('hold-rate-hint');
+  if (!hint || storageFlag(HOLD_HINT_KEY) || appMode !== 'dashboard') return;
+  const phone = window.matchMedia && window.matchMedia('(max-width: 639px)').matches;
+  if (phone && (!storageFlag(ROAD_HINT_KEY) || !byId('road-tap-hint')?.classList.contains('hidden'))) return;  // phones: only after the "tap a road" hint
+  hint.classList.remove('hidden');
+  hint.classList.add('flex');
+}
+function dismissHoldHint() {
+  const hint = byId('hold-rate-hint');
+  storageFlag(HOLD_HINT_KEY, true);
+  if (!hint) return;
+  hint.classList.add('hidden');
+  hint.classList.remove('flex');
 }
 
 // ---- Contextual hints ("i" buttons) ----
@@ -17784,6 +17805,7 @@ function setupMapTapCounter() {
     const latlng = leafletMap.containerPointToLatLng([clientX - r.left, clientY - r.top]);
     firedAt = Date.now();
     try { if (navigator.vibrate) navigator.vibrate(15); } catch (_) {}
+    dismissHoldHint();
     offerRatingAt(latlng);
   };
   const begin = (x, y, target) => {
