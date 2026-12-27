@@ -11941,8 +11941,8 @@ function refreshLeaderboardCard() {
 }
 function renderLbTabs() {
   const onRatings = currentView === 'saved';
-  const btn = (label, active, on) => `<button type="button" role="tab" aria-selected="${active}" onclick="${on}" class="px-4 py-2 rounded-xl text-sm font-extrabold transition ${active ? 'bg-audit-ink text-audit-accent' : 'text-audit-ink hover:bg-gray-100'}">${label}</button>`;
-  const html = `<div role="tablist" aria-label="Leaderboard" class="inline-flex gap-1 p-1 rounded-2xl bg-white border border-audit-line shadow-xs">
+  const btn = (label, active, on) => `<button type="button" role="tab" aria-selected="${active}" onclick="${on}" class="flex-1 sm:flex-none px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap transition ${active ? 'bg-audit-ink text-audit-accent' : 'text-audit-slate hover:text-audit-ink'}">${label}</button>`;
+  const html = `<div role="tablist" aria-label="Leaderboard" class="flex sm:inline-flex gap-0.5 p-0.5 rounded-full bg-gray-100">
       ${btn('Rankings and feed', !onRatings, "guardLeaveAuditForm(() => switchView('leaderboard'), Boolean(currentSession?.isEditingSavedEntry))")}
       ${btn('All ratings', onRatings, 'guardLeaveAuditForm(() => openSavedTabFromHeader())')}
     </div>`;
