@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.19
+
+- **New link preview card** (what WhatsApp and other apps show for a link to the site): the map of the whole Mumbai region fills the picture, with all of MMR shown alike. A white card holds the logo, then "Mumbai State of Walking" with "State of Walking" on one line, and a yellow "Dashboard" tag. The question, the "Rate a street or junction near you" button and the web address sit below, and the Walking Project logo is at the top right.
+
 ## v1.18
 
 - **Walking feed stays the same size:** the box shows 10 posts and updates, and the rest scroll inside it, instead of making the leaderboard page longer and longer. "Show older" loads more inside the box, and a refresh keeps your place.
