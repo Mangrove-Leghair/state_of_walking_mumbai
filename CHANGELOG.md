@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.16
+
+- **Press and hold a street or junction to start rating:** the map hint now says so. Holding on a road that is already rated offers "Rate this stretch" (its details filled in, as with the side panel), or a different stretch starting there. Holding on a rated junction offers to rate that junction. Holding anywhere else works as before: a street starting there, or a junction there.
+
 ## v1.15
 
 - **Where do people cross:** "No crossing on this stretch" is now "No crossing takes place on this stretch".

@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.15';
+const SITE_VERSION = '1.16';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -4304,7 +4304,7 @@ function renderNothingSelectedInspector() {
   try { setEnglishSubtitle(''); } catch (_) {}
   if (contentEl) contentEl.innerHTML = `<div class="py-6 text-center space-y-2">
       <div class="text-sm font-bold text-audit-ink">Tap a street or junction on the map</div>
-      <p class="text-xs text-audit-muted">Its scores and ratings show here. Press and hold anywhere on the map to rate a spot.</p>
+      <p class="text-xs text-audit-muted">Its scores and ratings show here. Press and hold a street or junction on the map to start rating.</p>
     </div>`;
 }
 
@@ -18273,7 +18273,7 @@ function setupMapTapCounter() {
   const el = leafletMap.getContainer();
   const HOLD_MS = 550, MOVE_PX = 10;
   let timer = null, start = null, firedAt = 0;
-  const onFeature = t => t && t.closest && t.closest('.leaflet-marker-icon, .leaflet-interactive, .leaflet-popup, .leaflet-control, .jn-icon-wrap');
+  const onFeature = t => t && t.closest && t.closest('.leaflet-popup, .leaflet-control');
   const cancel = () => { clearTimeout(timer); timer = null; start = null; };
   const fireAt = (clientX, clientY) => {
     const r = el.getBoundingClientRect();
@@ -18309,10 +18309,49 @@ function setupMapTapCounter() {
   // The click that ends a hold must not reach the map (it would close the box straight away)
   el.addEventListener('click', e => { if (Date.now() - firedAt < 900 && !(e.target.closest && e.target.closest('.leaflet-popup'))) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
+// What is under a held spot: a rated junction within ~22 px, else a rated road within ~16 px
+function ratedThingAt(lat, lng) {
+  if (!leafletMap) return {};
+  const here = leafletMap.latLngToContainerPoint([lat, lng]);
+  const px = ll => leafletMap.latLngToContainerPoint([ll.lat, ll.lng]);
+  let junction = null, jd = 22;
+  (typeof allJunctions !== 'undefined' ? allJunctions : []).forEach(j => {
+    if (!j.point) return;
+    const d = px(j.point).distanceTo(here);
+    if (d < jd) { jd = d; junction = j; }
+  });
+  if (junction) return { junction };
+  let seg = null, sd = 16;
+  (allSegments || []).forEach(sg => {
+    segmentLines(sg).forEach(line => {
+      for (let i = 1; i < line.length; i++) {
+        const a = px(line[i - 1]), b = px(line[i]);
+        const abx = b.x - a.x, aby = b.y - a.y, len2 = abx * abx + aby * aby || 1;
+        const t = Math.max(0, Math.min(1, ((here.x - a.x) * abx + (here.y - a.y) * aby) / len2));
+        const d = Math.hypot(here.x - (a.x + t * abx), here.y - (a.y + t * aby));
+        if (d < sd) { sd = d; seg = sg; }
+      }
+    });
+  });
+  return seg ? { seg } : {};
+}
+function startRatingExisting(kind, id) {
+  leafletMap?.closePopup();
+  const busy = hasUnsavedAuditChanges() || (rateKind === 'junction' && jnDirty) || Boolean(currentSession?.isEditingSavedEntry);
+  if (busy) {
+    switchAppMode('audit');
+    showBanner('You have a rating in progress. Finish or clear it first, then press and hold on the map again.', 'warn', 6000);
+    return;
+  }
+  if (kind === 'junction') rateExistingJunction(Number(id));
+  else addRatingForRoadFromInspector(String(id));
+}
+
 function offerRatingAt(latlng) {
   if (!leafletMap || !window.L) return;
   const lat = Number(latlng.lat), lng = Number(latlng.lng);
-  const area = (() => { try { return nearestRoadLocality({ lat, lng }) || ''; } catch (_) { return ''; } })();
+  const hit = (() => { try { return ratedThingAt(lat, lng); } catch (_) { return {}; } })();
+  const area = (() => { try { return (hit.seg && hit.seg.locality) || nearestRoadLocality({ lat, lng }) || ''; } catch (_) { return ''; } })();
   const opt = (kind, icon, title, sub) => `<button type="button" onclick="startRatingAt('${kind}', ${lat}, ${lng})" class="spot-opt group w-full flex items-center gap-3 text-left rounded-xl border border-audit-line bg-white px-3 py-2.5 hover:border-audit-ink hover:bg-audit-accent/10 transition">
       <span class="w-9 h-9 rounded-xl bg-audit-accent text-audit-ink flex items-center justify-center shrink-0">${icon}</span>
       <span class="min-w-0 flex-1"><span class="block text-[13px] leading-5 font-extrabold text-audit-ink">${title}</span><span class="block text-[11px] leading-4 text-audit-muted">${sub}</span></span>
@@ -18320,6 +18359,11 @@ function offerRatingAt(latlng) {
     </button>`;
   const streetIcon = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3L5 21M16 3l3 18M12 4v3M12 10.5v3M12 17v3"></path></svg>';
   const jnIcon = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18M3 12h18"></path><circle cx="12" cy="12" r="3.2" fill="#FDC700" stroke="currentColor"></circle></svg>';
+  const optExisting = (kind, id, icon, title, sub) => `<button type="button" onclick="startRatingExisting('${kind}', '${escapeAttr(String(id))}')" class="spot-opt group w-full flex items-center gap-3 text-left rounded-xl border-2 border-audit-ink bg-audit-accent/15 px-3 py-2.5 hover:bg-audit-accent/30 transition">
+      <span class="w-9 h-9 rounded-xl bg-audit-ink text-audit-accent flex items-center justify-center shrink-0">${icon}</span>
+      <span class="min-w-0 flex-1"><span class="block text-[13px] leading-5 font-extrabold text-audit-ink truncate">${title}</span><span class="block text-[11px] leading-4 text-audit-muted">${sub}</span></span>
+      <svg class="w-4 h-4 text-audit-ink shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+    </button>`;
   const html = `<div class="spot-card">
       <div class="flex items-center gap-2.5 pr-6">
         <span class="w-8 h-8 rounded-full bg-audit-ink text-audit-accent flex items-center justify-center shrink-0" aria-hidden="true"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"></path></svg></span>
@@ -18327,8 +18371,10 @@ function offerRatingAt(latlng) {
           <div class="text-[11px] text-audit-muted truncate"${area ? ' data-no-i18n' : ''}>${area ? escapeHtml(area) : 'What would you like to rate here?'}</div></div>
       </div>
       <div class="mt-3 space-y-2">
-        ${opt('street', streetIcon, 'A street starting here', 'This is your start point; then tap where you stopped.')}
-        ${opt('junction', jnIcon, 'A junction here', 'The junction pin goes on this spot.')}
+        ${hit.junction ? optExisting('junction', hit.junction.junctionId, jnIcon, `<span data-no-i18n>${escapeHtml(hit.junction.name)}</span>`, 'Rate this junction') : ''}
+        ${hit.seg ? optExisting('street', hit.seg.id, streetIcon, `<span data-no-i18n>${escapeHtml(hit.seg.roadName)}</span>`, 'Rate this stretch, as it is on the map') : ''}
+        ${opt('street', streetIcon, hit.seg ? 'A different stretch starting here' : 'A street starting here', 'This is your start point; then tap where you stopped.')}
+        ${hit.junction ? '' : opt('junction', jnIcon, 'A junction here', 'The junction pin goes on this spot.')}
       </div>
     </div>`;
   window.L.popup({ closeButton: true, autoPan: true, maxWidth: 320, minWidth: 290, className: 'spot-popup' }).setLatLng([lat, lng]).setContent(html).openOn(leafletMap);

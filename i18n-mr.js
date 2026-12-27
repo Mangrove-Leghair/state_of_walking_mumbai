@@ -2726,4 +2726,9 @@ window.SOW_I18N.mr = {
   "Describe zebras, signals, how far the nearest crossing is, places to stop in the middle, footbridges, and whether drivers stop...": "झेब्रा, सिग्नल, जवळची ओलांडण्याची जागा किती दूर, मध्ये थांबण्याच्या जागा, पादचारी पूल, आणि चालक थांबतात का ते लिहा...",
   "No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a safe place to stop in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.": "इथे चौक नाही: मधल्या भागातील ओलांडण्या रेट करा. झेब्रा, सिग्नल किंवा उंचावलेली ओलांडणी, दुभाजकात थांबण्याची सुरक्षित जागा, आणि चालक थांबतात का ते पाहा. लोक जिथे जमेल तिथे, दुभाजकातील फटीतून किंवा उभ्या गाड्यांमधून ओलांडत असतील तर कमी गुण द्या.",
   "Only 1 rating of each footpath so far.": "आतापर्यंत प्रत्येक फूटपाथचे फक्त 1 रेटिंग.",
+  "Press and hold a street or junction on the map to start rating": "रेटिंग सुरू करण्यासाठी नकाशावरील रस्ता किंवा चौक दाबून ठेवा",
+  "Press and hold or right-click a street or junction on the map to start rating": "रेटिंग सुरू करण्यासाठी नकाशावरील रस्ता किंवा चौक दाबून ठेवा किंवा राइट-क्लिक करा",
+  "Its scores and ratings show here. Press and hold a street or junction on the map to start rating.": "त्याचे गुण आणि रेटिंग इथे दिसतील. रेटिंग सुरू करण्यासाठी नकाशावरील रस्ता किंवा चौक दाबून ठेवा.",
+  "Rate this stretch, as it is on the map": "हा भाग नकाशावर आहे तसा रेट करा",
+  "A different stretch starting here": "इथून सुरू होणारा वेगळा भाग",
 };
