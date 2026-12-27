@@ -96,6 +96,7 @@ The same script adds columns to `junction_audits`: `junction_type`, `arms`, `foo
 | `tailwind.css` | Compiled styles |
 | `neighbourhoods.json` | The neighbourhood list (approved suggestions are added nightly) |
 | `profanity-words.json` | Words refused in text boxes |
+| `og-image.png` | The picture shown when a link to the site is shared (1200 × 630); the map uses DataMeet's BMC ward and MMR boundaries (CC BY-SA 2.5 India) and Natural Earth land outlines |
 | `supabase-setup.sql` | Database tables, roles and access rules (safe to re-run); includes the three files below |
 | `supabase-scores.sql` | Score columns for road and junction ratings (safe to re-run) |
 | `supabase-moderation.sql` | Refuses abusive text in the database (safe to re-run) |

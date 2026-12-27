@@ -3260,6 +3260,7 @@ async function refreshFromCloud(showFeedback = false) {
 
     updateSupabaseStatusDisplay('connected');
     markDataLoaded(false);
+    setTimeout(openSharedLinkIfReady, 400);
 
     if (allSegments.length > 0) {
       if (!selectedSegmentId || !allSegments.some(s => s.id === selectedSegmentId)) {
@@ -12492,6 +12493,7 @@ function showSubmitSuccess(items, contributionNote) {
         </div>`;
       }).join('')}
     </div>
+    ${shareBlockHtml(items, allSynced)}
     <p class="text-[11px] text-center mt-3 ${allSynced ? 'text-emerald-800' : 'text-amber-800'}">${allSynced ? 'Saved to the shared database.' : 'Saved in this browser. It will be shared when the connection works again.'}${contributionNote ? ' ' + escapeHtml(contributionNote) : ''}</p>
     <div class="grid grid-cols-2 gap-2.5 mt-4">
       <button type="button" onclick="closeSubmitSuccess(); ${isJunction ? `focusJunctionOnMap(${Number(items[0].sub.junctionId)})` : `seeSubmissionOnMap('${escapeAttr(firstId)}')`}" class="px-4 py-3 rounded-xl bg-audit-ink text-audit-accent text-sm font-extrabold hover:bg-gray-800">View on map</button>
@@ -12500,6 +12502,108 @@ function showSubmitSuccess(items, contributionNote) {
   hideBanner();
   m.classList.remove('hidden');
   setTimeout(() => m.querySelector('button')?.focus(), 30);
+}
+
+// ---- Share a rating: its score with a box in the score colour, and a link ----
+let lastShare = null;
+function shareSquare(v) {
+  if (!hasRecordedScore(v)) return '⬜';
+  const n = Number(v);
+  return n >= 75 ? '🟩' : n >= 50 ? '🟨' : n >= 25 ? '🟧' : '🟥';
+}
+function shareLink(items, synced) {
+  const base = /^https?:/.test(location.protocol) ? location.origin + location.pathname : 'https://sow.walkingproject.org/';
+  if (!synced) return base;
+  const it = items[0];
+  return it.junction ? `${base}?junction=${encodeURIComponent(it.sub.junctionId)}&rating=${encodeURIComponent(it.sub.submissionId)}` : `${base}?rating=${encodeURIComponent(it.sub.submissionId)}`;
+}
+function myRatingCount() {
+  const uid = currentUserId();
+  if (!uid) return 0;
+  let n = 0;
+  try { n += loadSavedSubmissions().filter(x => String(x.submission?.userId || '') === uid).length; } catch (_) {}
+  n += (junctionRatings || []).filter(r => String(r.userId || '') === uid).length;
+  return n;
+}
+function buildShareText(items, synced) {
+  const T = x => (window.sowI18n && window.sowI18n.t) ? window.sowI18n.t(x) : x;
+  const first = items[0], isJ = Boolean(first.junction);
+  const name = isJ ? first.sub.junctionName : first.sub.roadName;
+  const place = first.sub.locality ? ` · ${first.sub.locality}` : '';
+  const lines = [`🚶 ${T('Mumbai State of Walking Dashboard')}`, `${isJ ? '✖️' : '🛣️'} ${name}${place}`, ''];
+  items.forEach(it => {
+    const sc = it.junction ? computeJunctionScore(it.sub) : computeSubmissionWeightedScore(it.sub);
+    const label = it.junction ? 'Junction safety' : (it.sub.sideMode === 'one' && SIDE_CHIP[it.sub.side] ? `Footpath ${SIDE_CHIP[it.sub.side].toLowerCase()}` : 'Whole road');
+    lines.push(`${shareSquare(sc)} ${T(label)}: ${sc !== null ? sc.toFixed(1) : '—'}/100`);
+  });
+  const mine = myRatingCount();
+  lines.push('');
+  if (mine > 1) lines.push(T(`My ratings so far: ${mine}`));
+  lines.push(T('Rate a street or junction near you:'));
+  lines.push(shareLink(items, synced));
+  return lines.join('\n');
+}
+function shareBlockHtml(items, synced) {
+  lastShare = { text: buildShareText(items, synced), url: shareLink(items, synced) };
+  const btn = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-audit-line text-xs font-bold text-audit-ink hover:bg-gray-100';
+  return `<div class="mt-4 rounded-2xl border border-audit-line bg-white px-4 py-3">
+      <div class="flex items-center justify-between gap-2"><div class="text-sm font-extrabold text-audit-ink">Share your rating</div>
+        <button type="button" onclick="shareRating('native')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold hover:bg-audit-accentHover">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5M5 13v6h14v-6"></path></svg><span>Share</span></button></div>
+      <pre class="mt-2 whitespace-pre-wrap break-words text-[12px] leading-snug font-sans text-audit-ink bg-gray-50 rounded-xl px-3 py-2 select-all">${escapeHtml(lastShare.text)}</pre>
+      <div class="grid grid-cols-4 gap-1.5 mt-2">
+        <button type="button" class="${btn}" onclick="shareRating('whatsapp')">WhatsApp</button>
+        <button type="button" class="${btn}" onclick="shareRating('x')">X</button>
+        <button type="button" class="${btn}" onclick="shareRating('facebook')">Facebook</button>
+        <button type="button" class="${btn}" onclick="shareRating('copy')"><span id="share-copy-label">Copy</span></button>
+      </div>
+      ${synced ? '' : '<p class="text-[11px] text-amber-800 mt-2">The link will open your rating once it reaches the shared database.</p>'}
+    </div>`;
+}
+async function shareRating(how) {
+  if (!lastShare) return;
+  const { text, url } = lastShare;
+  const enc = encodeURIComponent;
+  if (how === 'native') {
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    how = 'copy';
+  }
+  if (how === 'copy') {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (_) {
+      try { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (_) {}
+    }
+    const l = byId('share-copy-label'); if (l && ok) { l.textContent = 'Copied'; setTimeout(() => { l.textContent = 'Copy'; }, 1800); }
+    showToast(ok ? 'Copied. Paste it anywhere to share.' : 'Could not copy. Select the text and copy it.', ok ? 'success' : 'info');
+    return;
+  }
+  const target = how === 'whatsapp' ? `https://wa.me/?text=${enc(text)}`
+    : how === 'x' ? `https://x.com/intent/tweet?text=${enc(text.replace(url, '').trim())}&url=${enc(url)}`
+    : `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}&quote=${enc(text)}`;
+  window.open(target, '_blank', 'noopener,noreferrer');
+}
+
+// ---- Opening a shared link: ?rating=ID (a road rating) or ?junction=ID ----
+let pendingSharedLink = (() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    const rating = q.get('rating'), junction = q.get('junction');
+    return rating || junction ? { rating, junction } : null;
+  } catch (_) { return null; }
+})();
+function openSharedLinkIfReady() {
+  const L = pendingSharedLink;
+  if (!L) return;
+  if (L.junction) {
+    if (!allJunctions.some(j => j.junctionId === Number(L.junction))) return;
+    pendingSharedLink = null;
+    focusJunctionOnMap(Number(L.junction));
+  } else if (L.rating) {
+    if (!loadSavedSubmissions().some(x => x.submission?.submissionId === L.rating)) return;
+    pendingSharedLink = null;
+    seeSubmissionOnMap(L.rating);
+  }
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {}
 }
 
 function closeSubmitSuccess() {
@@ -14043,6 +14147,7 @@ async function loadJunctionRatings() {
   writeJunctionCache();
   rebuildJunctions();
   renderJunctionLayer();
+  setTimeout(openSharedLinkIfReady, 400);
   renderSegmentSidebarList(byId('timing-filter-select')?.value || 'all');
   if (currentView === 'analytics') renderAnalyticsView(); else if (currentView === 'leaderboard') renderLeaderboardView();
   if (currentView === 'saved') { if (savedTab === 'manage') renderManagePanel(); else renderJunctionSubmissions(); }

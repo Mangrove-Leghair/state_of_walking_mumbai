@@ -2502,5 +2502,17 @@ window.SOW_I18N.mr = {
   "Yes. Use the English / मराठी / हिंदी switch at the top. Questions, results and report cards change language; names people typed stay as written.": "हो. वरचा English / मराठी / हिंदी स्विच वापरा. प्रश्न, निकाल आणि रिपोर्ट कार्ड भाषा बदलतात; लोकांनी टाइप केलेली नावे जशीच्या तशी राहतात.",
   "Yes. On Submit rating, choose Walk it (GPS) and press start. Your walk is traced and snapped to the road as you go. Only the route is saved with your rating; points along the walk are sent to a map service to match them to the road, as the privacy policy explains.": "हो. रेटिंग द्या मध्ये चालून (GPS) निवडा आणि सुरू करा. तुम्ही चालताना तुमचा मार्ग काढला जातो आणि रस्त्याशी जुळवला जातो. फक्त मार्ग तुमच्या रेटिंगसह सेव्ह होतो; रस्त्याशी जुळवण्यासाठी चालण्यातील बिंदू नकाशा सेवेकडे पाठवले जातात, गोपनीयता धोरणात सांगितल्याप्रमाणे.",
   "Junctions are where most people on foot are put at risk, so they get their own rating, kept separate from the street score. On Submit rating, choose A junction.": "जंक्शनवरच बहुतेक पादचारी धोक्यात येतात, म्हणून त्यांचे स्वतंत्र रेटिंग आहे, रस्त्याच्या गुणांपासून वेगळे. रेटिंग द्या मध्ये जंक्शन निवडा.",
-  "If you type a neighbourhood that is not on the list, the name you typed is saved as a suggestion for the Walking Project team, with your username if you are signed in. Approved names are shown to everyone; the suggestion and who made it are seen only by admins.": "तुम्ही यादीत नसलेला परिसर टाइप केल्यास, ते नाव वॉकिंग प्रोजेक्ट टीमसाठी सूचना म्हणून सेव्ह होते, तुम्ही साइन इन असल्यास तुमच्या युझरनेमसह. मंजूर नावे सर्वांना दिसतात; सूचना आणि ती कोणी केली हे फक्त ॲडमिनना दिसते."
+  "If you type a neighbourhood that is not on the list, the name you typed is saved as a suggestion for the Walking Project team, with your username if you are signed in. Approved names are shown to everyone; the suggestion and who made it are seen only by admins.": "तुम्ही यादीत नसलेला परिसर टाइप केल्यास, ते नाव वॉकिंग प्रोजेक्ट टीमसाठी सूचना म्हणून सेव्ह होते, तुम्ही साइन इन असल्यास तुमच्या युझरनेमसह. मंजूर नावे सर्वांना दिसतात; सूचना आणि ती कोणी केली हे फक्त ॲडमिनना दिसते.",
+  "Footpath along northbound lane": "उत्तरेकडे जाणाऱ्या लेनलगतचा फूटपाथ",
+  "Footpath along southbound lane": "दक्षिणेकडे जाणाऱ्या लेनलगतचा फूटपाथ",
+  "Footpath along eastbound lane": "पूर्वेकडे जाणाऱ्या लेनलगतचा फूटपाथ",
+  "Footpath along westbound lane": "पश्चिमेकडे जाणाऱ्या लेनलगतचा फूटपाथ",
+  "Share your rating": "तुमचे रेटिंग शेअर करा",
+  "My ratings so far: {0}": "आतापर्यंत माझी रेटिंग्ज: {0}",
+  "Rate a road near you:": "तुमच्या जवळच्या रस्त्याला रेटिंग द्या:",
+  "Rate a junction near you:": "तुमच्या जवळच्या जंक्शनला रेटिंग द्या:",
+  "Copied. Paste it anywhere to share.": "कॉपी झाले. शेअर करण्यासाठी कुठेही पेस्ट करा.",
+  "Could not copy. Select the text and copy it.": "कॉपी करता आले नाही. मजकूर निवडून कॉपी करा.",
+  "The link will open your rating once it reaches the shared database.": "तुमचे रेटिंग सामायिक डेटाबेसमध्ये पोहोचल्यावर ही लिंक ते उघडेल.",
+  "Rate a street or junction near you:": "तुमच्या जवळच्या रस्त्याला किंवा जंक्शनला रेटिंग द्या:"
 };
