@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.04 · 27 December 2026
+
+- **Phones:** the Account button is gone from the bottom bar, which is now Map, Rate and Analysis. Account, admin tools, About, language and Add to home screen are in the menu at the top right.
+- **Map:** junction markers are smaller (18 px instead of 23 px), so they cover less of the streets around them.
+
 ## v1.03 · 27 December 2026
 
 - **Traffic calming (junctions):** clearer options. "Speed breakers or rumble strips" now says speed breakers in plain words; "Raised crossing" explains it is like a wide flat speed breaker; "Kerb extensions: road narrows at crossings" replaces "Narrowed lanes or kerb build-outs" and explains what that looks like. Each option now shows a short line under its name. Scores are unchanged.

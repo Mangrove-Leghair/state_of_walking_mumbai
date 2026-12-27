@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.03';
+const SITE_VERSION = '1.04';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -11917,7 +11917,7 @@ function drawContributorMap() {
     d.junctionList.forEach(x => {
       if (!x.point) return;
       window.L.marker([x.point.lat, x.point.lng], {
-        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(scoreToColorHex(x.score), false), iconSize: [27, 27], iconAnchor: [13.5, 13.5] })
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(scoreToColorHex(x.score), false), iconSize: [22, 22], iconAnchor: [11, 11] })
       }).bindTooltip(`${escapeHtml(x.name)} · ${hasRecordedScore(x.score) ? x.score.toFixed(1) : '—'}`)
         .on('click', () => focusJunctionOnMap(Number(x.junctionId)))
         .addTo(contributorMap);
@@ -14287,7 +14287,7 @@ function renderJunctionLayer() {
       const sel = selectedJunctionId === j.junctionId;
       const m = window.L.marker([j.point.lat, j.point.lng], {
         pane: 'junctionPane', keyboard: true, title: `${j.name} (junction)`, zIndexOffset: sel ? 1000 : 0,
-        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale, sel), iconSize: [27, 27], iconAnchor: [13.5, 13.5] })
+        icon: window.L.divIcon({ className: 'jn-icon-wrap', html: junctionIconHtml(color, j.stale, sel), iconSize: [22, 22], iconAnchor: [11, 11] })
       });
       if (!isInspectorDrawerMode()) m.bindPopup(() => junctionPopupHtml(j), { maxWidth: 300, minWidth: 256 });
       m.on('click', () => {
