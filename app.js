@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.14';
+const SITE_VERSION = '1.15';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -3813,11 +3813,24 @@ function clearStretchHighlight() {
   stretchHighlightLayers = [];
 }
 
+// Each footpath rated only once (e.g. one rating of each side): still thin, like a single rating
+function oneRatingPerSide(item) {
+  if (!item) return false;
+  if (item.hasSides && !item.sidesFromWhole && item.sideLeft && item.sideRight)
+    return Math.max(item.sideLeft.count || 0, item.sideRight.count || 0) <= 1;
+  if (Array.isArray(item.parts) && item.parts.length && !item.hasSides)
+    return item.parts.every(p => (p.ratingCount ?? p.currentCount) === 1 || oneRatingPerSide(p));
+  return false;
+}
+function isThinlyRated(item) {
+  return Boolean(item) && ((item.ratingCount ?? item.currentCount) === 1 || oneRatingPerSide(item));
+}
+
 function confidenceStyle(item, isSelected) {
   const base = { weight: isSelected ? 7 : 5.5, opacity: 0.94, dashArray: null };
   if (!item) return base;
   if (item.stale) return { ...base, color: '#9CA3AF', opacity: 0.75, dashArray: '2 9', weight: isSelected ? 6 : 4.5 };
-  const one = (item.ratingCount ?? item.currentCount) === 1;
+  const one = isThinlyRated(item);
   return { ...base, opacity: item.faded ? 0.45 : 0.94, dashArray: one ? '10 7' : null };
 }
 
@@ -3861,8 +3874,10 @@ function sideLineStyle(part, key, isSelected) {
   const side = part && part[key];
   const base = confidenceStyle(part, isSelected);
   const w = isSelected ? 4.2 : 3.4;
+  // Each footpath line is dashed while that side has only one rating of its own
+  const thinSide = side && (side.count || 0) <= 1;
   return { ...base, color: side && hasRecordedScore(side.median) ? scoreToColorHex(side.median) : '#9CA3AF',
-           weight: w, dashArray: side && hasRecordedScore(side.median) ? base.dashArray : '2 6', _offset: w / 2 + 2.2 };
+           weight: w, dashArray: side && hasRecordedScore(side.median) ? (thinSide ? '10 7' : base.dashArray) : '2 6', _offset: w / 2 + 2.2 };
 }
 
 function getActiveScoreForPart(part, seg, slotFilter) {
@@ -8743,6 +8758,7 @@ function freshnessNoteHtml(seg, part = null) {
   let msg = '';
   if (item.stale) msg = 'No ratings in 2 years. Needs a fresh rating.';
   else if ((item.ratingCount ?? item.currentCount) === 1) msg = 'Only 1 rating so far.';
+  else if (oneRatingPerSide(item)) msg = 'Only 1 rating of each footpath so far.';
   else if (item.faded) msg = 'Last rated over a year ago.';
   return msg ? `<div class="rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5 text-[11px] text-audit-slate">${msg}</div>` : '';
 }
@@ -9783,7 +9799,7 @@ const CROSSING_WHERE = [
     tip: 'No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a safe place to stop in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.' },
   { id: 'both', label: 'Both',
     tip: 'Rate the junction crossings and the mid-block ones together. If one is much worse, lean towards the worse one.' },
-  { id: 'none', label: 'No crossing on this stretch',
+  { id: 'none', label: 'No crossing takes place on this stretch',
     tip: 'No marked crossing anywhere on this stretch: people cross through traffic or walk far to the next junction. This usually scores 0 or 25.' }
 ];
 function crossingWhereLabel(id) { return (CROSSING_WHERE.find(o => o.id === id) || {}).label || ''; }

@@ -1708,7 +1708,7 @@ window.SOW_I18N.hi = {
  "At a junction": "चौराहे पर",
  "Mid-block, between junctions": "मिड-ब्लॉक, दो चौराहों के बीच",
  "Both": "दोनों",
- "No crossing on this stretch": "इस हिस्से में कोई क्रॉसिंग नहीं",
+ "No crossing takes place on this stretch": "इस हिस्से में कोई सड़क पार नहीं करता",
  "Rate the crossings at the junction(s) on this stretch, including turning traffic.": "इस हिस्से के चौराहों की क्रॉसिंग रेट करें, मुड़ते ट्रैफ़िक समेत.",
  "No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a refuge in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.": "यहाँ चौराहा नहीं है: मिड-ब्लॉक क्रॉसिंग रेट करें. ज़ेबरा, सिग्नल या उठी हुई क्रॉसिंग, डिवाइडर में रिफ्यूज, और ड्राइवर रुकते हैं या नहीं, यह देखें. अगर लोग जहाँ मौका मिले वहाँ, डिवाइडर के गैप से या खड़ी गाड़ियों के बीच से पार करते हैं, तो कम अंक दें.",
  "Rate the junction crossings and the mid-block ones together. If one is much worse, lean towards the worse one.": "चौराहे और मिड-ब्लॉक क्रॉसिंग को साथ में रेट करें. अगर कोई एक बहुत खराब है, तो खराब वाली की ओर झुकें.",
@@ -2725,4 +2725,5 @@ window.SOW_I18N.hi = {
   "Getting from one side of this road to the other. On a road this narrow, you don't need a place to stop in the middle.": "इस सड़क की एक तरफ़ से दूसरी तरफ़ जाना. इतनी संकरी सड़क पर बीच में रुकने की जगह की ज़रूरत नहीं.",
   "Describe zebras, signals, how far the nearest crossing is, places to stop in the middle, footbridges, and whether drivers stop...": "ज़ेबरा, सिग्नल, सबसे पास की क्रॉसिंग कितनी दूर है, बीच में रुकने की जगहें, फ़ुटओवर ब्रिज, और चालक रुकते हैं या नहीं, लिखें...",
   "No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a safe place to stop in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.": "यहाँ चौराहा नहीं: बीच की क्रॉसिंग रेट करें. ज़ेबरा, सिग्नल या उठी हुई क्रॉसिंग, डिवाइडर में रुकने की सुरक्षित जगह, और चालक रुकते हैं या नहीं, देखें. अगर लोग जहाँ बने वहाँ से, डिवाइडर के कट या खड़ी गाड़ियों के बीच से पार करते हैं, तो कम अंक दें.",
+  "Only 1 rating of each footpath so far.": "अब तक हर फ़ुटपाथ की सिर्फ़ 1 रेटिंग.",
 };

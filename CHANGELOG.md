@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.15
+
+- **Where do people cross:** "No crossing on this stretch" is now "No crossing takes place on this stretch".
+- **Thinly rated roads look thinly rated:** a road with only one rating of each footpath is now drawn dashed, like a road with a single rating, and says "Only 1 rating of each footpath so far". Zoomed in, each footpath line is dashed while that side has only one rating of its own.
+
 ## v1.14
 
 - **Tap empty map to deselect:** tapping the map away from any street or junction clears the selection, closes the inspector, and leaves nothing highlighted. The map no longer picks the first road again by itself until you tap one.

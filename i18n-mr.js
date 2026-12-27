@@ -1708,7 +1708,7 @@ window.SOW_I18N.mr = {
  "At a junction": "चौकात",
  "Mid-block, between junctions": "मिड-ब्लॉक, दोन चौकांच्या मध्ये",
  "Both": "दोन्ही",
- "No crossing on this stretch": "या टप्प्यात क्रॉसिंग नाही",
+ "No crossing takes place on this stretch": "या टप्प्यात कोणीही रस्ता ओलांडत नाही",
  "Rate the crossings at the junction(s) on this stretch, including turning traffic.": "या टप्प्यातील चौकांवरची क्रॉसिंग रेट करा, वळणाऱ्या वाहतुकीसह.",
  "No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a refuge in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.": "इथे चौक नाही: मिड-ब्लॉक क्रॉसिंग रेट करा. झेब्रा, सिग्नल किंवा उंचावलेले क्रॉसिंग, दुभाजकात रेफ्युज, आणि चालक थांबतात का हे पाहा. लोक जिथे जमेल तिथे, दुभाजकाच्या फटीतून किंवा उभ्या गाड्यांमधून ओलांडत असतील, तर कमी गुण द्या.",
  "Rate the junction crossings and the mid-block ones together. If one is much worse, lean towards the worse one.": "चौकातील आणि मिड-ब्लॉक क्रॉसिंग एकत्र रेट करा. एखादे खूपच वाईट असेल, तर वाईटाकडे झुका.",
@@ -2725,4 +2725,5 @@ window.SOW_I18N.mr = {
   "Getting from one side of this road to the other. On a road this narrow, you don't need a place to stop in the middle.": "या रस्त्याच्या एका बाजूकडून दुसऱ्या बाजूला जाणे. इतक्या अरुंद रस्त्यावर मध्ये थांबण्याच्या जागेची गरज नाही.",
   "Describe zebras, signals, how far the nearest crossing is, places to stop in the middle, footbridges, and whether drivers stop...": "झेब्रा, सिग्नल, जवळची ओलांडण्याची जागा किती दूर, मध्ये थांबण्याच्या जागा, पादचारी पूल, आणि चालक थांबतात का ते लिहा...",
   "No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a safe place to stop in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.": "इथे चौक नाही: मधल्या भागातील ओलांडण्या रेट करा. झेब्रा, सिग्नल किंवा उंचावलेली ओलांडणी, दुभाजकात थांबण्याची सुरक्षित जागा, आणि चालक थांबतात का ते पाहा. लोक जिथे जमेल तिथे, दुभाजकातील फटीतून किंवा उभ्या गाड्यांमधून ओलांडत असतील तर कमी गुण द्या.",
+  "Only 1 rating of each footpath so far.": "आतापर्यंत प्रत्येक फूटपाथचे फक्त 1 रेटिंग.",
 };
