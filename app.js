@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.05';
+const SITE_VERSION = '1.06';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -4317,9 +4317,13 @@ function dismissRoadTapHint() {
 
 // ---- Second hint: press and hold (right-click on a computer) to rate a spot ----
 const HOLD_HINT_KEY = 'sow_hold_hint_done';
+// Shown on every visit; using it or closing it hides it until the next visit
+function holdHintHiddenThisVisit(set = false) {
+  try { if (set) { sessionStorage.setItem(HOLD_HINT_KEY, '1'); return true; } return sessionStorage.getItem(HOLD_HINT_KEY) === '1'; } catch (_) { return false; }
+}
 function maybeShowHoldHint() {
   const hint = byId('hold-rate-hint');
-  if (!hint || storageFlag(HOLD_HINT_KEY) || appMode !== 'dashboard') return;
+  if (!hint || holdHintHiddenThisVisit() || appMode !== 'dashboard') return;
   const phone = window.matchMedia && window.matchMedia('(max-width: 639px)').matches;
   if (phone && (!storageFlag(ROAD_HINT_KEY) || !byId('road-tap-hint')?.classList.contains('hidden'))) return;  // phones: only after the "tap a road" hint
   hint.classList.remove('hidden');
@@ -4327,7 +4331,7 @@ function maybeShowHoldHint() {
 }
 function dismissHoldHint() {
   const hint = byId('hold-rate-hint');
-  storageFlag(HOLD_HINT_KEY, true);
+  holdHintHiddenThisVisit(true);
   if (!hint) return;
   hint.classList.add('hidden');
   hint.classList.remove('flex');

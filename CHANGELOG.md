@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.06 · 27 December 2026
+
+- **Map hint:** "Press and hold the map to rate a spot" now shows on every visit. Using it or closing it hides it until the next visit.
+
 ## v1.05 · 27 December 2026
 
 - **Map hint:** after the "Tap a road to see its rating" hint, a second hint shows "Press and hold the map to rate a spot" (on a computer, "Right-click the map to rate a spot"). It goes away once someone uses it or closes it.
