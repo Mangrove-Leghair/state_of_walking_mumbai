@@ -11529,7 +11529,7 @@ function buildAdminPanelHtml() {
   }
 
   const tab = ADMIN_TABS.some(t => t.id === adminTab) ? adminTab : 'overview';
-  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, nb: nbSugState === 'ok' ? nbSuggestions.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0 };
+  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, nb: nbSugState === 'ok' ? nbSuggestions.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0, manage: manageProblemCount(), overlaps: overlapPairCount() };
   const sections = {
     overview: `
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -11599,7 +11599,7 @@ function buildAdminPanelHtml() {
 // Moderators: edit tools and the flag queue (no deleting, merging or roles)
 function buildModeratorPanelHtml() {
   const tab = MOD_TABS.some(t => t.id === adminTab) ? adminTab : 'overview';
-  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0 };
+  const counts = { flags: adminFlagsState === 'ok' ? adminFlags.length : 0, feed: feedAdmin.state === 'ok' ? new Set(feedAdmin.reports.map(r => r.post_id)).size : 0, manage: manageProblemCount() };
   const sections = {
     overview: `
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
@@ -13685,6 +13685,7 @@ function initApp() {
           }
           if (session) applyAccountLang(); else lastAppliedLangUser = null;
           renderAccountDrawer();
+          loadStaffQueues();
           renderAuthUiState();
           renderRateSigninBanner();
           if (event === 'SIGNED_IN' && prevUser !== currentUserId() && /access_token|code=/.test(window.location.href)) {
@@ -16641,7 +16642,8 @@ function renderAccountDrawer() {
         <span class="w-11 h-11 rounded-full bg-audit-accent text-audit-ink flex items-center justify-center text-lg font-extrabold shrink-0" aria-hidden="true">${escapeHtml((name.trim()[0] || 'U').toUpperCase())}</span>
         <span class="min-w-0"><span class="block text-sm font-extrabold truncate" data-no-i18n>${escapeHtml(name)}</span><span class="block text-[11px] text-audit-accent font-bold">${role}</span></span>
       </div>`;
-    const flags = canModerate() && adminFlagsState === 'ok' && adminFlags.length ? `<span class="ml-auto px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${adminFlags.length}</span>` : '';
+    const waiting = staffPendingCount();
+    const flags = waiting ? `<span class="ml-auto px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums" title="Waiting for the team">${waiting}</span>` : '';
     links.innerHTML = item(ic('<path d="M12 20V10M18 20V4M6 20v-4"></path>'), 'My contributions', go('account'), currentView === 'account' && appMode !== 'dashboard' ? ' is-active' : '')
       + (canModerate() ? `<button type="button" class="hm-item${currentView === 'admin' && appMode !== 'dashboard' ? ' is-active' : ''}" onclick="closeAccountDrawer(); openAdminTab()">${ic('<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"></path><path d="M9 12l2 2 4-4"></path>')}<span>${isAdminUser() ? 'Admin tools' : 'Moderator tools'}</span>${flags}</button>` : '');
     foot.innerHTML = `<button type="button" onclick="closeAccountDrawer(); signOutCurrentUser()" class="w-full px-4 py-2.5 rounded-xl border border-audit-line text-sm font-extrabold text-audit-ink hover:bg-gray-50">Sign out</button>`;
@@ -16678,8 +16680,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !byId('lan
 window.addEventListener('sow:lang', () => { if (!byId('account-drawer-wrap')?.classList.contains('hidden')) renderAccountDrawer(); });
 
 // ---- Admin tools page (admins and moderators) ----
-const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'feed', label: 'Feed', count: 'feed' }, { id: 'sponsors', label: 'Sponsors' }, { id: 'people', label: 'People & roles' }];
-const MOD_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'feed', label: 'Feed', count: 'feed' }];
+const ADMIN_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'overlaps', label: 'Overlapping roads', count: 'overlaps' }, { id: 'nb', label: 'Neighbourhood names', count: 'nb' }, { id: 'feed', label: 'Feed', count: 'feed' }, { id: 'sponsors', label: 'Sponsors' }, { id: 'people', label: 'People & roles' }];
+const MOD_TABS = [{ id: 'overview', label: 'Overview' }, { id: 'manage', label: 'Manage ratings', count: 'manage' }, { id: 'flags', label: 'Flags', count: 'flags' }, { id: 'feed', label: 'Feed', count: 'feed' }];
 let adminTab = 'overview';
 function adminTabsHtml(tabs, active, counts) {
   return `<div class="flex items-center justify-between gap-3 flex-wrap">
@@ -17503,3 +17505,60 @@ async function setFeedMute(uid, mute) {
 
 // A shared link to the leaderboard: ?view=leaderboard
 (() => { try { if (new URLSearchParams(location.search).get('view') === 'leaderboard') { window.addEventListener('load', () => setTimeout(() => { switchView('leaderboard'); try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {} }, 600)); } } catch (_) {} })();
+
+
+// ---- Waiting for the team: a red dot on the account button, and a total in the account panel ----
+function staffPendingCount() {
+  if (!canModerate()) return 0;
+  let n = adminFlagsState === 'ok' ? adminFlags.length : 0;
+  if (isAdminUser() && nbSugState === 'ok') n += nbSuggestions.length;
+  if (feedAdmin.state === 'ok') n += new Set(feedAdmin.reports.map(r => r.post_id)).size;
+  return n;
+}
+function refreshStaffBadges() {
+  const n = staffPendingCount();
+  const label = n ? `${n} waiting for the team` : '';
+  [['header-account-btn', 'header-staff-dot', 'absolute -top-0.5 -right-0.5'], ['bn-account', 'bn-staff-dot', 'absolute top-1 right-1/4']].forEach(([btnId, dotId, pos]) => {
+    const btn = byId(btnId); if (!btn) return;
+    let dot = byId(dotId);
+    if (!n) { if (dot) dot.remove(); return; }
+    if (!dot) {
+      dot = document.createElement('span');
+      dot.id = dotId;
+      dot.className = `${pos} w-3 h-3 rounded-full bg-rose-600 ring-2 ring-white pointer-events-none`;
+      if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
+      btn.appendChild(dot);
+    }
+    dot.title = label;
+    dot.setAttribute('aria-label', label);
+  });
+  if (!byId('account-drawer-wrap')?.classList.contains('hidden')) renderAccountDrawer();
+}
+// Load what staff need to see waiting work, once they are signed in
+function loadStaffQueues() {
+  if (!canModerate()) { refreshStaffBadges(); return; }
+  if (adminFlagsState === 'idle') loadAdminFlags();
+  if (isAdminUser() && nbSugState === 'idle') loadNbSuggestions();
+  if (feedAdmin.state === 'idle') loadFeedAdmin();
+  refreshStaffBadges();
+}
+// Update the dot whenever one of the queues reloads (after closing a flag, approving a name, hiding a post…)
+(() => {
+  const wrap = name => {
+    const orig = window[name];
+    if (typeof orig !== 'function') return;
+    window[name] = async function (...args) { try { return await orig.apply(this, args); } finally { refreshStaffBadges(); } };
+  };
+  ['loadAdminFlags', 'loadNbSuggestions', 'loadFeedAdmin'].forEach(wrap);
+})();
+
+
+// Tab counters in Admin tools (not part of the red dot): ratings the problem finder caught, and undecided overlaps
+function manageProblemCount() {
+  if (isInitialDataLoading) return 0;
+  try { return manageRows().filter(r => (r.problems && r.problems.length) || r.flags).length; } catch (_) { return 0; }
+}
+function overlapPairCount() {
+  if (isInitialDataLoading || !isAdminUser()) return 0;
+  try { return findOverlappingRoadPairs().length; } catch (_) { return 0; }
+}
