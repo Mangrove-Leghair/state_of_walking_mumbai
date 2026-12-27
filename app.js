@@ -1,3 +1,9 @@
+// Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
+// Change it with each release and add a line to CHANGELOG.md.
+const SITE_VERSION = '1.0';
+function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
+document.addEventListener('DOMContentLoaded', showSiteVersion);
+
 // Mumbai State of Walking: app code (loaded by index.html)
 // =======================================================================
 // 1. DEFENSIVE DOM, HTML ESCAPING & SAFE RUNTIME HELPERS
@@ -10357,10 +10363,12 @@ function renderAnalyticsView() {
         </div>
       `;
 
-    const tabBtn = (id, label, n) => `<button type="button" role="tab" aria-selected="${analysisTab === id}" onclick="setAnalysisTab('${id}')" class="saved-tab-btn">${label}<span class="tabular-nums text-[11px] font-semibold opacity-70">${n}</span></button>`;
+    const tabBtn = (id, label, n) => `<button type="button" role="tab" aria-selected="${analysisTab === id}" onclick="setAnalysisTab('${id}')" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition ${analysisTab === id ? 'bg-audit-accent text-audit-ink font-extrabold' : 'text-audit-slate font-semibold hover:bg-white/70'}">${label}<span class="tabular-nums text-[11px] font-semibold opacity-70">${n}</span></button>`;
     const liveJunctions = (typeof allJunctions !== 'undefined' ? allJunctions : []).filter(j => !j.stale && hasRecordedScore(j.median)).length;
-    const tabsHtml = `<div role="tablist" aria-label="Streets or junctions" class="inline-flex rounded-xl bg-white p-1 border border-audit-line shadow-xs">
+    const tabsSlot = byId('analysis-tabs-slot');
+    if (tabsSlot) tabsSlot.innerHTML = `<div role="tablist" aria-label="Streets or junctions" class="flex sm:inline-flex shrink-0 rounded-xl bg-gray-100 p-1 border border-audit-line">
         ${tabBtn('streets', 'Streets', allSegments.filter(sg => hasRecordedScore(sg.overallMedian)).length)}${tabBtn('junctions', 'Junctions', liveJunctions)}</div>`;
+    const tabsHtml = '';
     if (analysisTab === 'junctions') {
       const ins = junctionInsightsHtml(cardShell, waitingMsg);
       container.innerHTML = `${tabsHtml}
@@ -11941,8 +11949,8 @@ function refreshLeaderboardCard() {
 }
 function renderLbTabs() {
   const onRatings = currentView === 'saved';
-  const btn = (label, active, on) => `<button type="button" role="tab" aria-selected="${active}" onclick="${on}" class="flex-1 sm:flex-none px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap transition ${active ? 'bg-audit-ink text-audit-accent' : 'text-audit-slate hover:text-audit-ink'}">${label}</button>`;
-  const html = `<div role="tablist" aria-label="Leaderboard" class="flex sm:inline-flex gap-0.5 p-0.5 rounded-full bg-gray-100">
+  const btn = (label, active, on) => `<button type="button" role="tab" aria-selected="${active}" onclick="${on}" class="flex-1 sm:flex-none px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition ${active ? 'bg-audit-accent text-audit-ink font-extrabold' : 'text-audit-slate font-semibold hover:bg-white/70'}">${label}</button>`;
+  const html = `<div role="tablist" aria-label="Leaderboard" class="flex sm:inline-flex shrink-0 rounded-xl bg-gray-100 p-1 border border-audit-line">
       ${btn('Rankings and feed', !onRatings, "guardLeaveAuditForm(() => switchView('leaderboard'), Boolean(currentSession?.isEditingSavedEntry))")}
       ${btn('All ratings', onRatings, 'guardLeaveAuditForm(() => openSavedTabFromHeader())')}
     </div>`;
@@ -16689,9 +16697,9 @@ function adminTabsHtml(tabs, active, counts) {
   return `<div class="flex items-center justify-between gap-3 flex-wrap">
       <h2 class="text-lg sm:text-xl font-extrabold text-audit-ink">${isAdminUser() ? 'Admin tools' : 'Moderator tools'}</h2>
     </div>
-    <div class="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1" role="tablist" aria-label="Admin sections">${tabs.map(t => {
+    <div class="flex overflow-x-auto rounded-xl bg-gray-100 p-1 border border-audit-line w-full sm:w-fit max-w-full gap-0.5" role="tablist" aria-label="Admin sections">${tabs.map(t => {
       const n = t.count ? counts[t.count] : 0;
-      return `<button type="button" role="tab" aria-selected="${t.id === active}" onclick="setAdminTab('${t.id}')" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold border ${t.id === active ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-ink border-audit-line hover:bg-gray-50'}">${t.label}${n ? `<span class="px-1.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${n}</span>` : ''}</button>`;
+      return `<button type="button" role="tab" aria-selected="${t.id === active}" onclick="setAdminTab('${t.id}')" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap transition ${t.id === active ? 'bg-audit-accent text-audit-ink font-extrabold' : 'text-audit-slate font-semibold hover:bg-white/70'}">${t.label}${n ? `<span class="px-1.5 rounded-md bg-rose-600 text-white text-[10px] tabular-nums">${n}</span>` : ''}</button>`;
     }).join('')}</div>`;
 }
 function setAdminTab(tab) { adminTab = tab; refreshAdminPanel(); }

@@ -1,0 +1,16 @@
+# Changelog
+
+The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
+
+## v1.0 · 27 December 2026
+
+The first numbered version. What the site does at this point:
+
+- **Streets and junctions:** rate a street (ten weighted parameters, each footpath on its own if needed) or a junction (about eight crossing-safety questions), with a PDF report card for each rating.
+- **Map and analysis:** scores on the map across the MMR, with separate Streets and Junctions analysis.
+- **Leaderboard:** city stats and goal, your rank and weekly streak, monthly and all-time rankings, neighbourhood champions, areas that need ratings, a sponsor banner, the walking feed, and All ratings (the full list of submissions).
+- **Sharing:** share a rating or your rank, with links that open it on the map and a preview image for social media.
+- **Accounts:** a slide-in account panel, language choice saved with the account (English, Marathi, Hindi), and Add to home screen on Android and iPhone.
+- **Admin tools:** Manage ratings, Flags, Overlapping roads, Nearby junctions, Neighbourhood names, Feed, Sponsors, and People and roles, with counters for waiting work. Moderators get the tools that don't delete or change roles.
+- **Analytics:** Google Analytics through Google Tag Manager, described in the privacy policy.
+- **Look:** grey and yellow switches on Leaderboard, Analysis and Admin tools, matching Submit rating.

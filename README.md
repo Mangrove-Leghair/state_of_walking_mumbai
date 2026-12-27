@@ -101,6 +101,7 @@ The same script adds columns to `junction_audits`: `junction_type`, `arms`, `foo
 | `tailwind.css` | Compiled styles |
 | `neighbourhoods.json` | The neighbourhood list (approved suggestions are added nightly) |
 | `profanity-words.json` | Words refused in text boxes |
+| `CHANGELOG.md` | What changed in each version |
 | `og-image.png` | The picture shown when a link to the site is shared (1200 × 630); the map uses DataMeet's BMC ward and MMR boundaries (CC BY-SA 2.5 India) and Natural Earth land outlines |
 | `supabase-setup.sql` | Database tables, roles and access rules (safe to re-run); includes the files below |
 | `supabase-scores.sql` | Score columns for road and junction ratings (safe to re-run) |
@@ -211,6 +212,14 @@ Keep exactly **one** `_dmarc` record and one SPF (`v=spf1 …`) record; add new 
 | "email rate limit exceeded" | Hourly limit reached; raise it under Rate Limits |
 | Link opens github.io instead of the domain | Site URL not set to `https://sow.walkingproject.org` |
 | New account has no row in `profiles` | The sign-up trigger is missing: re-run `supabase-setup.sql` |
+
+## Versions
+
+The site shows its version in the footer and at the bottom of the account panel (for example **v1.0**). It is set in one place, `SITE_VERSION` at the top of `app.js`, and each release gets a line in `CHANGELOG.md`.
+
+- **Small update** (a fix, a wording change, a small tweak): add 0.01, so 1.0 → 1.01 → 1.02.
+- **Larger update** (a new feature or a redesigned page): add 0.1 and drop the hundredths, so 1.02 → 1.1.
+- **Major update** (a big change to how the site works): go to the next whole number, so 1.4 → 2.0.
 
 ## Backups
 
