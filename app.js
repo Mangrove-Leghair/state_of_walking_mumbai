@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.16';
+const SITE_VERSION = '1.17';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -10239,7 +10239,6 @@ function renderAnalyticsView() {
       .filter(v => hasRecordedScore(v))
       .map(Number);
 
-    const overallMedian = computeMedian(allScores);
     const totalSubmissions = savedEntries.length;
     const auditedRoadsCount = safeSegments.length;
 
@@ -10247,6 +10246,9 @@ function renderAnalyticsView() {
       .map(seg => seg?.overallMedian)
       .filter(v => hasRecordedScore(v))
       .map(Number);
+    // Same as the map's "City walkability": the median of the roads' own scores, so every road
+    // counts once however many times it was rated (unfiltered here; the map follows its filters)
+    const overallMedian = computeMedian(roadMedians);
 
     const goodRoadsCount = roadMedians.filter(s => s >= 70).length;
     const moderateRoadsCount = roadMedians.filter(s => s >= 40 && s < 70).length;
@@ -10683,7 +10685,7 @@ function renderAnalyticsView() {
           <div class="text-2xl font-extrabold tabular-nums mt-1" style="color:${scoreToColorHex(overallMedian)}">
             ${hasRecordedScore(overallMedian) ? `${Number(overallMedian).toFixed(1)} <span class="text-xs font-semibold text-audit-muted">/ 100</span>` : '—'}
           </div>
-          <div class="text-[11px] text-audit-muted mt-1 tabular-nums">Median score across ${totalSubmissions} rating(s)</div>
+          <div class="text-[11px] text-audit-muted mt-1 tabular-nums">Median of ${roadMedians.length} roads, from ${totalSubmissions} ratings</div>
         </div>
 
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4">

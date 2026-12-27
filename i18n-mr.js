@@ -2731,4 +2731,5 @@ window.SOW_I18N.mr = {
   "Its scores and ratings show here. Press and hold a street or junction on the map to start rating.": "त्याचे गुण आणि रेटिंग इथे दिसतील. रेटिंग सुरू करण्यासाठी नकाशावरील रस्ता किंवा चौक दाबून ठेवा.",
   "Rate this stretch, as it is on the map": "हा भाग नकाशावर आहे तसा रेट करा",
   "A different stretch starting here": "इथून सुरू होणारा वेगळा भाग",
+  "Median of {0} roads, from {1} ratings": "{0} रस्त्यांचा मध्यक, {1} रेटिंगमधून",
 };

@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.17
+
+- **One city walkability score:** the Analysis page now works it out the same way as the map: the median of the roads' own scores, so each road counts once however often it was rated. Before, Analysis took the median of every single rating, so busy roads pulled it their way and it didn't match the map. The two now agree when the map has no filters on.
+
 ## v1.16
 
 - **Press and hold a street or junction to start rating:** the map hint now says so. Holding on a road that is already rated offers "Rate this stretch" (its details filled in, as with the side panel), or a different stretch starting there. Holding on a rated junction offers to rate that junction. Holding anywhere else works as before: a street starting there, or a junction there.

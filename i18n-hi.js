@@ -2731,4 +2731,5 @@ window.SOW_I18N.hi = {
   "Its scores and ratings show here. Press and hold a street or junction on the map to start rating.": "उसके अंक और रेटिंग यहाँ दिखेंगे. रेटिंग शुरू करने के लिए नक्शे पर सड़क या चौराहा दबाकर रखें.",
   "Rate this stretch, as it is on the map": "यह हिस्सा जैसा नक्शे पर है वैसा रेट करें",
   "A different stretch starting here": "यहाँ से शुरू होने वाला अलग हिस्सा",
+  "Median of {0} roads, from {1} ratings": "{0} सड़कों का माध्य, {1} रेटिंग से",
 };
