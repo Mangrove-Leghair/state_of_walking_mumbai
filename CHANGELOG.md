@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.21
+
+- **Tidier rating page on phones:** the form starts much higher. The top card is one compact block (the "Submit rating" label and "About 5 minutes" chip show on larger screens only), the steps are a slim row of numbered dots with the current step named and the time left beside them, and cards have less padding and space between them. On a typical phone the route map now starts about 150 px higher, so the whole map is on screen.
+
 ## v1.20
 
 - **Beta note for Marathi and Hindi:** the language choices in the menu, and the language question on first sign-in, now say that Marathi and Hindi are in beta and there could be mistakes. The note is shown in the language you have chosen (all three in the first-sign-in question).

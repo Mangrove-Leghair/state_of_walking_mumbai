@@ -2732,4 +2732,6 @@ window.SOW_I18N.hi = {
   "Rate this stretch, as it is on the map": "यह हिस्सा जैसा नक्शे पर है वैसा रेट करें",
   "A different stretch starting here": "यहाँ से शुरू होने वाला अलग हिस्सा",
   "Median of {0} roads, from {1} ratings": "{0} सड़कों का माध्य, {1} रेटिंग से",
+  "Junction instead?": "चौराहा रेट करें?",
+  "Street instead?": "सड़क रेट करें?",
 };
