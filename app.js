@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.21';
+const SITE_VERSION = '1.22';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -3740,6 +3740,7 @@ function initDashboardMap() {
       setBasemapLayer(false);
       segmentLayersGroup = window.L.layerGroup().addTo(leafletMap);
       setupMapTapCounter();
+      leafletMap.on('moveend', rememberMapTabView);
       // Tapping empty map (not a road, junction or popup) clears the selection
       leafletMap.on('click', e => {
         const t = e.originalEvent && e.originalEvent.target;
@@ -3774,6 +3775,21 @@ function initDashboardMap() {
       }
     });
   } catch (_) {}
+}
+
+// The rating maps open where the Map tab was last looking (the centre of all ratings to begin with)
+let mapTabView = null;
+function rememberMapTabView() {
+  const el = byId('road-audit-map');
+  if (!leafletMap || !el || !el.offsetWidth || !el.offsetHeight) return;   // hidden: its view is not one anyone chose
+  const c = leafletMap.getCenter();
+  mapTabView = { lat: c.lat, lng: c.lng, zoom: leafletMap.getZoom() };
+}
+// Only when the Map tab has moved since last time, so panning the rating map itself is never undone
+function adoptMapTabView(map) {
+  if (!map || !mapTabView || map._sowMapTabView === mapTabView) return;
+  map._sowMapTabView = mapTabView;
+  map.setView([mapTabView.lat, mapTabView.lng], mapTabView.zoom, { animate: false });
 }
 
 function setBasemapLayer(satellite) {
@@ -6358,6 +6374,7 @@ function syncLeafletMapOverlays(fitToLine = false) {
 
     const pts = getCurrentPathPoints();
     const boundsPts = pts.map(p => [p.lat, p.lng]);
+    if (!pts.length && !addrPicks.start && !addrPicks.stop) adoptMapTabView(map);
 
     drawExistingRoadsOnAuditMap(map, pts);
 
@@ -15256,7 +15273,10 @@ function initJunctionMap() {
       jnMarker.on('dragend', ev => placeJunctionPin(ev.target.getLatLng(), true));
     } else jnMarker.setLatLng([p.lat, p.lng]);
     if (!jnMap._sowCentredOn || jnMap._sowCentredOn !== `${p.lat},${p.lng}`) { jnMap.setView([p.lat, p.lng], Math.max(jnMap.getZoom(), 17)); jnMap._sowCentredOn = `${p.lat},${p.lng}`; }
-  } else if (jnMarker) { jnMap.removeLayer(jnMarker); jnMarker = null; }
+  } else {
+    if (jnMarker) { jnMap.removeLayer(jnMarker); jnMarker = null; }
+    adoptMapTabView(jnMap);
+  }
 }
 
 function placeJunctionPin(latlng, dragged = false) {

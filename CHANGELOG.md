@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.22
+
+- **Maps match:** the maps on the rating form, junction form, existing road picker and dashboards now use the same muted street colours as the Map tab.
+- **Rating maps open where you were looking:** the route map and junction map start at the Map tab's last position and zoom (the centre of all ratings if you haven't moved it), instead of a fixed point. Moving the rating map yourself is not undone unless you move the Map tab again.
+
 ## v1.21
 
 - **Tidier rating page on phones:** the form starts much higher. The top card is one compact block (the "Submit rating" label and "About 5 minutes" chip show on larger screens only), the steps are a slim row of numbered dots with the current step named and the time left beside them, and cards have less padding and space between them. On a typical phone the route map now starts about 150 px higher, so the whole map is on screen.
