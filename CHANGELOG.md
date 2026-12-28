@@ -2,6 +2,18 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.35
+
+- **Livelier walking feed:** each rating shows its score, a drawing of the route, its best part and what needs most work.
+- **One-tap starters for posts:** Something in the way, A lovely spot, It got fixed, Hard to cross.
+- **Street of the week:** the best rated street of the last seven days. It needs at least three streets rated that week and a score of 50 or more.
+- **Less repetition:** several ratings by one person in the same neighbourhood within six hours show as one entry.
+- **Filters:** All, My area, Posts and Fixes.
+- **Like and Thanks:** people can like or thank any post, rating or milestone in the feed. "Same here" stays on posts.
+- **Replies:** short replies under a post, one level deep, with the same checks, reports and moderation as posts.
+- Hints inside text boxes are now translated in Hindi and Marathi.
+- **Setup:** run the updated `supabase-feed.sql` once in Supabase. Until then the feed works as before, without likes, thanks and replies.
+
 ## v1.34
 
 - **Merge any two roads (admins and moderators):** press "Merge with another road" in a road's panel, or "Merge two roads" in Admin tools, then tap the second road on the map. Roads next to the first one are offered as buttons. A preview shows both roads and lets you choose which name to keep.

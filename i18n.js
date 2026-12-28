@@ -31,7 +31,7 @@
   }
   const ATTRS = ['placeholder', 'aria-label', 'title', 'data-hint', 'data-zhint', 'aria-description'];
   // Admin screens stay in English; so do the map's attribution and anything marked data-no-i18n.
-  const SKIP = 'script,style,textarea,code,pre,svg,[data-no-i18n],.manage-keep,#manage-panel,#admin-panel-slot,#admin-flags-slot,#admin-overlaps-slot,.leaflet-control-attribution';
+  const SKIP = 'script,style,code,pre,svg,[data-no-i18n],.manage-keep,#manage-panel,#admin-panel-slot,#admin-flags-slot,#admin-overlaps-slot,.leaflet-control-attribution';
 
   let lang = 'en';
   try { lang = localStorage.getItem('sow_lang') || 'en'; } catch (_) {}
@@ -138,7 +138,7 @@
   function skipped(el) { return !el || (el.closest && el.closest(SKIP)); }
 
   function doText(node) {
-    if (skipped(node.parentElement)) return;
+    if (skipped(node.parentElement) || node.parentElement.tagName === 'TEXTAREA') return;   // a text box's hint is translated, what people type is not
     let en = origText.get(node);
     const cur = node.nodeValue;
     // The page changed this text since we translated it: the new value is English again.

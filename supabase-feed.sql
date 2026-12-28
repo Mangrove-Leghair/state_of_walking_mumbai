@@ -1,14 +1,14 @@
 -- Mumbai State of Walking: the walking feed (short posts on the leaderboard page)
 -- ---------------------------------------------------------------------------
 -- Signed-in people can post up to 300 characters, optionally about a road or junction
--- they rated. Others can react ("I walked this too") and report a post. Admins and
+-- they rated. Others can like, thank, say "Same here", reply and report. Admins and
 -- moderators can hide posts; admins can mute people. Safe to run more than once.
 -- Run it in Supabase: SQL Editor > New query > paste > Run.
 --
 -- Rules the database itself enforces (not just the page):
 --   * only signed-in people post, always as themselves
 --   * 1 to 300 characters, no links, no offensive words (uses supabase-moderation.sql's list)
---   * at most 5 posts an hour per person
+--   * at most 5 posts and 20 replies an hour per person
 --   * muted people cannot post
 --   * hidden posts are seen only by their author and by admins and moderators
 
@@ -65,6 +65,28 @@ create table if not exists public.feed_mutes (
   created_at timestamptz not null default now()
 );
 
+-- ---------- Likes, thanks and replies (added in v1.35) ----------
+-- A reply is a post with a parent, so the same checks, reports, hiding and muting apply to it.
+alter table public.feed_posts add column if not exists parent_id bigint references public.feed_posts (id) on delete cascade;
+create index if not exists feed_posts_parent_idx on public.feed_posts (parent_id) where parent_id is not null;
+
+-- One person can give a post each kind of reaction once. Older reactions stay as "Same here".
+alter table public.feed_reactions add column if not exists kind text not null default 'same';
+alter table public.feed_reactions drop constraint if exists feed_reactions_kind_check;
+alter table public.feed_reactions add constraint feed_reactions_kind_check check (kind in ('same', 'like', 'thanks'));
+alter table public.feed_reactions drop constraint if exists feed_reactions_pkey;
+alter table public.feed_reactions add constraint feed_reactions_pkey primary key (post_id, user_id, kind);
+
+-- Reactions to the automatic updates (ratings and milestones), which are not rows in feed_posts
+create table if not exists public.feed_item_reactions (
+  item_key text not null check (item_key ~ '^(rating|milestone):[A-Za-z0-9:_-]{1,90}$'),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kind text not null default 'like' check (kind in ('like', 'thanks')),
+  created_at timestamptz not null default now(),
+  primary key (item_key, user_id, kind)
+);
+create index if not exists feed_item_reactions_created_idx on public.feed_item_reactions (created_at desc);
+
 -- ---------- Checks on every new post ----------
 create or replace function public.sow_feed_before_insert()
 returns trigger
@@ -95,8 +117,21 @@ begin
   if bad then
     raise exception 'Please remove offensive language before posting.' using errcode = 'check_violation';
   end if;
+  -- Replies are one level deep, only to a post that is showing, and carry no place of their own
+  if new.parent_id is not null then
+    if not exists (select 1 from public.feed_posts where id = new.parent_id and parent_id is null and not hidden) then
+      raise exception 'That post can no longer be replied to.';
+    end if;
+    new.place_kind := null; new.place_id := null; new.place_name := null;
+    select count(*) into recent from public.feed_posts
+      where user_id = auth.uid() and parent_id is not null and created_at > now() - interval '1 hour';
+    if recent >= 20 then
+      raise exception 'You have replied 20 times in the last hour. Please wait a little.';
+    end if;
+    return new;
+  end if;
   select count(*) into recent from public.feed_posts
-    where user_id = auth.uid() and created_at > now() - interval '1 hour';
+    where user_id = auth.uid() and parent_id is null and created_at > now() - interval '1 hour';
   if recent >= 5 then
     raise exception 'You have posted 5 times in the last hour. Please wait a little.';
   end if;
@@ -115,7 +150,7 @@ as $$
 begin
   new.user_id := old.user_id; new.username := old.username; new.body := old.body;
   new.place_kind := old.place_kind; new.place_id := old.place_id; new.place_name := old.place_name;
-  new.created_at := old.created_at;
+  new.created_at := old.created_at; new.parent_id := old.parent_id;
   if new.hidden is distinct from old.hidden then
     new.hidden_by := case when new.hidden then auth.uid() else null end;
     new.hidden_at := case when new.hidden then now() else null end;
@@ -132,6 +167,7 @@ alter table public.feed_posts enable row level security;
 alter table public.feed_reactions enable row level security;
 alter table public.feed_reports enable row level security;
 alter table public.feed_mutes enable row level security;
+alter table public.feed_item_reactions enable row level security;
 
 drop policy if exists "feed: read" on public.feed_posts;
 create policy "feed: read" on public.feed_posts for select
@@ -155,6 +191,15 @@ drop policy if exists "feed reactions: remove own" on public.feed_reactions;
 create policy "feed reactions: remove own" on public.feed_reactions for delete to authenticated
   using (user_id = auth.uid());
 
+drop policy if exists "feed item reactions: read" on public.feed_item_reactions;
+create policy "feed item reactions: read" on public.feed_item_reactions for select using (true);
+drop policy if exists "feed item reactions: add own" on public.feed_item_reactions;
+create policy "feed item reactions: add own" on public.feed_item_reactions for insert to authenticated
+  with check (user_id = auth.uid());
+drop policy if exists "feed item reactions: remove own" on public.feed_item_reactions;
+create policy "feed item reactions: remove own" on public.feed_item_reactions for delete to authenticated
+  using (user_id = auth.uid());
+
 drop policy if exists "feed reports: add own" on public.feed_reports;
 create policy "feed reports: add own" on public.feed_reports for insert to authenticated
   with check (user_id = auth.uid());
@@ -175,10 +220,11 @@ drop policy if exists "feed mutes: admins remove" on public.feed_mutes;
 create policy "feed mutes: admins remove" on public.feed_mutes for delete to authenticated
   using (public.is_admin());
 
-grant select on public.feed_posts, public.feed_reactions to anon, authenticated;
+grant select on public.feed_posts, public.feed_reactions, public.feed_item_reactions to anon, authenticated;
 grant insert, delete on public.feed_posts to authenticated;
 grant update (hidden) on public.feed_posts to authenticated;
 grant insert, delete on public.feed_reactions to authenticated;
+grant insert, delete on public.feed_item_reactions to authenticated;
 grant select, insert on public.feed_reports to authenticated;
 grant update (status) on public.feed_reports to authenticated;
 grant select, insert, delete on public.feed_mutes to authenticated;

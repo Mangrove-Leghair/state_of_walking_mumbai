@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.34';
+const SITE_VERSION = '1.35';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -18111,8 +18111,8 @@ function closeInstallHelp() { byId('install-modal')?.classList.add('hidden'); }
 const CITY_GOAL = { target: 1000, by: '2027-01-26', label: '1,000 ratings by Republic Day' };
 
 function allRatingsList() {
-  const roads = loadSavedSubmissions().map(i => i.submission).filter(Boolean).map(s => ({ kind: 'road', id: s.submissionId, uid: s.userId ? String(s.userId) : null, at: String(s.createdAt || s.auditDate || ''), placeId: s.roadId, name: s.roadName, reviewer: String(s.reviewerName || '').trim(), locality: canonicalNeighbourhood(s.locality) || '' }));
-  const jns = (typeof junctionRatings !== 'undefined' ? junctionRatings : []).map(j => ({ kind: 'junction', id: j.submissionId, uid: j.userId ? String(j.userId) : null, at: String(j.createdAt || j.auditDate || ''), placeId: j.junctionId, name: j.junctionName, reviewer: String(j.reviewerName || '').trim(), locality: canonicalNeighbourhood(j.locality) || '' }));
+  const roads = loadSavedSubmissions().map(i => i.submission).filter(Boolean).map(s => ({ kind: 'road', id: s.submissionId, uid: s.userId ? String(s.userId) : null, at: String(s.createdAt || s.auditDate || ''), placeId: s.roadId, name: s.roadName, reviewer: String(s.reviewerName || '').trim(), locality: canonicalNeighbourhood(s.locality) || '', sub: s }));
+  const jns = (typeof junctionRatings !== 'undefined' ? junctionRatings : []).map(j => ({ kind: 'junction', id: j.submissionId, uid: j.userId ? String(j.userId) : null, at: String(j.createdAt || j.auditDate || ''), placeId: j.junctionId, name: j.junctionName, reviewer: String(j.reviewerName || '').trim(), locality: canonicalNeighbourhood(j.locality) || '', sub: j }));
   return roads.concat(jns);
 }
 function lbPublicName(uid) {
@@ -18457,10 +18457,111 @@ function openPlace(kind, id) {
 const FEED_MAX = 300;
 let feedState = 'idle';            // idle | loading | ok | missing | error
 let feedPosts = [];
-let feedReactions = new Map();     // postId -> Set(userId)
+let feedReactions = new Map();     // "post:12", "rating:REV-…" or "milestone:…" -> { like, thanks, same } (Sets of user ids)
+let feedExtras = false;            // likes, thanks and replies: on once the updated supabase-feed.sql has been run
+let feedReplyTo = null;            // post id with its reply box open
+let feedReplyDraft = '';
+const feedOpenReplies = new Set(); // posts showing all their replies
 let feedShowCount = 25;
 let feedPlace = '';
 let feedBusy = false;
+let feedDraft = '';                // text being typed, kept while the feed redraws
+let feedTag = '';                  // chosen starter (its emoji)
+let feedFilter = 'all';            // all | area | posts | fixes
+const feedOpenGroups = new Set();  // groups of ratings opened to show each one
+
+// One-tap starters. The emoji is saved at the start of the post, so older posts and the database stay as they are.
+const FEED_TAGS = [
+  { e: '\u{1F6A7}', label: 'Something in the way', hint: 'What is in the way, and where?', cls: 'bg-amber-100 text-amber-950' },
+  { e: '\u2728', label: 'A lovely spot', hint: 'What makes it nice to walk here?', cls: 'bg-violet-100 text-violet-900' },
+  { e: '\u{1F527}', label: 'It got fixed', hint: 'What was fixed?', cls: 'bg-emerald-100 text-emerald-900' },
+  { e: '\u26A0\uFE0F', label: 'Hard to cross', hint: 'Where is it hard to cross, and why?', cls: 'bg-rose-100 text-rose-900' }
+];
+const FEED_FIXED = FEED_TAGS[2].e;
+function feedPostParts(body) {
+  const tag = FEED_TAGS.find(t => String(body || '').startsWith(t.e + ' ')) || null;
+  return { tag, text: tag ? body.slice(tag.e.length + 1) : String(body || '') };
+}
+function pickFeedTag(e) {
+  if (!isSignedIn()) { accountAuthTab = 'signin'; switchView('account'); return; }
+  feedTag = feedTag === e ? '' : e;
+  refreshFeed();
+  byId('feed-text')?.focus();
+}
+function setFeedFilter(id) {
+  feedFilter = id; feedShowCount = 25;
+  refreshFeed();
+  const sc = byId('feed-scroll'); if (sc) sc.scrollTop = 0;
+}
+function toggleFeedGroup(key) {
+  if (feedOpenGroups.has(key)) feedOpenGroups.delete(key); else feedOpenGroups.add(key);
+  refreshFeed();
+}
+// Neighbourhoods the signed-in person has rated in
+function feedMyAreas() {
+  const me = currentUserId();
+  return new Set(me ? allRatingsList().filter(x => x.uid === me && x.locality).map(x => x.locality) : []);
+}
+function feedRatingScore(x) { return x.kind === 'junction' ? computeJunctionScore(x.sub) : computeSubmissionWeightedScore(x.sub); }
+// Its strongest and weakest part; on a tie, the one that counts most
+function feedBestWorst(x) {
+  const list = x.kind === 'junction' ? jnParamsFor(x.sub) : PARAMETERS;
+  const rated = list.map(p => ({ name: p.name, w: p.weight, v: x.sub.scores?.[p.id] })).filter(p => hasRecordedScore(p.v)).map(p => ({ ...p, v: Number(p.v) })).sort((a, b) => b.w - a.w);
+  if (!rated.length) return null;
+  const best = rated.reduce((m, p) => (p.v > m.v ? p : m)), worst = rated.reduce((m, p) => (p.v < m.v ? p : m));
+  return best.v === worst.v ? null : { best: best.name, worst: worst.name };
+}
+// A small drawing of the walked route (or a crossing) in its score colour
+function feedThumb(x, score) {
+  const col = score !== null ? scoreToColorHex(score) : '#94A3B8';
+  const open = '<svg viewBox="0 0 96 72" class="w-full h-auto rounded-lg" style="background:#EFEDE6" aria-hidden="true">';
+  if (x.kind === 'junction') return `${open}<path d="M48 0V72M0 36H96" stroke="#fff" stroke-width="18"/><circle cx="48" cy="36" r="13" fill="${col}"/><path d="M43 31l10 10M53 31l-10 10" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>`;
+  const pts = normalizePathCoords(x.sub.pathCoords, x.sub.startCoord, x.sub.stopCoord).map(toXY);
+  if (pts.length < 2) return `${open}</svg>`;
+  const bx = bboxXY([pts]), w = bx.x1 - bx.x0, h = bx.y1 - bx.y0, k = Math.min(68 / Math.max(w, 1), 44 / Math.max(h, 1));
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${(48 + (p.x - (bx.x0 + bx.x1) / 2) * k).toFixed(1)} ${(36 - (p.y - (bx.y0 + bx.y1) / 2) * k).toFixed(1)}`).join('');
+  return `${open}<path d="${d}" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+// A place rated by one person: both footpaths of a road rated together show as one, with their average
+function feedPlaces(rs) {
+  const by = new Map();
+  rs.forEach(x => { const k = `${x.kind}:${x.placeId}`; if (!by.has(k)) by.set(k, []); by.get(k).push(x); });
+  return [...by.values()].map(xs => {
+    const sc = xs.map(feedRatingScore).filter(hasRecordedScore).map(Number);
+    return { x: xs[0], score: sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null };
+  });
+}
+function feedRatingCard({ x, score }) {
+  const bw = feedBestWorst(x);
+  return `<button type="button" onclick="openPlace('${x.kind}', '${escapeAttr(String(x.placeId))}')" class="mt-1.5 w-full flex items-center gap-3 rounded-xl border border-audit-line bg-white p-2 text-left hover:border-audit-ink transition">
+      <span class="w-[76px] shrink-0">${feedThumb(x, score)}</span>
+      <span class="flex-1 min-w-0"><span class="block text-sm font-bold text-audit-ink truncate" data-no-i18n>${escapeHtml(x.name || '')}</span>
+        ${x.locality ? `<span class="block text-[11px] text-audit-muted truncate" data-no-i18n>${escapeHtml(x.locality)}</span>` : ''}
+        ${bw ? `<span class="block mt-0.5 text-[11px] text-audit-slate truncate"><span aria-hidden="true">👍 </span><span class="sr-only">Best: </span><span>${escapeHtml(bw.best)}</span></span><span class="block text-[11px] text-audit-slate truncate"><span aria-hidden="true">🛠️ </span><span class="sr-only">Needs most work: </span><span>${escapeHtml(bw.worst)}</span></span>` : ''}</span>
+      ${score !== null ? `<span class="shrink-0 text-center leading-none"><span class="block text-2xl font-extrabold tabular-nums" style="color:${scoreToColorHex(score)}">${Math.round(score)}</span><span class="text-[10px] text-audit-muted">/ 100</span></span>` : ''}
+    </button>`;
+}
+// The best rated street of the last seven days; hidden in quiet weeks, or when even the best is poor
+const FEED_WEEK_MIN_STREETS = 3, FEED_WEEK_MIN_SCORE = 50;
+function feedStreetOfWeek() {
+  const since = new Date(Date.now() - 7 * 864e5).toISOString(), by = new Map();
+  allRatingsList().filter(x => x.kind === 'road' && x.at >= since && x.name).forEach(x => {
+    const v = feedRatingScore(x); if (!hasRecordedScore(v)) return;
+    if (!by.has(x.placeId)) by.set(x.placeId, { x, v: [] }); by.get(x.placeId).v.push(Number(v));
+  });
+  if (by.size < FEED_WEEK_MIN_STREETS) return null;
+  const best = [...by.values()].map(o => ({ x: o.x, n: o.v.length, score: computeMedian(o.v) })).sort((a, b) => b.score - a.score || b.n - a.n)[0];
+  return best && best.score >= FEED_WEEK_MIN_SCORE ? best : null;
+}
+function feedWeekHtml() {
+  const w = feedStreetOfWeek();
+  if (!w) return '';
+  return `<button type="button" onclick="openPlace('road', '${escapeAttr(String(w.x.placeId))}')" class="w-full flex items-center justify-between gap-3 rounded-xl bg-audit-ink text-white px-4 py-3 text-left hover:bg-gray-800 transition">
+      <span class="min-w-0"><span class="block text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">Street of the week</span>
+        <span class="block text-sm font-bold truncate" data-no-i18n>${escapeHtml(w.x.name)}${w.x.locality ? `, ${escapeHtml(w.x.locality)}` : ''}</span>
+        <span class="block text-[11px] text-gray-300">Best rated in the last 7 days</span></span>
+      <span class="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xl font-extrabold tabular-nums" style="color:${scoreToColorHex(w.score)}">${Math.round(w.score)}</span></button>`;
+}
 let feedAdmin = { reports: [], hidden: [], mutes: [], state: 'idle' };
 
 function feedAgo(iso) {
@@ -18476,15 +18577,26 @@ async function loadFeed() {
   if (!isSupabaseReady()) { feedState = 'missing'; refreshFeed(); return; }
   feedState = 'loading'; refreshFeed();
   try {
-    const { data, error } = await withTimeout(supabaseClient.from('feed_posts').select('id,user_id,username,body,place_kind,place_id,place_name,created_at,hidden').order('created_at', { ascending: false }).limit(200), 15000, 'Feed');
+    const cols = 'id,user_id,username,body,place_kind,place_id,place_name,created_at,hidden';
+    const get = c => withTimeout(supabaseClient.from('feed_posts').select(c).order('created_at', { ascending: false }).limit(300), 15000, 'Feed');
+    let { data, error } = await get(cols + ',parent_id');
+    const extras = !error;
+    if (error && /parent_id/.test(String(error.message || ''))) ({ data, error } = await get(cols));
     if (error) throw error;
     feedPosts = data || [];
+    feedExtras = extras;
+    const next = new Map();
+    const add = (key, kind, uid) => { if (!next.has(key)) next.set(key, {}); const o = next.get(key); (o[kind] = o[kind] || new Set()).add(String(uid)); };
     const ids = feedPosts.map(p => p.id);
-    feedReactions = new Map();
     if (ids.length) {
-      const { data: rx } = await supabaseClient.from('feed_reactions').select('post_id,user_id').in('post_id', ids);
-      (rx || []).forEach(r => { if (!feedReactions.has(r.post_id)) feedReactions.set(r.post_id, new Set()); feedReactions.get(r.post_id).add(String(r.user_id)); });
+      const { data: rx } = await supabaseClient.from('feed_reactions').select(extras ? 'post_id,user_id,kind' : 'post_id,user_id').in('post_id', ids);
+      (rx || []).forEach(x => add(`post:${x.post_id}`, x.kind || 'same', x.user_id));
     }
+    if (extras) {
+      const { data: ix } = await supabaseClient.from('feed_item_reactions').select('item_key,user_id,kind').order('created_at', { ascending: false }).limit(1000);
+      (ix || []).forEach(x => add(x.item_key, x.kind, x.user_id));
+    }
+    feedReactions = next;
     feedState = 'ok';
   } catch (err) {
     feedState = /feed_posts|does not exist|schema cache|relation/i.test(String(err?.message || '')) ? 'missing' : 'error';
@@ -18496,7 +18608,10 @@ function refreshFeed() {
   const el = byId('feed-slot');
   if (!el) return;
   const top = byId('feed-scroll')?.scrollTop || 0;
+  const box = ['feed-text', 'feed-reply-text'].includes(document.activeElement?.id) ? document.activeElement : null;
+  const typing = box ? [box.selectionStart, box.selectionEnd, box.id] : null;
   el.innerHTML = feedHtml();
+  if (typing) { const t = byId(typing[2]); if (t) { t.focus({ preventScroll: true }); try { t.setSelectionRange(typing[0], typing[1]); } catch (_) {} } }
   const sc = byId('feed-scroll');
   if (!sc) return;
   fitFeedToTenPosts(sc);
@@ -18534,42 +18649,128 @@ function feedAutoItems() {
     // the account's public username; otherwise the reviewer name typed on the rating (already shown with it)
     if (r.at >= since) items.push({ type: 'rating', at: r.at, name: name || r.reviewer || null, uid: name ? r.uid : null, r });
   });
+  // One person's ratings in the same neighbourhood within a few hours become one entry
+  const open = new Map(), ratings = [];
+  items.filter(i => i.type === 'rating').slice(-120).forEach(i => {
+    const key = i.name ? `${i.uid || i.name}|${i.r.locality}|${i.r.kind}` : null;
+    const g = key ? open.get(key) : null;
+    if (g && Date.parse(i.at) - Date.parse(g.first) <= FEED_GROUP_HOURS * 3600e3) { g.rs.push(i.r); g.at = i.at; return; }
+    const ng = { type: 'rating', at: i.at, first: i.at, name: i.name, uid: i.uid, rs: [i.r], key: String(i.r.id) };
+    ratings.push(ng); if (key) open.set(key, ng);
+  });
   // keep the feed readable: at most 30 rating updates
-  const ratings = items.filter(i => i.type === 'rating').slice(-30);
-  return items.filter(i => i.type !== 'rating').concat(ratings);
+  return items.filter(i => i.type !== 'rating').concat(ratings.sort((a, b) => a.at.localeCompare(b.at)).slice(-30));
+}
+const FEED_GROUP_HOURS = 6;
+function feedMatches(it, areas, placeArea) {
+  if (feedFilter === 'posts') return it.type === 'post';
+  if (feedFilter === 'fixes') return it.type === 'post' && feedPostParts(it.p.body).tag?.e === FEED_FIXED;
+  if (feedFilter === 'area') {
+    const a = it.type === 'rating' ? it.rs[0].locality : it.type === 'area' ? it.area : it.type === 'post' ? placeArea.get(`${it.p.place_kind}:${it.p.place_id}`) : null;
+    return Boolean(a && areas.has(a));
+  }
+  return true;
 }
 function feedItemHtml(it) {
   const time = `<span class="text-[11px] text-audit-muted">${escapeHtml(feedAgo(it.at))}</span>`;
   const who = (name, uid) => name && uid ? `<button type="button" onclick="openContributor('${escapeAttr(uid)}')" class="font-extrabold text-audit-ink hover:underline" data-no-i18n>${escapeHtml(name)}</button>` : name ? `<span class="font-extrabold text-audit-ink" data-no-i18n>${escapeHtml(name)}</span>` : '<span class="font-extrabold text-audit-ink">Someone</span>';
-  const auto = (icon, html) => `<li class="flex gap-3 py-3"><span class="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center text-base shrink-0" aria-hidden="true">${icon}</span><div class="min-w-0 text-sm text-audit-slate">${html} <div>${time}</div></div></li>`;
+  const auto = (icon, html, key) => `<li class="flex gap-3 py-3"><span class="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center text-base shrink-0" aria-hidden="true">${icon}</span><div class="min-w-0 text-sm text-audit-slate">${html} <div>${time}</div>${key ? feedReactHtml(key, ['like', 'thanks']) : ''}</div></li>`;
   if (it.type === 'rating') {
-    const r = it.r;
-    return auto(r.kind === 'junction' ? '✖️' : '🛣️', `${who(it.name, it.uid)} <span>${r.kind === 'junction' ? 'rated a junction' : 'rated a street'}</span> <button type="button" onclick="openPlace('${r.kind}', '${escapeAttr(String(r.placeId))}')" class="font-bold text-audit-ink underline decoration-dotted" data-no-i18n>${escapeHtml(r.name || '')}</button>${r.locality ? ` <span class="text-audit-muted" data-no-i18n>· ${escapeHtml(r.locality)}</span>` : ''}`);
+    const places = feedPlaces(it.rs), jn = it.rs[0].kind === 'junction', many = places.length > 1;
+    const initial = (String(it.name || '').replace('@', '')[0] || '?').toUpperCase();
+    const area = it.rs[0].locality;
+    const isOpen = feedOpenGroups.has(it.key);
+    const verb = many
+      ? `<span>rated ${places.length} ${jn ? 'junctions' : 'streets'}${area ? ' in' : ''}</span>${area ? ` <strong class="text-audit-ink" data-no-i18n>${escapeHtml(area)}</strong>` : ''}`
+      : `<span>${jn ? 'rated a junction' : 'rated a street'}</span>`;
+    const body = !many ? feedRatingCard(places[0]) : isOpen ? places.map(feedRatingCard).join('') : `<button type="button" onclick="toggleFeedGroup('${escapeAttr(it.key)}')" class="mt-1.5 w-full grid grid-cols-3 gap-2 text-center" aria-label="Show each one">
+          ${places.slice(0, 3).map(p => `<span>${feedThumb(p.x, p.score)}<span class="block mt-0.5 text-sm font-extrabold tabular-nums" style="color:${p.score !== null ? scoreToColorHex(p.score) : '#94A3B8'}">${p.score !== null ? Math.round(p.score) : '—'}</span></span>`).join('')}</button>`;
+    return `<li class="flex gap-3 py-3"><span class="w-9 h-9 rounded-full bg-gray-100 text-audit-ink flex items-center justify-center text-sm font-extrabold shrink-0" aria-hidden="true">${escapeHtml(initial)}</span>
+      <div class="min-w-0 flex-1 text-sm text-audit-slate"><div>${who(it.name, it.uid)} ${verb} <span class="text-audit-muted">·</span> ${time}</div>${body}
+        ${many ? `<button type="button" onclick="toggleFeedGroup('${escapeAttr(it.key)}')" aria-expanded="${isOpen}" class="mt-1 text-xs font-bold text-audit-ink underline">${isOpen ? 'Show less' : `See all ${places.length}`}</button>` : ''}
+        ${feedReactHtml(`rating:${it.key}`, ['like', 'thanks'])}</div></li>`;
   }
-  if (it.type === 'milestone') return auto('🏅', `${who(it.name, it.uid)} <span>reached ${it.n} ratings</span>`);
+  if (it.type === 'milestone') return auto('🏅', `${who(it.name, it.uid)} <span>reached ${it.n} ratings</span>`, `milestone:${it.uid}:${it.n}`);
   if (it.type === 'area') return auto('📍', `<strong class="text-audit-ink" data-no-i18n>${escapeHtml(it.area)}</strong> <span>now has ${it.n} ratings</span>`);
   // a post someone wrote
   const p = it.p, me = currentUserId();
-  const rx = feedReactions.get(p.id) || new Set();
-  const mine = me && rx.has(me);
+  const isReply = Boolean(p.parent_id);
   const own = me && String(p.user_id) === me;
-  return `<li class="flex gap-3 py-3 ${p.hidden ? 'opacity-60' : ''}">
-      <span class="w-9 h-9 rounded-full bg-audit-accent text-audit-ink flex items-center justify-center text-sm font-extrabold shrink-0" aria-hidden="true">${escapeHtml(((p.username || '?')[0] || '?').toUpperCase())}</span>
+  const post = feedPostParts(p.body);
+  const act = (label, on, cls) => `<button type="button" onclick="${on}" class="px-1.5 py-1 text-audit-muted ${cls} font-bold">${label}</button>`;
+  const actions = (own ? act('Delete', `deleteFeedPost(${Number(p.id)})`, 'hover:text-rose-700') : me ? act('Report', `reportFeedPost(${Number(p.id)})`, 'hover:text-rose-700') : '')
+    + (canModerate() && !own ? act(p.hidden ? 'Show' : 'Hide', `setFeedHidden(${Number(p.id)}, ${!p.hidden})`, 'hover:text-audit-ink') : '');
+  return `<li class="flex ${isReply ? 'gap-2 py-2' : 'gap-3 py-3'} ${p.hidden ? 'opacity-60' : ''}">
+      <span class="${isReply ? 'w-7 h-7' : 'w-9 h-9'} rounded-full bg-audit-accent text-audit-ink flex items-center justify-center text-sm font-extrabold shrink-0" aria-hidden="true">${escapeHtml(((p.username || '?')[0] || '?').toUpperCase())}</span>
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5 flex-wrap text-sm">
           ${who(p.username ? '@' + p.username : null, String(p.user_id))}
           ${p.place_name ? `<span class="text-audit-muted" aria-hidden="true">📍</span><button type="button" onclick="openPlace('${p.place_kind === 'junction' ? 'junction' : 'road'}', '${escapeAttr(String(p.place_id || ''))}')" class="font-bold text-audit-ink underline decoration-dotted" data-no-i18n>${escapeHtml(p.place_name)}</button>` : ''}
+          ${post.tag ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${post.tag.cls}"><span aria-hidden="true">${post.tag.e} </span><span>${post.tag.label}</span></span>` : ''}
           <span class="text-audit-muted">·</span>${time}
           ${p.hidden ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 text-[10px] font-extrabold">Hidden</span>' : ''}
         </div>
-        <p class="mt-0.5 text-sm text-audit-ink whitespace-pre-wrap break-words" data-no-i18n>${escapeHtml(p.body)}</p>
-        <div class="mt-1.5 flex items-center gap-3 text-xs">
-          <button type="button" onclick="toggleFeedReaction(${Number(p.id)})" aria-pressed="${mine ? 'true' : 'false'}" title="I walked this too" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${mine ? 'bg-audit-accent text-audit-ink' : 'bg-gray-100 text-audit-slate hover:bg-gray-200'} font-bold"><span aria-hidden="true">👣</span><span>Same here</span>${rx.size ? `<span class="tabular-nums">${rx.size}</span>` : ''}</button>
-          ${own ? `<button type="button" onclick="deleteFeedPost(${Number(p.id)})" class="text-audit-muted hover:text-rose-700 font-bold">Delete</button>` : me ? `<button type="button" onclick="reportFeedPost(${Number(p.id)})" class="text-audit-muted hover:text-rose-700 font-bold">Report</button>` : ''}
-          ${canModerate() && !own ? `<button type="button" onclick="setFeedHidden(${Number(p.id)}, ${p.hidden ? 'false' : 'true'})" class="text-audit-muted hover:text-audit-ink font-bold">${p.hidden ? 'Show' : 'Hide'}</button>` : ''}
-        </div>
+        <p class="mt-0.5 text-sm text-audit-ink whitespace-pre-wrap break-words" data-no-i18n>${escapeHtml(post.text)}</p>
+        ${feedReactHtml(`post:${p.id}`, isReply ? ['like'] : ['like', 'thanks', 'same'], feedExtras && !isReply && !p.hidden ? `<button type="button" onclick="openFeedReply(${Number(p.id)})" aria-expanded="${feedReplyTo === p.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gray-100 text-audit-slate hover:bg-gray-200 font-bold"><span aria-hidden="true">💬</span><span>Reply</span></button>` : '', actions)}
+        ${isReply ? '' : feedRepliesHtml(p)}
       </div>
     </li>`;
+}
+// Like, Thanks and Same here, each with its count. Without the updated SQL only "Same here" on posts works.
+const FEED_KINDS = { like: { e: '❤️', label: 'Like' }, thanks: { e: '👏', label: 'Thanks' }, same: { e: '👣', label: 'Same here', title: 'I walked this too' } };
+function feedReactHtml(key, kinds, reply = '', actions = '') {
+  const list = feedExtras ? kinds : kinds.filter(k => k === 'same');
+  const extra = reply + actions;
+  if (!list.length && !extra) return '';
+  const me = currentUserId(), rx = feedReactions.get(key) || {};
+  return `<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">${list.map(k => {
+    const n = rx[k]?.size || 0, on = Boolean(me && rx[k]?.has(me)), d = FEED_KINDS[k];
+    return `<button type="button" onclick="toggleFeedReaction('${escapeAttr(key)}', '${k}')" aria-pressed="${on}"${d.title ? ` title="${d.title}"` : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${on ? 'bg-audit-accent text-audit-ink' : 'bg-gray-100 text-audit-slate hover:bg-gray-200'} font-bold"><span aria-hidden="true">${d.e}</span><span>${d.label}</span>${n ? `<span class="tabular-nums">${n}</span>` : ''}</button>`;
+  }).join('')}${extra}</div>`;
+}
+function feedVisible(p) { return !p.hidden || canModerate() || String(p.user_id) === currentUserId(); }
+const FEED_REPLIES_SHOWN = 2;
+function feedRepliesHtml(p) {
+  const all = feedPosts.filter(x => x.parent_id === p.id && feedVisible(x)).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const open = feedOpenReplies.has(p.id), list = open ? all : all.slice(-FEED_REPLIES_SHOWN);
+  const more = all.length > FEED_REPLIES_SHOWN ? `<button type="button" onclick="toggleFeedReplies(${Number(p.id)})" aria-expanded="${open}" class="mt-1 text-xs font-bold text-audit-ink underline">${open ? 'Show fewer replies' : `See all ${all.length} replies`}</button>` : '';
+  const form = feedReplyTo === p.id ? `<form onsubmit="submitFeedReply(event, ${Number(p.id)})" class="mt-2 flex items-end gap-2">
+      <textarea id="feed-reply-text" rows="1" maxlength="${FEED_MAX}" aria-label="Write a reply" placeholder="Write a reply" oninput="feedReplyDraft = this.value" class="flex-1 min-w-0 rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent resize-y">${escapeHtml(feedReplyDraft)}</textarea>
+      <button id="feed-reply-btn" type="submit" class="px-3.5 py-2 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold disabled:opacity-50">Reply</button></form>` : '';
+  if (!all.length && !form) return '';
+  return `${more}${list.length ? `<ol class="mt-1 border-l-2 border-gray-100 pl-3">${list.map(x => feedItemHtml({ type: 'post', at: x.created_at, p: x })).join('')}</ol>` : ''}${form}`;
+}
+function toggleFeedReplies(id) { if (feedOpenReplies.has(id)) feedOpenReplies.delete(id); else feedOpenReplies.add(id); refreshFeed(); }
+function openFeedReply(id) {
+  if (!isSignedIn()) { accountAuthTab = 'signin'; switchView('account'); return; }
+  feedReplyTo = feedReplyTo === id ? null : id; feedReplyDraft = '';
+  refreshFeed();
+  byId('feed-reply-text')?.focus();
+}
+// The checks shared by posts and replies; the database repeats them
+function feedTextProblem(body) {
+  if (body.length > FEED_MAX) return `Posts can be up to ${FEED_MAX} characters.`;
+  if (FEED_LINK_RE.test(body)) return 'Links are not allowed in posts.';
+  if (findProfanity(body)) return 'Please remove offensive language before posting.';
+  return '';
+}
+async function submitFeedReply(e, postId) {
+  e?.preventDefault?.();
+  if (feedBusy || !isSignedIn()) return;
+  const body = String(byId('feed-reply-text')?.value || '').trim();
+  if (!body) { byId('feed-reply-text')?.focus(); return; }
+  const problem = feedTextProblem(body);
+  if (problem) { showBanner(problem, 'warn', 4000); return; }
+  feedBusy = true; const btn = byId('feed-reply-btn'); if (btn) btn.disabled = true;
+  try {
+    const { error } = await supabaseClient.from('feed_posts').insert({ body, parent_id: postId });
+    if (error) throw error;
+    feedReplyTo = null; feedReplyDraft = '';
+    showToast('Reply posted.', 'success');
+    await loadFeed();
+  } catch (err) {
+    showBanner(String(err?.message || 'Could not post. Please try again.'), 'warn', 6000);
+  } finally { feedBusy = false; const b = byId('feed-reply-btn'); if (b) b.disabled = false; }
 }
 function feedPlaceOptions() {
   const me = currentUserId(); if (!me) return [];
@@ -18580,19 +18781,23 @@ function feedPlaceOptions() {
   });
   return out.slice(0, 25);
 }
+function feedStartersHtml() {
+  return `<div role="group" aria-label="What is it about?" class="flex flex-wrap gap-1.5">${FEED_TAGS.map(t => `<button type="button" aria-pressed="${feedTag === t.e}" onclick="pickFeedTag('${t.e}')" class="px-2.5 py-1.5 rounded-full border text-xs font-bold transition ${feedTag === t.e ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-ink border-gray-300 hover:border-audit-ink'}"><span aria-hidden="true">${t.e} </span><span>${t.label}</span></button>`).join('')}</div>`;
+}
 function feedComposeHtml() {
-  if (!isSignedIn()) return `<div class="rounded-xl bg-gray-50 px-3.5 py-3 text-xs text-audit-slate"><button type="button" onclick="accountAuthTab = 'signin'; switchView('account')" class="font-bold text-audit-ink underline">Sign in</button> to post about a walk, a fix you spotted or a problem on your street.</div>`;
+  if (!isSignedIn()) return `${feedState === 'missing' ? '' : feedStartersHtml()}<div class="rounded-xl bg-gray-50 px-3.5 py-3 text-xs text-audit-slate"><button type="button" onclick="accountAuthTab = 'signin'; switchView('account')" class="font-bold text-audit-ink underline">Sign in</button> to post about a walk, a fix you spotted or a problem on your street.</div>`;
   if (feedState === 'missing') return '';
   const opts = feedPlaceOptions();
   return `<form onsubmit="submitFeedPost(event)" class="space-y-2">
-      <textarea id="feed-text" maxlength="${FEED_MAX}" rows="3" placeholder="What did you notice on your walk?" oninput="updateFeedCount()"
-        class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent resize-y"></textarea>
+      <textarea id="feed-text" maxlength="${FEED_MAX - 3}" rows="2" aria-label="What did you notice on your walk?" placeholder="${(FEED_TAGS.find(t => t.e === feedTag) || {}).hint || 'What did you notice on your walk?'}" oninput="updateFeedCount()"
+        class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent resize-y">${escapeHtml(feedDraft)}</textarea>
+      ${feedStartersHtml()}
       <div class="flex flex-wrap items-center gap-2 justify-between">
         <select id="feed-place" onchange="feedPlace = this.value" class="min-w-0 max-w-[60%] rounded-xl border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-audit-ink">
           <option value="">Not about a place</option>
           ${opts.map(o => `<option value="${escapeAttr(o.value)}"${o.value === feedPlace ? ' selected' : ''} data-no-i18n>${escapeHtml(o.label)}</option>`).join('')}
         </select>
-        <div class="flex items-center gap-2"><span id="feed-count" class="text-[11px] text-audit-muted tabular-nums">0 / ${FEED_MAX}</span>
+        <div class="flex items-center gap-2"><span id="feed-count" class="text-[11px] text-audit-muted tabular-nums">${feedDraft.length} / ${FEED_MAX}</span>
           <button id="feed-post-btn" type="submit" class="px-4 py-1.5 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold disabled:opacity-50">Post</button></div>
       </div>
       <p class="text-[11px] text-audit-muted">Posts are public, with your username. No links, no personal details about others, nothing offensive.</p>
@@ -18600,65 +18805,83 @@ function feedComposeHtml() {
 }
 function updateFeedCount() {
   const t = byId('feed-text'), c = byId('feed-count'); if (!t || !c) return;
+  feedDraft = t.value;
   c.textContent = `${t.value.length} / ${FEED_MAX}`;
   c.className = 'text-[11px] tabular-nums ' + (t.value.length > FEED_MAX - 20 ? 'text-rose-700 font-bold' : 'text-audit-muted');
 }
 function feedHtml() {
-  const posts = (feedState === 'ok' ? feedPosts : []).filter(p => !p.hidden || canModerate() || String(p.user_id) === currentUserId()).map(p => ({ type: 'post', at: p.created_at, p }));
-  const items = posts.concat(feedAutoItems()).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const posts = (feedState === 'ok' ? feedPosts : []).filter(p => !p.parent_id && feedVisible(p)).map(p => ({ type: 'post', at: p.created_at, p }));
+  const areas = feedMyAreas();
+  if (feedFilter === 'area' && !areas.size) feedFilter = 'all';
+  const placeArea = new Map(feedFilter === 'area' ? allRatingsList().map(x => [`${x.kind}:${x.placeId}`, x.locality]) : []);
+  const everything = posts.concat(feedAutoItems());
+  const items = everything.filter(it => feedMatches(it, areas, placeArea)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const tabs = [['all', 'All'], ...(areas.size ? [['area', 'My area']] : []), ['posts', 'Posts'], ['fixes', 'Fixes']];
+  const empty = { fixes: 'No fixes yet. Seen something repaired? Tell everyone.', posts: 'No posts yet. Be the first to post.', area: 'Nothing new in your area yet.' }[feedFilter] || 'Nothing here yet. Be the first to post.';
   const shown = items.slice(0, feedShowCount);
-  const note = feedState === 'missing' && isAdminUser() ? '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">Posting is off until <strong>supabase-feed.sql</strong> is run in Supabase. Automatic updates still show.</div>' : '';
+  const note = feedState === 'missing' && isAdminUser() ? '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">Posting is off until <strong>supabase-feed.sql</strong> is run in Supabase. Automatic updates still show.</div>'
+    : feedState === 'ok' && !feedExtras && isAdminUser() ? '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">Likes, thanks and replies are off until the updated <strong>supabase-feed.sql</strong> is run in Supabase.</div>' : '';
   return `<div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
       <div class="flex items-center justify-between gap-2"><div><span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Walking feed</span>
         <h3 class="text-sm sm:text-base font-bold text-audit-ink">What people are seeing on Mumbai's streets</h3></div>
         <button type="button" onclick="loadFeed()" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[11px] font-bold text-audit-ink">Refresh</button></div>
       ${note}
+      ${feedWeekHtml()}
       ${feedComposeHtml()}
+      ${everything.length ? `<div role="group" aria-label="Show in the feed" class="flex rounded-xl bg-gray-100 p-1 border border-audit-line">${tabs.map(([id, l]) => `<button type="button" aria-pressed="${feedFilter === id}" onclick="setFeedFilter('${id}')" class="flex-1 px-2 py-1.5 rounded-lg text-xs whitespace-nowrap transition ${feedFilter === id ? 'bg-audit-accent text-audit-ink font-extrabold' : 'text-audit-slate font-semibold hover:bg-white/70'}">${l}</button>`).join('')}</div>` : ''}
       ${feedState === 'loading' && !feedPosts.length ? '<div class="py-4 flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading…</div>' : ''}
       ${shown.length ? `<div id="feed-scroll" class="relative max-h-[48rem] overflow-y-auto overscroll-contain -mx-1 px-1 rounded-xl border border-gray-100">
           <ul class="divide-y divide-gray-100 px-2">${shown.map(feedItemHtml).join('')}</ul>
           ${items.length > shown.length ? `<div class="p-2"><button type="button" onclick="feedShowCount += 25; refreshFeed()" class="w-full py-2 rounded-xl bg-gray-50 hover:bg-gray-100 text-xs font-bold text-audit-ink">Show older</button></div>` : ''}
-        </div>` : '<div class="py-4 text-center text-xs text-audit-muted">Nothing here yet. Be the first to post.</div>'}
+        </div>` : '<div class="py-4 text-center text-xs text-audit-muted">' + empty + '</div>'}
     </div>`;
 }
 const FEED_LINK_RE = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|in|org|net|io|co|me|ly|xyz)\b)/i;
 async function submitFeedPost(e) {
   e?.preventDefault?.();
   if (feedBusy || !isSignedIn()) return;
-  const t = byId('feed-text'); const body = String(t?.value || '').trim();
-  if (!body) return;
-  if (body.length > FEED_MAX) { showBanner(`Posts can be up to ${FEED_MAX} characters.`, 'warn', 4000); return; }
-  if (FEED_LINK_RE.test(body)) { showBanner('Links are not allowed in posts.', 'warn', 4000); return; }
-  if (findProfanity(body)) { showBanner('Please remove offensive language before posting.', 'warn', 5000); return; }
+  const t = byId('feed-text'); const text = String(t?.value || '').trim();
+  if (!text) { t?.focus(); return; }
+  const body = feedTag ? `${feedTag} ${text}` : text;
+  const problem = feedTextProblem(body);
+  if (problem) { showBanner(problem, 'warn', 4000); return; }
   const place = feedPlaceOptions().find(o => o.value === (byId('feed-place')?.value || ''));
   feedBusy = true; const btn = byId('feed-post-btn'); if (btn) btn.disabled = true;
   try {
     const { error } = await supabaseClient.from('feed_posts').insert({ body, place_kind: place ? place.kind : null, place_id: place ? place.id : null, place_name: place ? place.name.slice(0, 120) : null });
     if (error) throw error;
-    feedPlace = '';
+    feedPlace = ''; feedDraft = ''; feedTag = '';
     showToast('Posted.', 'success');
     await loadFeed();
   } catch (err) {
     showBanner(String(err?.message || 'Could not post. Please try again.'), 'warn', 6000);
   } finally { feedBusy = false; const b = byId('feed-post-btn'); if (b) b.disabled = false; }
 }
-async function toggleFeedReaction(id) {
+async function toggleFeedReaction(key, kind) {
   const me = currentUserId();
   if (!me) { accountAuthTab = 'signin'; switchView('account'); return; }
-  const set = feedReactions.get(id) || new Set();
+  const rx = feedReactions.get(key) || {}; feedReactions.set(key, rx);
+  const set = rx[kind] = rx[kind] || new Set();
   const had = set.has(me);
-  if (had) set.delete(me); else set.add(me);
-  feedReactions.set(id, set); refreshFeed();
+  const flip = on => { if (on) set.add(me); else set.delete(me); refreshFeed(); };
+  flip(!had);
   try {
-    const q = had ? supabaseClient.from('feed_reactions').delete().eq('post_id', id).eq('user_id', me) : supabaseClient.from('feed_reactions').insert({ post_id: id });
-    const { error } = await q; if (error) throw error;
-  } catch (_) { if (had) set.add(me); else set.delete(me); refreshFeed(); }
+    const isPost = key.startsWith('post:');
+    const table = isPost ? 'feed_reactions' : 'feed_item_reactions';
+    const id = isPost ? { post_id: Number(key.slice(5)) } : { item_key: key };
+    const row = feedExtras ? { ...id, kind } : id;   // before the updated SQL there is only "Same here"
+    let q;
+    if (had) { q = supabaseClient.from(table).delete().eq('user_id', me); Object.entries(row).forEach(([k, v]) => { q = q.eq(k, v); }); }
+    else q = supabaseClient.from(table).insert(row);
+    const { error } = await q;
+    if (error && !(!had && /duplicate|unique/i.test(String(error.message || '')))) throw error;
+  } catch (_) { flip(had); }
 }
 async function deleteFeedPost(id) {
   if (!confirm(window.sowI18n ? sowI18n.t('Delete this post? This cannot be undone.') : 'Delete this post? This cannot be undone.')) return;
   const { error } = await supabaseClient.from('feed_posts').delete().eq('id', id);
   if (error) { showBanner('Could not delete the post.', 'warn', 4000); return; }
-  feedPosts = feedPosts.filter(p => p.id !== id); refreshFeed();
+  feedPosts = feedPosts.filter(p => p.id !== id && p.parent_id !== id); refreshFeed();
 }
 async function reportFeedPost(id) {
   const reason = prompt(window.sowI18n ? sowI18n.t('Why are you reporting this post? (optional)') : 'Why are you reporting this post? (optional)', '');
