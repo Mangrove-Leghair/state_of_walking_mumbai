@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.36
+
+- **"I'd walk this":** a hype button for streets in the walking feed, in place of "Same here". It shows on the street of the week, on street ratings and on posts about a street. The count belongs to the street, so it is the same everywhere that street appears.
+- No new SQL beyond v1.35's `supabase-feed.sql`.
+
 ## v1.35
 
 - **Livelier walking feed:** each rating shows its score, a drawing of the route, its best part and what needs most work.

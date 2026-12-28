@@ -870,6 +870,7 @@ window.SOW_I18N.hi = {
  "You have replied 20 times in the last hour. Please wait a little.": "आपने पिछले एक घंटे में 20 जवाब दिए हैं. थोड़ा रुकें.",
  "Likes, thanks and replies are off until the updated": "लाइक, धन्यवाद और जवाब तब तक बंद हैं जब तक अपडेट की गई",
  "is run in Supabase.": "Supabase में नहीं चलाई जाती.",
+ "I'd walk this": "यहाँ चलना है",
  "End": "अंत",
  "Filled in from your GPS walk. Change it if it is wrong.": "आपकी GPS वॉक से भरा गया. गलत हो तो बदलें.",
  "Filled in because you used your location. Change it if it is wrong.": "आपने अपनी लोकेशन इस्तेमाल की, इसलिए भरा गया. गलत हो तो बदलें.",

@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.35';
+const SITE_VERSION = '1.36';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -18556,11 +18556,12 @@ function feedStreetOfWeek() {
 function feedWeekHtml() {
   const w = feedStreetOfWeek();
   if (!w) return '';
-  return `<button type="button" onclick="openPlace('road', '${escapeAttr(String(w.x.placeId))}')" class="w-full flex items-center justify-between gap-3 rounded-xl bg-audit-ink text-white px-4 py-3 text-left hover:bg-gray-800 transition">
+  const walk = feedWalkHtml(w.x.placeId);
+  return `<div class="rounded-xl bg-audit-ink text-white overflow-hidden"><button type="button" onclick="openPlace('road', '${escapeAttr(String(w.x.placeId))}')" class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-800 transition">
       <span class="min-w-0"><span class="block text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">Street of the week</span>
         <span class="block text-sm font-bold truncate" data-no-i18n>${escapeHtml(w.x.name)}${w.x.locality ? `, ${escapeHtml(w.x.locality)}` : ''}</span>
         <span class="block text-[11px] text-gray-300">Best rated in the last 7 days</span></span>
-      <span class="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xl font-extrabold tabular-nums" style="color:${scoreToColorHex(w.score)}">${Math.round(w.score)}</span></button>`;
+      <span class="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xl font-extrabold tabular-nums" style="color:${scoreToColorHex(w.score)}">${Math.round(w.score)}</span></button>${walk ? `<div class="px-4 pb-3 text-xs">${walk}</div>` : ''}</div>`;
 }
 let feedAdmin = { reports: [], hidden: [], mutes: [], state: 'idle' };
 
@@ -18590,7 +18591,7 @@ async function loadFeed() {
     const ids = feedPosts.map(p => p.id);
     if (ids.length) {
       const { data: rx } = await supabaseClient.from('feed_reactions').select(extras ? 'post_id,user_id,kind' : 'post_id,user_id').in('post_id', ids);
-      (rx || []).forEach(x => add(`post:${x.post_id}`, x.kind || 'same', x.user_id));
+      (rx || []).forEach(x => add(`post:${x.post_id}`, x.kind || 'same', x.user_id));   // 'same' is the old "Same here", no longer shown
     }
     if (extras) {
       const { data: ix } = await supabaseClient.from('feed_item_reactions').select('item_key,user_id,kind').order('created_at', { ascending: false }).limit(1000);
@@ -18683,12 +18684,12 @@ function feedItemHtml(it) {
     const verb = many
       ? `<span>rated ${places.length} ${jn ? 'junctions' : 'streets'}${area ? ' in' : ''}</span>${area ? ` <strong class="text-audit-ink" data-no-i18n>${escapeHtml(area)}</strong>` : ''}`
       : `<span>${jn ? 'rated a junction' : 'rated a street'}</span>`;
-    const body = !many ? feedRatingCard(places[0]) : isOpen ? places.map(feedRatingCard).join('') : `<button type="button" onclick="toggleFeedGroup('${escapeAttr(it.key)}')" class="mt-1.5 w-full grid grid-cols-3 gap-2 text-center" aria-label="Show each one">
+    const body = !many ? feedRatingCard(places[0]) : isOpen ? places.map(pl => feedRatingCard(pl) + (jn ? '' : `<div class="mt-1.5 mb-3 text-xs">${feedWalkHtml(pl.x.placeId)}</div>`)).join('') : `<button type="button" onclick="toggleFeedGroup('${escapeAttr(it.key)}')" class="mt-1.5 w-full grid grid-cols-3 gap-2 text-center" aria-label="Show each one">
           ${places.slice(0, 3).map(p => `<span>${feedThumb(p.x, p.score)}<span class="block mt-0.5 text-sm font-extrabold tabular-nums" style="color:${p.score !== null ? scoreToColorHex(p.score) : '#94A3B8'}">${p.score !== null ? Math.round(p.score) : '—'}</span></span>`).join('')}</button>`;
     return `<li class="flex gap-3 py-3"><span class="w-9 h-9 rounded-full bg-gray-100 text-audit-ink flex items-center justify-center text-sm font-extrabold shrink-0" aria-hidden="true">${escapeHtml(initial)}</span>
       <div class="min-w-0 flex-1 text-sm text-audit-slate"><div>${who(it.name, it.uid)} ${verb} <span class="text-audit-muted">·</span> ${time}</div>${body}
         ${many ? `<button type="button" onclick="toggleFeedGroup('${escapeAttr(it.key)}')" aria-expanded="${isOpen}" class="mt-1 text-xs font-bold text-audit-ink underline">${isOpen ? 'Show less' : `See all ${places.length}`}</button>` : ''}
-        ${feedReactHtml(`rating:${it.key}`, ['like', 'thanks'])}</div></li>`;
+        ${feedReactHtml(`rating:${it.key}`, ['like', 'thanks'], many || jn ? '' : feedWalkHtml(places[0].x.placeId))}</div></li>`;
   }
   if (it.type === 'milestone') return auto('🏅', `${who(it.name, it.uid)} <span>reached ${it.n} ratings</span>`, `milestone:${it.uid}:${it.n}`);
   if (it.type === 'area') return auto('📍', `<strong class="text-audit-ink" data-no-i18n>${escapeHtml(it.area)}</strong> <span>now has ${it.n} ratings</span>`);
@@ -18711,22 +18712,28 @@ function feedItemHtml(it) {
           ${p.hidden ? '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 text-[10px] font-extrabold">Hidden</span>' : ''}
         </div>
         <p class="mt-0.5 text-sm text-audit-ink whitespace-pre-wrap break-words" data-no-i18n>${escapeHtml(post.text)}</p>
-        ${feedReactHtml(`post:${p.id}`, isReply ? ['like'] : ['like', 'thanks', 'same'], feedExtras && !isReply && !p.hidden ? `<button type="button" onclick="openFeedReply(${Number(p.id)})" aria-expanded="${feedReplyTo === p.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gray-100 text-audit-slate hover:bg-gray-200 font-bold"><span aria-hidden="true">💬</span><span>Reply</span></button>` : '', actions)}
+        ${feedReactHtml(`post:${p.id}`, ['like'].concat(isReply ? [] : ['thanks']), (p.place_kind === 'road' && !isReply ? feedWalkHtml(p.place_id) : '') + (feedExtras && !isReply && !p.hidden ? `<button type="button" onclick="openFeedReply(${Number(p.id)})" aria-expanded="${feedReplyTo === p.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gray-100 text-audit-slate hover:bg-gray-200 font-bold"><span aria-hidden="true">💬</span><span>Reply</span></button>` : ''), actions)}
         ${isReply ? '' : feedRepliesHtml(p)}
       </div>
     </li>`;
 }
-// Like, Thanks and Same here, each with its count. Without the updated SQL only "Same here" on posts works.
-const FEED_KINDS = { like: { e: '❤️', label: 'Like' }, thanks: { e: '👏', label: 'Thanks' }, same: { e: '👣', label: 'Same here', title: 'I walked this too' } };
-function feedReactHtml(key, kinds, reply = '', actions = '') {
-  const list = feedExtras ? kinds : kinds.filter(k => k === 'same');
-  const extra = reply + actions;
+// Like and Thanks, each with its count. They need the updated supabase-feed.sql.
+const FEED_KINDS = { like: { e: '❤️', label: 'Like' }, thanks: { e: '👏', label: 'Thanks' }, walk: { e: '👣', label: "I'd walk this" } };
+function feedReactBtn(key, kind, d) {
+  const me = currentUserId(), set = feedReactions.get(key)?.[kind], n = set?.size || 0, on = Boolean(me && set?.has(me));
+  return `<button type="button" onclick="toggleFeedReaction('${escapeAttr(key)}', '${kind}')" aria-pressed="${on}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${on ? 'bg-audit-accent text-audit-ink' : 'bg-gray-100 text-audit-slate hover:bg-gray-200'} font-bold"><span aria-hidden="true">${d.e}</span><span>${d.label}</span>${n ? `<span class="tabular-nums">${n}</span>` : ''}</button>`;
+}
+// "I'd walk this": hype for a street. It belongs to the street, so every post and rating about it shows the same count.
+// Saved as a like on the key rating:walk:<road id>, which the feed's existing SQL already accepts.
+function feedWalkHtml(roadId) {
+  const id = String(roadId ?? '');
+  return feedExtras && /^[A-Za-z0-9:_-]{1,80}$/.test(id) ? feedReactBtn(`rating:walk:${id}`, 'like', FEED_KINDS.walk) : '';
+}
+function feedReactHtml(key, kinds, more = '', actions = '') {
+  const list = feedExtras ? kinds : [];
+  const extra = more + actions;
   if (!list.length && !extra) return '';
-  const me = currentUserId(), rx = feedReactions.get(key) || {};
-  return `<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">${list.map(k => {
-    const n = rx[k]?.size || 0, on = Boolean(me && rx[k]?.has(me)), d = FEED_KINDS[k];
-    return `<button type="button" onclick="toggleFeedReaction('${escapeAttr(key)}', '${k}')" aria-pressed="${on}"${d.title ? ` title="${d.title}"` : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${on ? 'bg-audit-accent text-audit-ink' : 'bg-gray-100 text-audit-slate hover:bg-gray-200'} font-bold"><span aria-hidden="true">${d.e}</span><span>${d.label}</span>${n ? `<span class="tabular-nums">${n}</span>` : ''}</button>`;
-  }).join('')}${extra}</div>`;
+  return `<div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">${list.map(k => feedReactBtn(key, k, FEED_KINDS[k])).join('')}${extra}</div>`;
 }
 function feedVisible(p) { return !p.hidden || canModerate() || String(p.user_id) === currentUserId(); }
 const FEED_REPLIES_SHOWN = 2;
@@ -18869,7 +18876,7 @@ async function toggleFeedReaction(key, kind) {
     const isPost = key.startsWith('post:');
     const table = isPost ? 'feed_reactions' : 'feed_item_reactions';
     const id = isPost ? { post_id: Number(key.slice(5)) } : { item_key: key };
-    const row = feedExtras ? { ...id, kind } : id;   // before the updated SQL there is only "Same here"
+    const row = { ...id, kind };
     let q;
     if (had) { q = supabaseClient.from(table).delete().eq('user_id', me); Object.entries(row).forEach(([k, v]) => { q = q.eq(k, v); }); }
     else q = supabaseClient.from(table).insert(row);
