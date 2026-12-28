@@ -2,6 +2,15 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.24
+
+- **Side drawing says Start and End:** place names looked up for the two ends of a route were often wrong or not what people call the spot. The drawing, the rating step, the review step and the PDF report card no longer use them.
+- **Side drawing in Marathi and Hindi:** its labels and the banner on the rating step are now fully translated; parts were in English.
+- **"Same as your last stretch?" removed:** the street form no longer offers to reuse the time of day, zoning, density, date and neighbourhood of the previous rating.
+- **Straight to the side drawing:** choosing "One side" now scrolls to the drawing, so you can tap the footpath right away.
+- **Time of day from GPS:** after "Walk it (GPS)", or "use my location" at a junction, the time of day is filled in. It can be changed, and a time you picked yourself is kept.
+- **Shorter hints:** the text under each parameter title, on streets and junctions, is now one short line, or gone where the card already explains itself.
+
 ## v1.23
 
 - **Rate the side you know:** the form now asks "Which footpath are you rating?" with "One side" or "Both sides together", instead of asking which side is worse. One side is enough; the other can still be rated straight after.

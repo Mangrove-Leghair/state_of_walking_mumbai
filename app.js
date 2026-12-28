@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.23';
+const SITE_VERSION = '1.24';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -1352,7 +1352,7 @@ const PARAMETERS = [
     id: 'footpath',
     name: 'Footpath width',
     weight: 17,
-    hint: 'No footpath and vehicles use the street? Choose "No footpath, people walk among traffic". For a street with no vehicles, set Road size to pedestrian-only instead.',
+    hint: 'Total footpath width.',
     textFieldLabel: 'Footpath width Notes',
     textFieldPlaceholder: 'Describe total footpath width or any obstacles on the edge...',
     levels: getWidthLevelsForDensity('Medium Density')
@@ -1361,7 +1361,7 @@ const PARAMETERS = [
     id: 'continuity',
     name: 'Clear Path',
     weight: 10,
-    hint: 'Can you keep walking without stopping or stepping off? Count things only if they get in the way. Where the footpath is missing for part of the stretch, treat each gap as a place you must step off.',
+    hint: 'Is the path clear of obstructions?',
     textFieldLabel: 'Clear Path Notes',
     textFieldPlaceholder: 'Note gaps in the footpath or what is in the way...',
     levels: [
@@ -1376,7 +1376,7 @@ const PARAMETERS = [
     id: 'level',
     name: 'Level & Step-free',
     weight: 8,
-    hint: 'Does the footpath itself stay level as you walk along it? Look for steps, high edges, and dips at property entrances. Kerb ramps at side streets are asked under Crossing Safety.',
+    hint: 'Steps, high edges, property ramp dips or slopes.',
     textFieldLabel: 'Level & Step-free Notes',
     textFieldPlaceholder: 'e.g. no ramp at the side lane, steep dips or property ramp obstructions at property entrances, two steps near the temple...',
     levels: [
@@ -1405,7 +1405,6 @@ const PARAMETERS = [
     id: 'intersection',
     name: 'Crossing Safety',
     weight: 13,
-    hint: 'Everything about crossing is on this card: getting across this road, and any side streets you pass on the way.',
     textFieldLabel: 'Crossing Safety Notes',
     textFieldPlaceholder: 'Describe zebras, signals, how far the nearest crossing is, places to stop in the middle, footbridges, and whether drivers stop...',
     levels: [
@@ -1420,7 +1419,6 @@ const PARAMETERS = [
     id: 'shade',
     name: 'Shade & Seating',
     weight: 10,
-    hint: 'Two parts: shade along the walk, and places to sit or rest.',
     textFieldLabel: 'Shade & Seating Notes',
     textFieldPlaceholder: 'Describe tree canopy, building/awning shade, benches, or resting spots along the street...',
     levels: [
@@ -1436,7 +1434,7 @@ const PARAMETERS = [
     id: 'cleanliness',
     name: 'Cleanliness',
     weight: 12,
-    hint: 'Litter, dumping and sanitation. Puddles and standing water are rated under Surface Quality (and Monsoon conditions in the rains), so leave them out here.',
+    hint: 'Litter and dumping.',
     textFieldLabel: 'Cleanliness Notes',
     textFieldPlaceholder: 'Note litter, bins, debris, dumping or sanitation along the footpath & edge...',
     levels: [
@@ -1465,7 +1463,6 @@ const PARAMETERS = [
     id: 'personal_safety',
     name: 'Personal Safety, Eyes on Street & Lighting',
     weight: 12,
-    hint: 'For morning rush and afternoon ratings, lighting is set to "Can\'t tell" for you; change it if you saw the street lights. In the evening rush or at night, rate the lighting you saw.',
     textFieldLabel: 'Personal Safety & Lighting Notes',
     textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
     levels: [
@@ -1480,7 +1477,6 @@ const PARAMETERS = [
     id: 'accessibility',
     name: 'Accessibility',
     weight: 5,
-    hint: 'Does it work for people who need more? Two parts: room for a wheelchair or walking aid, and help for blind and low-vision walkers.',
     textFieldLabel: 'Accessibility Notes',
     textFieldPlaceholder: 'e.g. bollards too close for a wheelchair, open drain cover near the bus stop, tactile paving runs into a pole...',
     levels: [
@@ -5325,7 +5321,7 @@ async function buildReportCardPdf(submissionId, intoDoc = null) {
   const mapImg = await renderReportMapImage(pts, scoreToColorHex(score), 1000, 470);
   const siblings = (seg?.submissions || []).slice().sort((x, z) => String(z.auditDate || '').localeCompare(String(x.auditDate || '')));
   const seasonLabel = (SEASONS.find(se => se.id === seasonOf(sub.auditDate)) || {}).label || '-';
-  const ends = [sub.startName, sub.stopName].every(Boolean) ? `A: ${sub.startName}  to  B: ${sub.stopName}` : (pts.length > 1 ? `A ${Number(pts[0].lat).toFixed(5)}, ${Number(pts[0].lng).toFixed(5)}  to  B ${Number(pts[pts.length - 1].lat).toFixed(5)}, ${Number(pts[pts.length - 1].lng).toFixed(5)}` : '');
+  const ends = pts.length > 1 ? `A ${Number(pts[0].lat).toFixed(5)}, ${Number(pts[0].lng).toFixed(5)}  to  B ${Number(pts[pts.length - 1].lat).toFixed(5)}, ${Number(pts[pts.length - 1].lng).toFixed(5)}` : '';
   const R = {
     docTitle: `Walkability Report Card - ${pdfSafeText(sub.roadName)}`,
     subject: String(sub.submissionId),
@@ -6634,7 +6630,7 @@ function syncWizardWithSession() {
     paramNotesOpen = new Set(Object.keys(currentSession.notes || {}).filter(k => String(currentSession.notes[k] || '').trim()));
   }
   applyWizardStep();
-  try { renderMetaChips(); renderAreaSuggestNote(); renderSameAsLastCard(); renderDraftResumeCard(); } catch (_) {}
+  try { renderMetaChips(); renderAreaSuggestNote(); renderDraftResumeCard(); } catch (_) {}
 }
 
 function applyWizardStep() {
@@ -6846,77 +6842,6 @@ function wizardJump(n) {
     if (!validateWizardStep(s)) { if (s !== wizardStep) wizardGoTo(s, { scroll: false }); return; }
   }
   wizardGoTo(n);
-}
-
-// ---- Same as the last stretch: time of day, zoning, density, date and neighbourhood ----
-const LAST_STRETCH_KEY = 'sow_last_stretch';
-const LAST_STRETCH_HOURS = 8;
-function saveLastStretch(sub) {
-  if (!sub) return;
-  try {
-    localStorage.setItem(LAST_STRETCH_KEY, JSON.stringify({ at: Date.now(), roadName: sub.roadName || '', locality: sub.locality || '',
-      timingSlot: sub.timingSlot || null, zoning: sub.zoning || '', density: sub.density || '', auditDate: sub.auditDate || '' }));
-  } catch (_) {}
-}
-function loadLastStretch() {
-  try {
-    const v = JSON.parse(localStorage.getItem(LAST_STRETCH_KEY) || 'null');
-    if (!v || !v.at || Date.now() - v.at > LAST_STRETCH_HOURS * 3600e3) return null;
-    return v;
-  } catch (_) { return null; }
-}
-// What "Use these" would change on this rating
-function sameAsLastChanges(last, s) {
-  if (!last || !s) return {};
-  const locked = s.isExistingRoad && s.metaLocked !== false;
-  const soft = f => !s[f] || (s.suggestedFields || []).includes(f);
-  const out = {};
-  if (TIMING_SLOTS.some(t => t.id === last.timingSlot) && !s.timingSlot) out.timingSlot = last.timingSlot;
-  if (!locked && ZONING_OPTIONS.includes(last.zoning) && soft('zoning') && s.zoning !== last.zoning) out.zoning = last.zoning;
-  if (!locked && DENSITY_OPTIONS.includes(last.density) && soft('density') && s.density !== last.density) out.density = last.density;
-  if (!locked && last.locality && !String(s.locality || '').trim()) out.locality = last.locality;
-  if (last.auditDate && last.auditDate <= getTodayIsoDate() && s.auditDate !== last.auditDate && Object.keys(out).length) out.auditDate = last.auditDate;
-  return out;
-}
-function renderSameAsLastCard() {
-  const box = byId('same-as-last-card');
-  if (!box) return;
-  const s = currentSession;
-  const last = loadLastStretch();
-  const show = s && last && !isSessionReadOnly() && !s.isEditingSavedEntry && s.sideRole !== 'other' && !s.lastDismissed;
-  const ch = show ? sameAsLastChanges(last, s) : {};
-  if (!show || !(ch.timingSlot || ch.zoning || ch.density || ch.locality)) { box.classList.add('hidden'); box.innerHTML = ''; return; }
-  const parts = [ch.timingSlot ? (TIMING_SLOTS.find(t => t.id === ch.timingSlot) || {}).label : '', ch.zoning, ch.density, ch.locality].filter(Boolean);
-  box.classList.remove('hidden');
-  box.innerHTML = `<div class="rounded-xl border border-audit-line bg-audit-accentSoft px-3.5 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
-      <div class="flex-1 min-w-0">
-        <div class="text-sm font-extrabold text-audit-ink">Same as your last stretch?</div>
-        <div class="text-xs text-audit-slate mt-0.5"><span data-no-i18n>${escapeHtml(last.roadName)}</span><span> · </span><span>${escapeHtml(feedAgo(new Date(last.at).toISOString()))}</span></div>
-        <div class="flex flex-wrap gap-1.5 mt-2">${parts.map(p => `<span class="px-2 py-0.5 rounded-full bg-white border border-audit-line text-[11px] font-bold text-audit-ink">${escapeHtml(p)}</span>`).join('')}</div>
-      </div>
-      <div class="flex gap-2 shrink-0">
-        <button type="button" onclick="useSameAsLast()" class="px-4 py-2 rounded-xl text-sm font-extrabold bg-audit-ink text-audit-accent hover:opacity-90">Use these</button>
-        <button type="button" onclick="dismissSameAsLast()" class="px-3 py-2 rounded-xl text-sm font-bold bg-white text-audit-slate border border-audit-line hover:bg-gray-50">No thanks</button>
-      </div>
-    </div>`;
-}
-function useSameAsLast() {
-  const s = currentSession;
-  const ch = sameAsLastChanges(loadLastStretch(), s);
-  if (!s || isSessionReadOnly()) return;
-  markAuditFormDirty();
-  if (ch.auditDate) s.auditDate = ch.auditDate;
-  if (ch.locality) { s.locality = ch.locality; s.localityTouched = true; }
-  if (ch.zoning) updateRoadMeta('zoning', ch.zoning);
-  if (ch.density) updateRoadMeta('density', ch.density);
-  s.lastDismissed = true;
-  if (ch.timingSlot) setTimingSlot(ch.timingSlot);
-  renderFieldAuditView();
-  showBanner('Filled in from your last stretch. Change anything that is different here.', 'success', 3500);
-}
-function dismissSameAsLast() {
-  if (currentSession) currentSession.lastDismissed = true;
-  renderSameAsLastCard();
 }
 
 // ---- Save and finish later: a rating in progress is kept on this device ----
@@ -7137,7 +7062,7 @@ function renderReviewSummary() {
         ${pair ? pair.map(x => scoreCard(x, sideTitle(x))).join('') : scoreCard(s, 'Your rating')}
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
           <div class="flex items-center justify-between"><span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">Where</span>${edit(1)}</div>
-          ${row('Road', escapeHtml(s.roadName || '—'))}${s.startName || s.stopName ? row('From → to', escapeHtml(`${s.startName || 'A'} → ${s.stopName || 'B'}`)) : ''}${row('Neighbourhood', escapeHtml(s.locality || '—'))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}
+          ${row('Road', escapeHtml(s.roadName || '—'))}${row('Neighbourhood', escapeHtml(s.locality || '—'))}${row('Date', escapeHtml(formatReportDate(s.auditDate)))}
           ${row('Route', `${computePathLengthMeters(getCurrentPathPoints()) || 0} m`)}
         </div>
         <div class="bg-white rounded-2xl border border-audit-line shadow-xs px-4 py-3">
@@ -7445,6 +7370,7 @@ async function stopLiveWalk() {
     liveWalk.state = 'idle'; liveWalk.msg = 'Your walk is outside the Mumbai region, so it could not be used.'; liveWalk.tone = 'warn';
     renderLiveWalk(); return;
   }
+  fillSlotFromGps(liveWalk.startedAt);
   if (result && result.roadName && !String(currentSession.roadName || '').trim()) {
     currentSession.roadName = result.roadName;
     const ri = byId('input-road-name'); if (ri) ri.value = result.roadName;
@@ -7741,6 +7667,7 @@ function locateForJunction() {
     if (!best) { say("Couldn't get your location. Tap the junction on the map or search for it."); return; }
     if (!isPointWithinMMR(best)) { say('You seem to be outside the Mumbai region. Tap the junction on the map instead.'); return; }
     placeJunctionPin({ lat: best.lat, lng: best.lng });
+    if (junctionSession && !junctionSession.isEditingSavedEntry && (!junctionSession.timingSlot || junctionSession.slotFromGps)) jnSetSlot(slotForTime(Date.now()), true);
     try { if (jnMap) jnMap.setView([junctionSession.point.lat, junctionSession.point.lng], 18); } catch (_) {}
     const snapped = junctionSession.junctionId ? 'It matched a junction that is already rated.' : '';
     setTimeout(() => say(`Placed at your location (±${best.acc} m).`, snapped, "Drag the pin if it isn't the centre of the junction."), 0);
@@ -8434,6 +8361,7 @@ function switchToOverlappingRoad(segId) {
   session.sideStreets = prev.sideStreets;
   session.crossingWhere = prev.crossingWhere || null;
   session.timingSlot = prev.timingSlot;
+  session.slotFromGps = prev.slotFromGps;
   session.auditDate = prev.auditDate || session.auditDate;
   session.zoning = prev.zoning || '';
   session.locality = prev.locality || '';
@@ -8612,7 +8540,7 @@ function leftSideCode(pts, pair) {
   }, { code: null, d: -Infinity }).code;
 }
 
-// ---- Start and end place names (shown in the side diagram and with the rating) ----
+// ---- Place name for a point (used to suggest a junction's name) ----
 const placeNameCache = new Map();
 let placeNameLastCall = 0;
 
@@ -8651,39 +8579,13 @@ async function reverseGeocodeName(p) {
   return name;
 }
 
-// Fill currentSession.startName / stopName for the ends of the route, once per route
-function ensureEndpointNames() {
-  const session = currentSession;
-  if (!session || isSessionReadOnly()) return;
-  const pts = getCurrentPathPoints();
-  if (pts.length < 2) return;
-  const a = pts[0], b = pts[pts.length - 1];
-  const key = `${a.lat.toFixed(4)},${a.lng.toFixed(4)}|${b.lat.toFixed(4)},${b.lng.toFixed(4)}`;
-  if (session.endpointKey === key) return;
-  session.endpointKey = key;
-  const near = (p, q) => q && Number.isFinite(q.lat) && computePathLengthMeters([p, q]) <= 80;
-  const searched = (which, p) => {
-    const pick = addrPicks[which];
-    return pick && near(p, pick) && pick.name && !/^(Pin on the map|Start of your line|End of your line)$/.test(pick.name)
-      ? String(pick.name).split(',')[0].trim() : '';
-  };
-  const sName = searched('start', a), eName = searched('stop', b);
-  Promise.all([sName || reverseGeocodeName(a), eName || reverseGeocodeName(b)]).then(([n1, n2]) => {
-    if (currentSession !== session || session.endpointKey !== key) return;
-    session.startName = n1 || '';
-    session.stopName = n2 || '';
-    renderRoadSidesField();
-    if (wizardStep === 4) renderReviewSummary();
-  });
-}
-
 function shortPlace(name, max = 18) {
   const t = String(name || '').trim();
   return t.length > max ? t.slice(0, max - 1).trim() + '…' : t;
 }
 
 // Small diagram of the traced road, turned to match the map, with two tappable footpaths
-function sideDiagramSvg(pts, pair, selected, readOnly, names = {}) {
+function sideDiagramSvg(pts, pair, selected, readOnly) {
   const v = routeVectorMeters(pts);
   const leftCode = leftSideCode(pts, pair);
   if (!v || !leftCode) return '';
@@ -8693,9 +8595,12 @@ function sideDiagramSvg(pts, pair, selected, readOnly, names = {}) {
   const nx = uy, ny = -ux;              // towards the left footpath, in screen coordinates
   const roadHalf = 16, fpGap = 3, fpW = 12;
   const CHAR_W = 5.6;                   // rough width of one 9.5px bold character
-  const startName = String(names.start || '').trim() || 'Start';
-  const stopName = String(names.stop || '').trim() || 'Stop';
-  // Flat-ish roads put the place names beside the ends, so leave room for them
+  // Plain words, not looked-up place names: those were often not what people call the spot
+  // (Drawings are skipped by the page translator, so the words are translated here.)
+  const T = x => (window.sowI18n && window.sowI18n.t) ? window.sowI18n.t(x) : x;
+  const inEnglish = !window.sowI18n || window.sowI18n.lang === 'en';
+  const startName = T('Start'), stopName = T('End');
+  // Flat-ish roads put these words beside the ends, so leave room for them
   const flat = Math.abs(ux) >= 0.5;
   const nameRoom = flat ? Math.min(104, Math.max(startName.length, stopName.length) * CHAR_W) + 24 : 44;
   // Road length that fits the box whichever way it points (room left for the names and labels)
@@ -8729,8 +8634,10 @@ function sideDiagramSvg(pts, pair, selected, readOnly, names = {}) {
     x = Math.max(anchor === 'end' ? 120 : 6, Math.min(anchor === 'start' ? W - 120 : W - 6, x));
     y = Math.max(12, Math.min(H - 16, y));
     const on = selected === code;
-    const hand = sign > 0 ? 'your left' : 'your right';
-    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="${on ? 800 : 700}" fill="#14181F" ${readOnly ? '' : `onclick="setRoadSide('${code}')" style="cursor:pointer"`}>${escapeHtml(SIDE_CHIP[code])}<tspan x="${x.toFixed(1)}" dy="12" font-size="9.5" font-weight="600" fill="#6B7280">${hand}, walking A → B</tspan></text>`;
+    const hand = T(sign > 0 ? 'your left, walking A → B' : 'your right, walking A → B');
+    // The lane names are too long for the drawing in Marathi and Hindi: use the compass name there
+    const name = inEnglish ? SIDE_CHIP[code] : T(SIDE_COMPASS[code]);
+    return `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="${on ? 800 : 700}" fill="#14181F" ${readOnly ? '' : `onclick="setRoadSide('${code}')" style="cursor:pointer"`}>${escapeHtml(name)}<tspan x="${x.toFixed(1)}" dy="12" font-size="9.5" font-weight="600" fill="#6B7280">${escapeHtml(hand)}</tspan></text>`;
   };
   // A and B (the real places): written just past the marker, on the far side from the road,
   // and shortened to the room left so they never run over the drawing
@@ -8875,8 +8782,6 @@ function renderRoadSidesField() {
   }
   const pair = routeSidePair(getCurrentPathPoints());
   if (currentSession.side && (!pair || !pair.includes(currentSession.side))) currentSession.side = null;
-  const sNames = { start: currentSession.startName || '', stop: currentSession.stopName || '' };
-  if (!readOnly && getCurrentPathPoints().length >= 2) ensureEndpointNames();
   const chip = (on, label, sub, onclick) => `<button type="button" role="radio" aria-checked="${on}" ${readOnly ? 'disabled' : ''} onclick="${onclick}"
       class="px-3.5 py-3 rounded-xl border text-left transition disabled:opacity-60 disabled:cursor-not-allowed ${on ? 'bg-audit-accentSoft border-audit-ink ring-1 ring-audit-ink' : 'bg-white border-gray-300 hover:border-gray-400 hover:bg-gray-50'}">
         <span class="block text-sm font-bold text-audit-ink">${label}</span>
@@ -8890,20 +8795,20 @@ function renderRoadSidesField() {
     </div>`;
   if (mode === 'one') {
     if (!pair) {
-      html += `<p class="text-[11px] font-semibold text-audit-ink bg-audit-accentSoft/70 border border-audit-accent/60 rounded-lg px-2.5 py-1.5">Trace the road on the map from where you started to where you stopped. A small drawing will appear here so you can tap the footpath you know.</p>`;
+      html += `<p id="side-pick-box" tabindex="-1" class="outline-none text-[11px] font-semibold text-audit-ink bg-audit-accentSoft/70 border border-audit-accent/60 rounded-lg px-2.5 py-1.5">Trace the road on the map from where you started to where you stopped. A small drawing will appear here so you can tap the footpath you know.</p>`;
     } else {
-      html += `<div class="rounded-xl border border-audit-line bg-gray-50 p-3 space-y-1">
+      html += `<div id="side-pick-box" tabindex="-1" class="outline-none rounded-xl border border-audit-line bg-gray-50 p-3 space-y-1">
           <div class="${isOther ? 'text-[11px] font-bold text-audit-slate' : 'text-sm font-extrabold text-audit-ink'}">${isOther ? 'Tap the footpath you are rating.' : 'Tap the footpath you know.'}
             <span class="font-semibold text-audit-muted">The road is drawn the way it runs on the map.</span></div>
           <div class="text-[11px] text-audit-ink flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold">A</span>
-            <span class="font-semibold">${escapeHtml(sNames.start || 'Where you started')}</span>
+            <span class="font-semibold">Start</span>
             <span class="text-audit-muted">→</span>
             <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-red-600 text-white text-[9px] font-extrabold">B</span>
-            <span class="font-semibold">${escapeHtml(sNames.stop || 'Where you stopped')}</span>
+            <span class="font-semibold">End</span>
           </div>
-          <div class="flex justify-center">${sideDiagramSvg(getCurrentPathPoints(), pair, currentSession.side, readOnly, sNames)}</div>
-          <div class="text-[11px] text-center font-bold ${currentSession.side ? 'text-audit-ink' : 'text-audit-muted'}">${currentSession.side ? `Selected: ${SIDE_CHIP[currentSession.side]}, on ${currentSession.side === leftSideCode(getCurrentPathPoints(), pair) ? 'your left' : 'your right'} walking from ${escapeHtml(sNames.start || 'A')} to ${escapeHtml(sNames.stop || 'B')}` : 'No footpath selected yet'}</div>
+          <div class="flex justify-center">${sideDiagramSvg(getCurrentPathPoints(), pair, currentSession.side, readOnly)}</div>
+          <div class="text-[11px] text-center font-bold ${currentSession.side ? 'text-audit-ink' : 'text-audit-muted'}">${currentSession.side ? `<span>✓ </span><span>${(!window.sowI18n || window.sowI18n.lang === 'en') ? SIDE_CHIP[currentSession.side] : SIDE_COMPASS[currentSession.side]}</span><span> (</span><span>${currentSession.side === leftSideCode(getCurrentPathPoints(), pair) ? 'your left' : 'your right'}, walking A → B</span><span>)</span>` : 'No footpath selected yet'}</div>
         </div>
         <p class="text-[11px] text-audit-muted">${isOther
           ? 'This rating is for the opposite footpath. Rate it on its own: the ratings start empty.'
@@ -8914,6 +8819,8 @@ function renderRoadSidesField() {
   drawSideFootpathsOnAuditMap();
   renderOtherSideQuestion();
 }
+// The drawing carries its own words, so draw it again when the language changes
+window.addEventListener('sow:lang', () => { if (byId('road-sides-field')?.innerHTML) { renderRoadSidesField(); renderRatingSideBanner(); } });
 
 // Bottom of the form: "Also rate the other footpath?" (only after picking one side, and not on the second rating)
 function renderOtherSideQuestion() {
@@ -8959,6 +8866,13 @@ function setRoadSideMode(mode) {
   if (currentSession.sideMode === 'both') { currentSession.side = null; currentSession.sideRole = null; }
   else if (!currentSession.sideRole) currentSession.sideRole = 'first';
   renderRoadSidesField();
+  // "One side": bring the drawing (or the "trace the road first" note) into view, ready to tap
+  if (currentSession.sideMode === 'one') setTimeout(() => {
+    const box = byId('side-pick-box');
+    if (!box) return;
+    focusWithoutScroll(box);
+    try { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+  }, 60);
 }
 
 function setRoadSide(code) {
@@ -9138,11 +9052,23 @@ function copySharedAnswers(session, first) {
   return session.copiedFromOther;
 }
 
-function setTimingSlot(slotId) {
+// Time of day in Mumbai for a moment: morning rush 5-11, afternoon 11-17, evening rush 17-21, night 21-5
+function slotForTime(ts) {
+  const h = new Date(Number(ts) + 5.5 * 3600e3).getUTCHours();   // India is UTC+5:30 all year
+  return h >= 5 && h < 11 ? 'morning' : h >= 11 && h < 17 ? 'afternoon' : h >= 17 && h < 21 ? 'evening' : 'night';
+}
+// Rated on the spot with GPS: the time is known, so fill it in. A time picked by hand is kept.
+function fillSlotFromGps(ts) {
+  const s = currentSession;
+  if (!s || !ts || isSessionReadOnly() || s.isEditingSavedEntry || (s.timingSlot && !s.slotFromGps)) return;
+  setTimingSlot(slotForTime(ts), true);
+}
+function setTimingSlot(slotId, fromGps = false) {
   if (isSessionReadOnly() || !currentSession) return;
   if (!TIMING_SLOTS.some(s => s.id === slotId)) return;
   markAuditFormDirty();
   currentSession.timingSlot = slotId;
+  currentSession.slotFromGps = fromGps;
   syncAutoLighting();
   if (typeof renderParameterCards === 'function') renderParameterCards();
   renderTimingSlotButtons();
@@ -9527,6 +9453,7 @@ function renderTimingSlotButtons() {
   const container = byId('timing-slot-buttons');
   if (!container || !currentSession) return;
   const readOnly = isSessionReadOnly();
+  byId('timing-gps-note')?.classList.toggle('hidden', !(currentSession.slotFromGps && currentSession.timingSlot) || readOnly);
   container.innerHTML = TIMING_SLOTS.map(slot => {
     const isSelected = slot.id === currentSession.timingSlot;
     return `
@@ -9673,9 +9600,8 @@ function renderRatingSideBanner() {
   const pair = pts.length >= 2 ? routeSidePair(pts) : null;
   const left = pair ? leftSideCode(pts, pair) : null;
   const hand = left ? (left === s.side ? 'your left' : 'your right') : '';
-  const a = shortPlace(s.startName, 40), b = shortPlace(s.stopName, 40);
-  const walk = a && b ? `walking from <strong>A</strong> ${escapeHtml(a)} to <strong>B</strong> ${escapeHtml(b)}` : 'walking from A to B';
-  const diagram = pair ? sideDiagramSvg(pts, pair, s.side, true, { start: s.startName, stop: s.stopName }) : '';
+  const sideName = (!window.sowI18n || window.sowI18n.lang === 'en') ? SIDE_CHIP[s.side] : SIDE_COMPASS[s.side];
+  const diagram = pair ? sideDiagramSvg(pts, pair, s.side, true) : '';
   box.innerHTML = `<div class="rounded-2xl border-2 border-audit-ink bg-audit-accent/15 px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-3">
       <div class="flex-1 min-w-0 space-y-1.5">
         <div class="flex items-start justify-between gap-3">
@@ -9683,10 +9609,10 @@ function renderRatingSideBanner() {
           ${change}
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <span class="text-lg sm:text-xl font-extrabold text-audit-ink leading-tight">${escapeHtml(SIDE_CHIP[s.side])}</span>
+          <span class="text-lg sm:text-xl font-extrabold text-audit-ink leading-tight">${escapeHtml(sideName)}</span>
           ${hand ? `<span class="px-2 py-0.5 rounded-full bg-audit-ink text-audit-accent text-[11px] font-extrabold">On ${hand}</span>` : ''}
         </div>
-        <p class="text-xs text-audit-slate">${hand ? `It's on ${hand} when ${walk}.` : `${walk}.`} Rate only this side, not the other side of the road.</p>
+        <p class="text-xs text-audit-slate">${hand ? `<span>It's on ${hand} when walking from A to B.</span> ` : ''}<span>Rate only this side, not the other side of the road.</span></p>
       </div>
       ${diagram ? `<div class="w-full max-w-[17rem] mx-auto sm:mx-0 sm:w-80 sm:max-w-none shrink-0 rounded-xl bg-white border border-audit-line p-1 [&_svg]:max-w-none">${diagram}</div>` : ''}
     </div>`;
@@ -10231,7 +10157,7 @@ function renderParameterCards() {
           <span class="w-7 h-7 rounded-full bg-audit-accent text-audit-ink text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
           <div class="flex-1 min-w-0">
             <h3 class="text-base font-bold text-audit-ink leading-tight">${escapeHtml(paramDef.name)} <span title="Weight in the overall score" class="ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-audit-ink text-audit-accent tabular-nums align-middle">${paramDef.weight}%</span></h3>
-            ${paramDef.hint && !isSafetyParam ? `<p class="text-xs text-audit-muted mt-1">${escapeHtml(paramDef.hint)}</p>` : (isSafetyParam ? `<p class="text-xs text-audit-muted mt-1">${escapeHtml(paramDef.hint || '')}</p>` : '')}
+            ${paramDef.hint ? `<p class="text-xs text-audit-muted mt-1">${escapeHtml(paramDef.hint)}</p>` : ''}
           </div>
           <span id="param-active-score-${id}" class="text-base font-extrabold tabular-nums shrink-0" style="color:${col}">${hasScore ? Number(rawScore) : ''}</span>
         </div>
@@ -13168,7 +13094,7 @@ function showSubmitSuccess(items, contributionNote) {
   const isJunction = Boolean(items[0].junction);
   // Two footpaths of one road (rated together, or one after the other): one combined report card
   let pair = null;
-  if (!isJunction) { clearStreetDraft(); saveLastStretch(items[items.length - 1].sub); }
+  if (!isJunction) clearStreetDraft();
   if (!isJunction && items.length === 2) pair = [items[0].sub.submissionId, items[1].sub.submissionId];
   else if (!isJunction && items.length === 1) { const o = otherFootpathRating(items[0].sub); if (o) pair = [o.submissionId, items[0].sub.submissionId]; }
   body.innerHTML = `
@@ -14350,7 +14276,7 @@ const JUNCTION_UNSIGNALISED = ['none', 'roundabout', 'police'];
 // scores the average of its parts; a part answered "can't tell" or "not needed" is left out.
 const JUNCTION_PARAMETERS = [
   { id: 'j_corners', group: 'corner', name: 'Obstructions at corners', weight: 10,
-    hint: 'What blocks the way between the footpath and the crossings, and at how many corners?',
+    hint: 'What blocks the way to the crossings?',
     parts: [
       { id: 'spread', label: 'How many corners are obstructed?', sub: 'Count the corners where something blocks the way to the crossing.', options: [
         { id: 'o1', score: 100, title: 'None: all corners clear', criteria: 'Nothing blocks the way at any corner.' },
@@ -14359,7 +14285,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'o0', score: 0, title: 'Every corner', criteria: 'Something blocks the way at every corner; people walk in the road to get past.' } ] }
     ] },
   { id: 'j_waiting', group: 'waiting', name: 'Waiting space at kerbs', weight: 7,
-    hint: 'Leaving aside obstructions (rated above), is the corner itself big enough for everyone waiting to cross, even at the busiest time?',
+    hint: 'Room for everyone waiting to cross, leaving aside obstructions.',
     levels: [
       { score: 100, title: 'Room for a crowd', criteria: 'Plenty of space to wait on every corner, even at peak times.' },
       { score: 70, title: 'Enough, crowded at peak', criteria: 'Fine most of the time; at peak times people bunch up at the edge.' },
@@ -14367,7 +14293,7 @@ const JUNCTION_PARAMETERS = [
       { score: 0, title: 'No space: you wait in the road', criteria: 'The footpath at the corners is too narrow to stand on, or missing.' }
     ] },
   { id: 'j_visibility', group: 'waiting', name: 'Blind spots and sightlines', weight: 10,
-    hint: 'Standing at the kerb, can you see vehicles coming in time, and can drivers see you, even a small child?',
+    hint: 'Can you and drivers see each other in time?',
     levels: [
       { score: 100, title: 'You see them, they see you', criteria: 'From the kerb you can see vehicles coming from every direction well before they reach you, and drivers can see you.' },
       { score: 70, title: 'One blind spot', criteria: 'Mostly clear, but at one corner a bus stop, tree, hoarding or parked car hides traffic until it is close.' },
@@ -14375,7 +14301,7 @@ const JUNCTION_PARAMETERS = [
       { score: 0, title: 'You step out blind', criteria: 'You cannot see oncoming traffic until you are already in the road.' }
     ] },
   { id: 'j_markings', group: 'crossing', name: 'Road markings and desire lines', weight: 13,
-    hint: 'Are the crossings clearly marked, and are they where people actually want to walk?',
+    hint: 'Clearly marked, and where people want to walk?',
     explain: 'A desire line is the path people naturally want to take: the shortest, most direct way across. You can spot it by watching where people actually cross, worn tracks, gaps cut in railings, or a crowd crossing away from the zebra. When crossings sit off the desire line, many people skip the detour and cross through traffic, and a zebra set back from the corner is often where vehicles stop.',
     parts: [
       { id: 'zebra', label: 'Zebra crossings', sub: 'Is there a clear, high-contrast zebra on each road that meets here?', options: [
@@ -14391,7 +14317,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'e0', score: 0, title: 'Footbridge or subway only', criteria: 'No street-level crossing on the desire line; a footbridge or subway forces a long detour.' } ] }
     ] },
   { id: 'j_distance', group: 'crossing', name: 'Crossing distance and refuge islands', weight: 11,
-    hint: 'How far do you cross in one go, and is there a safe place to wait in the middle?',
+    hint: 'How far in one go, and is there a safe place to wait midway?',
     parts: [
       { id: 'lanes', label: 'Distance in one go', sub: 'What is the widest stretch you cross without a place to stop?', options: [
         { id: 'd1', score: 100, title: 'Two lanes or less', criteria: 'Short crossings everywhere.' },
@@ -14407,7 +14333,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'fna', score: null, title: 'Not needed: short crossings only', criteria: 'No crossing is wide enough to need a refuge. Left out of the score.' } ] }
 ] },
   { id: 'j_signal', group: 'crossing', forTypes: ['signal'], name: 'Signals for people on foot', weight: 15,
-    hint: 'How the signals work for someone crossing: the wait and the time to cross. If vehicles eat into the walk time, tick it under "Anything else you saw?".',
+    hint: 'How long you wait, and how long you get to cross.',
     parts: [
       { id: 'wait', label: 'Waiting time', sub: 'How long do you wait at the red man before you can walk?', options: [
         { id: 'w1', score: 100, title: 'Under 30 seconds', criteria: 'The walk signal comes round quickly.' },
@@ -14422,7 +14348,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'g0', score: 0, title: 'No walk phase', criteria: 'People get no time of their own to cross.' } ] }
 ] },
   { id: 'j_calming', group: 'crossing', forTypes: JUNCTION_UNSIGNALISED, name: 'Vehicles slowing for people on foot', weight: 15,
-    hint: 'With no walk signal, do vehicles slow down enough for people to cross, and should the junction have signals?',
+    hint: 'Do vehicles slow down enough for people to cross?',
     parts: [
       { id: 'yield', label: 'Do vehicles slow down?', sub: 'Watch a few people cross: do vehicles slow and let them through, with or without a warden?', options: [
         { id: 'y1', score: 100, title: 'Vehicles slow and let people cross', criteria: 'Drivers slow down and give way; crossing feels calm.' },
@@ -14441,7 +14367,7 @@ const JUNCTION_PARAMETERS = [
         { id: 'nna', score: null, title: "Can't tell", criteria: 'Left out of the score.' } ] }
     ] },
   { id: 'j_turning', group: 'crossing', name: 'Corners and turning speed', weight: 13,
-    hint: 'How big are the kerb curves at the corners? Wide corners make crossings long and angled off the desire line, and let turning vehicles cut across fast.',
+    hint: 'Wide corners let vehicles turn fast and make crossings longer.',
     levels: [
       { score: 100, title: 'Tight corners, slow turns', criteria: 'Crossings are short and straight across; vehicles turn slowly and give way.' },
       { score: 65, title: 'Rounded corners, mostly slow', criteria: 'The curve adds a few steps to each crossing; one corner lets vehicles turn quickly.' },
@@ -14449,7 +14375,7 @@ const JUNCTION_PARAMETERS = [
       { score: 0, title: 'Free left slip lanes or huge corners', criteria: 'High-speed slip lanes, or corners so wide there is no sensible place to cross.' }
     ] },
   { id: 'j_access', group: 'overall', name: 'Accessibility', weight: 10, checklist: true,
-    hint: 'Can someone in a wheelchair, with a pram or a walking aid, or with low vision, use this junction? Tick every feature that is there; the score is the share of them present.',
+    hint: 'Tick every feature that is there.',
     items: [
       { id: 'ramps', label: 'Flush kerb ramps at every crossing', showIf: rec => rec.footpaths !== 'none' },
       { id: 'aligned', label: 'Ramps line up with the crossings', showIf: rec => rec.footpaths !== 'none' },
@@ -14461,7 +14387,7 @@ const JUNCTION_PARAMETERS = [
       { id: 'countdown', label: 'Countdown showing the time left to cross', showIf: rec => rec.junctionType === 'signal' }
     ] },
   { id: 'j_lighting', group: 'overall', name: 'Lighting at night', weight: 6, slots: ['evening', 'night'],
-    hint: 'Are the crossings, corners, ramps and refuges lit evenly after dark, not just the middle of the road?',
+    hint: 'Light on the crossings and corners, not just the road.',
     levels: [
       { score: 100, title: 'Well lit', criteria: 'Crossings, corners, ramps and refuges are brightly and evenly lit, without glare.' },
       { score: 70, title: 'Mostly lit', criteria: 'Mostly lit, with a darker corner or crossing.' },
@@ -14470,7 +14396,7 @@ const JUNCTION_PARAMETERS = [
       { score: null, title: "Can't tell (visited in daylight)", criteria: 'Left out of the score.' }
     ] },
   { id: 'j_surface', group: 'overall', name: 'Surface and drainage', weight: 5, seasons: ['monsoon'],
-    hint: 'Monsoon only. Is the surface of the crossings, ramps and corners even and non-slip, and does water drain away when it rains?',
+    hint: 'Even and non-slip, and does rainwater drain away?',
     levels: [
       { score: 100, title: 'Even and drains well', criteria: 'Smooth, non-slip surface; no standing water after rain.' },
       { score: 65, title: 'Some cracks or a puddle', criteria: 'Minor cracks, or a puddle in one spot after rain.' },
@@ -15170,6 +15096,7 @@ function renderJunctionForm() {
   const vdBox = byId('jn-viaduct'); if (vdBox) vdBox.innerHTML = chips(JUNCTION_VIADUCT, s.viaduct, 'jnSetViaduct');
   const armsBox = byId('jn-arms'); if (armsBox) armsBox.innerHTML = chips(JUNCTION_ARMS, s.arms, 'jnSetArms');
   const slotBox = byId('jn-slot'); if (slotBox) slotBox.innerHTML = chips(TIMING_SLOTS.map(t => ({ id: t.id, label: t.label })), s.timingSlot, 'jnSetSlot');
+  byId('jn-slot-gps-note')?.classList.toggle('hidden', !(s.slotFromGps && s.timingSlot));
   // Signed in: start with the account name (people can still change it)
   // Signed in: the reviewer is the account (new ratings) or the rating's own reviewer (edits), locked
   if (isSignedIn() && !s.isEditing) s.reviewerName = currentUserDisplayName();
@@ -15215,7 +15142,7 @@ function jnSetFootpaths(v) {
   s.footpaths = v; jnPruneAnswers(s); jnMarkDirty(); renderJunctionForm(); }
 function jnSetViaduct(v) { junctionSession.viaduct = v; jnPruneAnswers(junctionSession); jnMarkDirty(); renderJunctionForm(); }
 function jnSetArms(v) { junctionSession.arms = v; jnMarkDirty(); renderJunctionForm(); }
-function jnSetSlot(v) { junctionSession.timingSlot = v; jnPruneAnswers(junctionSession); jnMarkDirty(); renderJunctionForm(); }
+function jnSetSlot(v, fromGps = false) { junctionSession.timingSlot = v; junctionSession.slotFromGps = fromGps; jnPruneAnswers(junctionSession); jnMarkDirty(); renderJunctionForm(); }
 function jnInput(field, v) {
   junctionSession[field] = v;
   if (field === 'reviewerName') junctionSession.reviewerTouched = true;

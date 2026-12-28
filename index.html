@@ -1092,7 +1092,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20261230m" />
+  <link rel="stylesheet" href="tailwind.css?v=20261230n" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -1472,7 +1472,7 @@
             <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">How is traffic controlled? *</div><div id="jn-type" role="radiogroup" class="flex flex-wrap gap-2"></div></div>
             <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">Is there a flyover or metro viaduct here? *</div><div id="jn-viaduct" role="radiogroup" class="flex flex-wrap gap-2"></div></div>
             <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">How many roads meet here? *</div><div id="jn-arms" role="radiogroup" class="flex flex-wrap gap-2"></div></div>
-            <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">Time of day you were there *</div><div id="jn-slot" role="radiogroup" class="flex flex-wrap gap-2"></div></div>
+            <div class="space-y-2"><div class="text-xs font-bold uppercase tracking-wider text-audit-slate">Time of day you were there *</div><div id="jn-slot" role="radiogroup" class="flex flex-wrap gap-2"></div><p id="jn-slot-gps-note" class="hidden text-[11px] text-audit-muted">Filled in because you used your location. Change it if it is wrong.</p></div>
             <div class="space-y-1.5 pt-3 border-t border-audit-line">
               <label for="jn-reviewer" class="block text-xs font-bold uppercase tracking-wider text-audit-slate">Your name</label>
               <input id="jn-reviewer" type="text" maxlength="60" oninput="jnInput('reviewerName', this.value); checkReviewerNameHint(this, 'jn-reviewer-clash')" placeholder="Leave blank to stay anonymous"
@@ -1587,7 +1587,6 @@
                   </div>
                 </div>
 
-                <div id="same-as-last-card" data-step="2" class="hidden"></div>
                 <!-- Zoning and Density Controls -->
                 <div data-step="2" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div class="sm:col-span-2">
@@ -1648,6 +1647,7 @@
                     <span id="timing-slot-mode-badge" class="text-[11px] font-semibold text-audit-slate">Editable</span>
                   </div>
                   <div id="timing-slot-buttons" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+                  <p id="timing-gps-note" class="hidden text-[11px] text-audit-muted">Filled in from your GPS walk. Change it if it is wrong.</p>
                 </div>
 
                 <!-- Reviewer -->
@@ -2418,7 +2418,7 @@
           <span id="audit-footer-status-dot" data-supabase-status-dot class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
           <span id="audit-footer-status-label" data-supabase-status-label>Checking connection...</span>
           <span aria-hidden="true">·</span>
-          <button type="button" onclick="switchView('about')" class="font-bold text-audit-slate hover:text-audit-ink tabular-nums" title="Website version" data-no-i18n><span data-site-version>v1.23</span></button>
+          <button type="button" onclick="switchView('about')" class="font-bold text-audit-slate hover:text-audit-ink tabular-nums" title="Website version" data-no-i18n><span data-site-version>v1.24</span></button>
         </span>
         <a href="mailto:info@walkingproject.org"
           class="justify-self-end px-1 sm:px-3 py-1.5 rounded-lg text-xs font-bold text-audit-ink underline hover:text-audit-slate transition whitespace-nowrap">
@@ -2618,8 +2618,8 @@
     </form>
   </div>
 
-  <script src="i18n.js?v=20261230m"></script>
-  <script src="app.js?v=20261230m"></script>
+  <script src="i18n.js?v=20261230n"></script>
+  <script src="app.js?v=20261230n"></script>
   <div id="account-drawer-wrap" class="hidden" aria-hidden="true">
     <div id="account-drawer-backdrop" onclick="closeAccountDrawer()"></div>
     <aside id="account-drawer" role="dialog" aria-modal="true" aria-label="Account and menu">
@@ -2645,7 +2645,7 @@
       <div id="lang-menu" role="radiogroup" aria-label="Language / भाषा" data-no-i18n></div>
       <p data-lang-beta data-no-i18n class="px-4 mt-1.5 text-[11px] leading-snug text-audit-muted"></p>
       <div id="account-drawer-foot" class="mt-auto px-4 pt-4"></div>
-      <div class="px-4 pb-4 pt-2 text-[11px] text-audit-muted text-center" data-no-i18n>Mumbai State of Walking · <span data-site-version>v1.23</span></div>
+      <div class="px-4 pb-4 pt-2 text-[11px] text-audit-muted text-center" data-no-i18n>Mumbai State of Walking · <span data-site-version>v1.24</span></div>
     </aside>
   </div>
   <div id="lang-prompt" class="hidden fixed inset-0 z-[4100] bg-black/50 flex items-end sm:items-center justify-center p-3" onclick="if (event.target === this) chooseAccountLang(sowI18n.lang)" role="dialog" aria-modal="true" aria-labelledby="lang-prompt-title">
