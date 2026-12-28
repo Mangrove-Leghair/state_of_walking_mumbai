@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.33
+
+- **Breakdown in the rankings:** on Analysis, tap a road or junction in the ranking to see its score for each parameter, its best and weakest parts, and its score by time of day. "View on map" opens it on the map. The road ranking now fits a phone screen without scrolling sideways.
+
 ## v1.32
 
 - **Both sides together:** "Only if they are similar" now has a warning sign before it.

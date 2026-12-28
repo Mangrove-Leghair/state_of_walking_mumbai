@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.32';
+const SITE_VERSION = '1.33';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -10617,6 +10617,65 @@ function switchView(viewName) {
 let analysisSortKey = 'score-desc';
 let analysisTierFilter = 'all';
 
+// ---- Rankings: tap a road or junction to open its breakdown under the row ----
+const openRankings = new Set();   // "road-12", "junction-3"
+function rankChevron(open) {
+  return `<svg data-rank-chevron class="w-3.5 h-3.5 mt-0.5 shrink-0 text-audit-muted transition-transform ${open ? 'rotate-90' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg>`;
+}
+function toggleRanking(key) {
+  const open = !openRankings.has(key);
+  if (open) openRankings.add(key); else openRankings.delete(key);
+  const box = byId(`rank-${key}`), btn = byId(`rank-btn-${key}`);
+  if (!box) return;
+  (box.querySelector('td') || box).innerHTML = open ? rankBreakdownHtml(key) : '';
+  box.classList.toggle('hidden', !open);
+  btn?.setAttribute('aria-expanded', String(open));
+  btn?.querySelector('[data-rank-chevron]')?.classList.toggle('rotate-90', open);
+}
+function rankBreakdownHtml(key) {
+  const [kind, id] = key.split('-');
+  const isJ = kind === 'junction';
+  const item = isJ ? (allJunctions || []).find(j => Number(j.junctionId) === Number(id)) : (allSegments || []).find(s => Number(s.roadId) === Number(id));
+  if (!item) return '';
+  const params = (isJ ? JUNCTION_PARAMETERS : PARAMETERS).map(p => ({ name: p.name, weight: p.weight, v: item.paramMedians?.[p.id] }));
+  // On a tie, name the part that counts most
+  const rated = params.filter(p => hasRecordedScore(p.v)).sort((a, b) => b.weight - a.weight);
+  const best = rated.reduce((m, p) => (!m || p.v > m.v ? p : m), null), worst = rated.reduce((m, p) => (!m || p.v < m.v ? p : m), null);
+  const current = isJ ? jnCurrentRatings(item) : null;
+  const slots = TIMING_SLOTS.map(t => ({ label: t.label, v: isJ
+    ? computeMedian(current.filter(r => r.timingSlot === t.id).map(computeJunctionScore).filter(hasRecordedScore))
+    : item.slotMedians?.[t.id] })).filter(t => hasRecordedScore(t.v));
+  const n = isJ ? current.length : item.currentCount;
+  const row = p => {
+    const has = hasRecordedScore(p.v), v = has ? Number(p.v) : null, col = has ? scoreToColorHex(v) : '#94A3B8';
+    return `<div>
+        <div class="flex items-baseline justify-between gap-3 text-xs">
+          <span class="min-w-0"><span class="font-semibold text-audit-ink">${escapeHtml(p.name)}</span> <span class="text-[11px] text-audit-muted tabular-nums">${p.weight}%</span></span>
+          <span class="font-extrabold tabular-nums shrink-0" style="color:${col}">${has ? v.toFixed(1) : 'Not rated'}</span>
+        </div>
+        <div class="mt-1 w-full h-1.5 rounded-full bg-gray-200 overflow-hidden"><div class="h-full rounded-full" style="width:${has ? v : 0}%;background:${col}"></div></div>
+      </div>`;
+  };
+  return `<div class="rounded-xl border border-audit-line bg-gray-50 p-3 sm:p-4 space-y-3 font-normal">
+      ${best && worst && best.v !== worst.v ? `<div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-audit-slate">
+        <span><span>Best:</span> <strong class="text-audit-ink">${escapeHtml(best.name)}</strong></span>
+        <span><span>Needs most work:</span> <strong class="text-audit-ink">${escapeHtml(worst.name)}</strong></span></div>` : ''}
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5">${params.map(row).join('')}</div>
+      ${slots.length ? `<div class="flex flex-wrap items-center gap-1.5 text-[11px]"><span class="font-bold text-audit-muted">Time of day</span>
+        ${slots.map(t => `<span class="inline-flex gap-1 rounded-full border border-audit-line bg-white px-2 py-0.5"><span class="text-audit-slate">${escapeHtml(t.label)}</span> <span class="font-extrabold tabular-nums" style="color:${scoreToColorHex(t.v)}">${Number(t.v).toFixed(1)}</span></span>`).join('')}</div>` : ''}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-[11px] text-audit-muted">${n > 1 ? `Median of ${n} ratings. ` : ''}<span>The % is how much each part counts.</span></span>
+        <button type="button" onclick="${isJ ? `focusJunctionOnMap(${Number(id)})` : `showRoadOnMap(${Number(id)})`}" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-gray-300 text-audit-ink hover:bg-gray-100 transition">View on map</button>
+      </div>
+    </div>`;
+}
+function showRoadOnMap(roadId) {
+  const seg = (allSegments || []).find(s => Number(s.roadId) === Number(roadId));
+  if (!seg) return;
+  switchAppMode('dashboard');
+  setTimeout(() => selectSegment(seg.id, true), 150);
+}
+
 function setAnalysisSort(key) {
   analysisSortKey = key || 'score-desc';
   renderAnalyticsView();
@@ -11216,34 +11275,40 @@ function renderAnalyticsView() {
           <table class="w-full text-left border-collapse text-xs tabular-nums">
             <thead>
               <tr class="border-b border-audit-line text-[11px] font-extrabold uppercase tracking-wider text-audit-muted bg-gray-50/70">
-                <th class="py-2.5 px-3">Rank</th>
-                <th class="py-2.5 px-3">Road &amp; Ward</th>
-                <th class="py-2.5 px-3">Zoning &amp; Density</th>
-                <th class="py-2.5 px-3">Submissions</th>
-                <th class="py-2.5 px-3 text-right">Median Score</th>
+                <th class="py-2.5 px-2 sm:px-3">Rank</th>
+                <th class="py-2.5 px-2 sm:px-3">Road &amp; Ward</th>
+                <th class="hidden sm:table-cell py-2.5 px-3">Zoning &amp; Density</th>
+                <th class="hidden sm:table-cell py-2.5 px-3">Submissions</th>
+                <th class="py-2.5 px-2 sm:px-3 text-right">Median Score</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100">
               ${rankedRoads.map((seg, idx) => {
                 const sc = hasRecordedScore(seg.overallMedian) ? Number(seg.overallMedian) : null;
                 const color = scoreToColorHex(sc);
+                const key = `road-${seg.roadId}`, open = openRankings.has(key);
                 return `
-                  <tr class="hover:bg-gray-50/80 transition">
-                    <td class="py-3 px-3 font-bold text-audit-muted">#${idx + 1}</td>
-                    <td class="py-3 px-3">
-                      <div class="font-bold text-audit-ink">${escapeHtml(seg.roadName)}</div>
-                      <div class="text-[11px] text-audit-muted">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</div>
+                  <tr class="hover:bg-gray-50/80 transition cursor-pointer" onclick="toggleRanking('${escapeAttr(key)}')">
+                    <td class="py-3 px-2 sm:px-3 font-bold text-audit-muted">#${idx + 1}</td>
+                    <td class="py-3 px-2 sm:px-3">
+                      <button type="button" id="rank-btn-${escapeAttr(key)}" aria-expanded="${open}" aria-controls="rank-${escapeAttr(key)}" class="flex items-start gap-1.5 text-left">
+                        ${rankChevron(open)}
+                        <span class="min-w-0"><span class="block font-bold text-audit-ink">${escapeHtml(seg.roadName)}</span>
+                        <span class="block text-[11px] text-audit-muted">${escapeHtml(seg.locality)} · Road #${escapeHtml(seg.roadId)}</span>
+                        <span class="sm:hidden block text-[11px] text-audit-muted">${seg.submissionCount} rating${seg.submissionCount === 1 ? '' : 's'}</span></span>
+                      </button>
                     </td>
-                    <td class="py-3 px-3 text-audit-slate">
+                    <td class="hidden sm:table-cell py-3 px-3 text-audit-slate">
                       ${escapeHtml(seg.zoning)} · ${escapeHtml(seg.density)}
                     </td>
-                    <td class="py-3 px-3 font-semibold text-audit-ink">
+                    <td class="hidden sm:table-cell py-3 px-3 font-semibold text-audit-ink">
                       ${seg.submissionCount}
                     </td>
-                    <td class="py-3 px-3 text-right font-extrabold text-sm" style="color:${color}">
+                    <td class="py-3 px-2 sm:px-3 text-right font-extrabold text-sm whitespace-nowrap" style="color:${color}">
                       ${sc !== null ? `${sc.toFixed(1)} / 100` : '—'}
                     </td>
                   </tr>
+                  <tr id="rank-${escapeAttr(key)}" class="${open ? '' : 'hidden'}"><td colspan="5" class="px-2 sm:px-3 pb-4 pt-1">${open ? rankBreakdownHtml(key) : ''}</td></tr>
                 `;
               }).join('')}
             </tbody>
@@ -16702,11 +16767,14 @@ function junctionRankingHtml() {
   const rows = live.slice().sort(cmp).map((j, i) => {
     const type = (JUNCTION_TYPES.find(t => t.id === j.junctionType) || {}).label || '';
     const meta = [canonicalNeighbourhood(j.locality), type].filter(Boolean).join(' · ');
-    return `<button type="button" onclick="focusJunctionOnMap(${j.junctionId})" class="w-full grid grid-cols-[2rem_1fr_auto] items-center gap-2 px-2 py-2 text-left border-b border-gray-100 last:border-b-0 hover:bg-gray-50">
+    const key = `junction-${j.junctionId}`, open = openRankings.has(key);
+    return `<div class="border-b border-gray-100 last:border-b-0"><button type="button" id="rank-btn-${key}" aria-expanded="${open}" aria-controls="rank-${key}" onclick="toggleRanking('${key}')" class="w-full grid grid-cols-[2rem_1rem_1fr_auto] items-center gap-2 px-2 py-2 text-left hover:bg-gray-50">
         <span class="text-xs font-bold text-audit-muted tabular-nums">${i + 1}</span>
+        ${rankChevron(open)}
         <span class="min-w-0"><span class="block text-sm font-bold text-audit-ink truncate">${escapeHtml(j.name)}</span>
           <span class="block text-[11px] text-audit-muted truncate">${escapeHtml(meta)}${meta ? ' · ' : ''}${j.ratingCount} ${j.ratingCount === 1 ? 'rating' : 'ratings'}</span></span>
-        <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(j.median)}">${j.median.toFixed(1)}</span></button>`;
+        <span class="text-sm font-extrabold tabular-nums" style="color:${scoreToColorHex(j.median)}">${j.median.toFixed(1)}</span></button>
+        <div id="rank-${key}" class="px-2 pb-3 ${open ? '' : 'hidden'}">${open ? rankBreakdownHtml(key) : ''}</div></div>`;
   }).join('');
   return `<div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
