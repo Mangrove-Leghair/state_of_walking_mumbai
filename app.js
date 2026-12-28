@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.29';
+const SITE_VERSION = '1.30';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -2366,19 +2366,53 @@ function runsAlongXY(q, dir, lineXY) {
   return false;
 }
 
-// Share (0–1) of route A (lat/lng points) that runs along any of the lines (lat/lng)
-function overlapShare(routePts, lines) {
+// Points every 10 m along a route, and for each whether it runs along any of the lines
+function overlapSamples(routePts, lines) {
   const samples = densifyRoute(routePts, 10);
   const linesXY = (lines || []).filter(l => Array.isArray(l) && l.length >= 2).map(l => l.map(toXY));
-  if (!samples.length || !linesXY.length) return 0;
-  if (!bboxesTouch(bboxXY([samples]), bboxXY(linesXY, OVERLAP_NEAR_M))) return 0;
-  const near = samples.filter((q, i) => {
+  if (!samples.length || !linesXY.length || !bboxesTouch(bboxXY([samples]), bboxXY(linesXY, OVERLAP_NEAR_M))) return { samples, along: samples.map(() => false) };
+  const along = samples.map((q, i) => {
     const p = samples[Math.max(0, i - 1)], n = samples[Math.min(samples.length - 1, i + 1)];
     const L = Math.hypot(n.x - p.x, n.y - p.y);
     const dir = L ? { x: (n.x - p.x) / L, y: (n.y - p.y) / L } : null;
     return linesXY.some(l => runsAlongXY(q, dir, l));
-  }).length;
-  return near / samples.length;
+  });
+  return { samples, along };
+}
+
+// Share (0–1) of route A (lat/lng points) that runs along any of the lines (lat/lng)
+function overlapShare(routePts, lines) {
+  const { samples, along } = overlapSamples(routePts, lines);
+  return samples.length ? along.filter(Boolean).length / samples.length : 0;
+}
+
+// Cut a route where it runs along the lines. `parts` are the new pieces and `cuts` the overlapping
+// ones, each { latlngs, m }, in walking order. New pieces under TRIM_MIN_PART_M are leftovers round a
+// corner and go with the overlap; overlaps under TRIM_MIN_CUT_M between new pieces are ignored.
+const TRIM_MIN_PART_M = 30, TRIM_MIN_CUT_M = 20;
+function trimOverlap(routePts, lines) {
+  const { samples, along } = overlapSamples(routePts, lines);
+  let runs = [];
+  const join = () => { runs = runs.reduce((out, r) => { const l = out[out.length - 1]; if (l && l.cut === r.cut) { l.to = r.to; l.m += r.m; } else out.push({ ...r }); return out; }, []); };
+  for (let i = 1; i < samples.length; i++) {
+    runs.push({ cut: along[i - 1] || along[i], from: i - 1, to: i, m: Math.hypot(samples[i].x - samples[i - 1].x, samples[i].y - samples[i - 1].y) });
+  }
+  join();
+  runs.forEach(r => { if (r.cut && r.m < TRIM_MIN_CUT_M) r.cut = false; });
+  join();
+  runs.forEach(r => { if (!r.cut && r.m < TRIM_MIN_PART_M) r.cut = true; });
+  join();
+  const piece = r => ({ latlngs: simplifyByTolerance(samples.slice(r.from, r.to + 1).map(fromXY), 0.5), m: Math.round(r.m) });
+  return { parts: runs.filter(r => !r.cut).map(piece), cuts: runs.filter(r => r.cut).map(piece) };
+}
+
+// The rated footpath keeps its hand (left or right when walking A to B) after a trim, but its compass
+// name can change, for example when the first half ran north and only the eastward half is kept
+function sideAfterTrim(side, before, after) {
+  const p0 = routeSidePair(before), p1 = routeSidePair(after);
+  if (!side || !p0 || !p1 || !p0.includes(side)) return side;
+  const left = leftSideCode(after, p1);
+  return side === leftSideCode(before, p0) ? left : p1.find(c => c !== left);
 }
 
 // Does the route come within OVERLAP_NEAR_M of any of the lines, in whatever direction?
@@ -2875,6 +2909,8 @@ function normalizeSubmission(raw) {
     monsoon: raw.monsoon && typeof raw.monsoon === 'object' ? { ...raw.monsoon } : {},
     overlapDismissed: Array.isArray(raw.overlapDismissed) ? raw.overlapDismissed.map(Number).filter(Number.isFinite) : [],
     pathCoords,
+    // Kept when an admin trims the route, so it can be undone: { path, side, roadId, roadName, locality, at }
+    ...(raw.beforeTrim && Array.isArray(raw.beforeTrim.path) && raw.beforeTrim.path.length >= 2 ? { beforeTrim: raw.beforeTrim } : {}),
     startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
     stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
     timingSlot: TIMING_SLOTS.some(s => s.id === raw.timingSlot)
@@ -6569,26 +6605,191 @@ function buildAdminOverlapsHtml() {
   const note = overlapDecisionsState === 'missing'
     ? '<div class="text-[11px] text-audit-muted">"Keep both" choices are only remembered in this browser until the latest supabase-setup.sql is run (it adds the road_overlap_decisions table).</div>'
     : '';
-  if (!pairs.length) return '<div class="rounded-xl border border-dashed border-gray-300 py-4 text-center text-xs text-audit-muted">No overlapping roads.</div>' + note;
+  const undoList = buildTrimmedListHtml();
+  if (!pairs.length) return '<div class="rounded-xl border border-dashed border-gray-300 py-4 text-center text-xs text-audit-muted">No overlapping roads.</div>' + undoList + note;
   const roadLabel = s => `<span class="font-extrabold text-audit-ink">${escapeHtml(s.roadName)}</span> <span class="text-audit-muted">#${s.roadId} · ${escapeHtml(s.locality)} · ${s.submissionCount} rating${s.submissionCount === 1 ? '' : 's'}</span>`;
   return pairs.map(({ a, b, shareA, shareB }) => {
     // Suggest keeping the road with more ratings
     const [keep, fold] = b.submissionCount > a.submissionCount ? [b, a] : [a, b];
+    // Mostly the same road: merge. Only partly: cut the shared part off one of them.
+    const same = Math.max(shareA, shareB) >= SAME_ROAD_SHARE;
+    const trims = same ? [] : [[fold, keep], [keep, fold]].filter(([from, other]) => planRoadTrim(from.roadId, other.roadId).some(it => it.parts.length));
+    const main = 'bg-audit-accent text-audit-ink hover:bg-audit-accentHover', plain = 'bg-white text-audit-slate border border-gray-300 hover:bg-gray-50';
     return `
       <div class="rounded-xl border border-audit-line p-3 sm:p-3.5 space-y-2">
         <div class="text-xs space-y-0.5">
+          <div class="pb-1"><span class="inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${same ? 'bg-gray-100 text-audit-slate' : 'bg-amber-50 text-amber-900 border border-amber-200'}">${same ? 'Same road' : 'Partly the same'}</span></div>
           <div>${roadLabel(a)}</div>
           <div>${roadLabel(b)}</div>
           <div class="text-[11px] text-audit-muted tabular-nums">${Math.round(shareA * 100)}% of #${a.roadId} runs along #${b.roadId}; ${Math.round(shareB * 100)}% of #${b.roadId} runs along #${a.roadId}.</div>
         </div>
         <div class="flex flex-wrap gap-1.5">
           <button type="button" onclick="showOverlapPairOnMap(${a.roadId}, ${b.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">View on map</button>
-          <button type="button" onclick="mergeRoads(${fold.roadId}, ${keep.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Merge into ${escapeHtml(keep.roadName)} #${keep.roadId}</button>
+          ${trims.map(([from, other], i) => `<button type="button" onclick="openTrimPreview(${from.roadId}, ${other.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${i === 0 ? main : plain} transition">Trim ${escapeHtml(from.roadName)} #${from.roadId}</button>`).join('')}
+          <button type="button" onclick="mergeRoads(${fold.roadId}, ${keep.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${trims.length ? plain : main} transition">Merge into ${escapeHtml(keep.roadName)} #${keep.roadId}</button>
           <button type="button" onclick="mergeRoads(${keep.roadId}, ${fold.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Merge into #${fold.roadId} instead</button>
           <button type="button" onclick="keepBothRoads(${a.roadId}, ${b.roadId})" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Keep both</button>
         </div>
       </div>`;
-  }).join('') + note;
+  }).join('') + undoList + note;
+}
+
+// ---- Admin: trim the shared part off a road ----
+// At or above this share, the shorter road is really the same road, so merging fits better than trimming
+const SAME_ROAD_SHARE = 0.8;
+let trimPreview = null;      // { fromId, otherId, items, saving }
+let trimPreviewMap = null;
+
+// Each rating of the road that runs along the other one: its new pieces and the pieces to cut.
+// A rating with no new piece lies entirely on the other road, so it moves there.
+function planRoadTrim(fromId, otherId) {
+  const other = (allSegments || []).find(s => Number(s.roadId) === Number(otherId));
+  if (!other) return [];
+  const lines = segmentLines(other);
+  return loadSavedSubmissions().map(i => i.submission).filter(s => s && Number(s.roadId) === Number(fromId)).map(sub => {
+    const { parts, cuts } = trimOverlap(normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord), lines);
+    const keep = parts.reduce((best, p, i) => (p.m > (parts[best]?.m || 0) ? i : best), 0);
+    return { sub, parts, cuts, keep };
+  }).filter(it => it.cuts.length);
+}
+
+function openTrimPreview(fromId, otherId) {
+  if (!canModerate()) return;
+  const items = planRoadTrim(fromId, otherId);
+  if (!items.length) return;
+  trimPreview = { fromId, otherId, items, saving: false };
+  let m = byId('trim-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'trim-modal';
+    m.className = 'fixed inset-0 bg-black/55 flex items-center justify-center p-4';
+    m.style.zIndex = '10000';
+    m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-labelledby', 'trim-title');
+    m.addEventListener('keydown', e => { if (e.key === 'Escape') closeTrimPreview(); });
+    document.body.appendChild(m);
+  }
+  renderTrimPreview();
+}
+function closeTrimPreview() {
+  if (trimPreview?.saving) return;
+  try { trimPreviewMap?.remove(); } catch (_) {}
+  trimPreviewMap = null; trimPreview = null;
+  byId('trim-modal')?.remove();
+}
+function setTrimPart(i, part) {
+  if (!trimPreview || trimPreview.saving) return;
+  trimPreview.items[i].keep = Number(part);
+  renderTrimPreview();
+}
+function renderTrimPreview() {
+  const m = byId('trim-modal');
+  if (!m || !trimPreview) return;
+  const { items, fromId, otherId } = trimPreview;
+  const from = (allSegments || []).find(s => Number(s.roadId) === Number(fromId)), other = (allSegments || []).find(s => Number(s.roadId) === Number(otherId));
+  const key = (line, text) => `<span class="inline-flex items-center gap-1.5"><span class="inline-block w-5" style="${line}"></span><span>${text}</span></span>`;
+  const rows = items.map((it, i) => {
+    const before = Math.round(computePathLengthMeters(it.sub.pathCoords) || 0);
+    const what = it.parts.length
+      ? `<span class="tabular-nums">${before} m → ${it.parts[it.keep].m} m</span>`
+      : `<span>Lies entirely on ${escapeHtml(other.roadName)}, so it moves there</span>`;
+    const pick = it.parts.length > 1 ? `<div class="flex flex-wrap items-center gap-1.5 mt-1.5"><span>A rating needs one unbroken route. Keep:</span>${it.parts.map((p, k) => `<button type="button" aria-pressed="${k === it.keep}" onclick="setTrimPart(${i}, ${k})" class="px-2.5 py-1 rounded-full text-[11px] font-bold border ${k === it.keep ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300'}"><span>Piece ${k + 1}</span> <span>(${p.m} m)</span></button>`).join('')}</div>` : '';
+    return `<li class="py-2 border-t border-audit-line text-xs text-audit-slate"><div class="flex justify-between gap-3"><span class="font-bold text-audit-ink">${escapeHtml(it.sub.submissionId)}</span>${what}</div>${pick}</li>`;
+  }).join('');
+  try { trimPreviewMap?.remove(); } catch (_) {}
+  trimPreviewMap = null;
+  m.innerHTML = `<div class="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white border border-audit-line shadow-2xl p-4 sm:p-5 space-y-3">
+      <div><h3 id="trim-title" class="text-base font-extrabold text-audit-ink">Trim ${escapeHtml(from.roadName)} #${from.roadId}</h3>
+        <p class="text-xs text-audit-slate mt-1">Cuts the part that runs along ${escapeHtml(other.roadName)} #${other.roadId}. Answers and scores stay the same.</p></div>
+      <div id="trim-map" class="w-full h-64 rounded-xl border border-audit-line overflow-hidden bg-gray-100"></div>
+      <div class="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-audit-slate">
+        ${key('border-top:5px solid #14181F', 'Kept')}${key('border-top:4px dashed #DC2626', 'Cut off')}${key('border-top:7px solid #93B4F8', `${escapeHtml(other.roadName)}`)}
+      </div>
+      <ul>${rows}</ul>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeTrimPreview()" class="px-4 py-2 rounded-xl text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Cancel</button>
+        <button type="button" id="trim-save-btn" onclick="saveTrimPreview()" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Trim</button>
+      </div>
+    </div>`;
+  byId('trim-save-btn')?.focus({ preventScroll: true });
+  const el = byId('trim-map');
+  if (!el || !window.L) return;
+  try {
+    const map = window.L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+    trimPreviewMap = map;
+    window.L.tileLayer(TILE_CONFIGS.street.url, baseTileOptions(TILE_CONFIGS.street)).addTo(map);
+    const ll = pts => pts.map(p => [p.lat, p.lng]);
+    segmentLines(other).forEach(l => window.L.polyline(ll(l), { color: '#93B4F8', weight: 11, interactive: false }).addTo(map));
+    items.forEach(it => {
+      const gone = it.cuts.concat(it.parts.filter((_, k) => k !== it.keep));
+      gone.forEach(c => window.L.polyline(ll(c.latlngs), { color: '#DC2626', weight: 4, dashArray: '7 7', interactive: false }).addTo(map));
+      if (it.parts.length) window.L.polyline(ll(it.parts[it.keep].latlngs), { color: '#14181F', weight: 5, interactive: false }).addTo(map);
+    });
+    const all = items.flatMap(it => ll(normalizePathCoords(it.sub.pathCoords, it.sub.startCoord, it.sub.stopCoord)));
+    const fit = () => { try { map.invalidateSize(); map.fitBounds(window.L.latLngBounds(all), { padding: [36, 36], maxZoom: 18 }); } catch (_) {} };
+    fit(); setTimeout(fit, 60);
+  } catch (_) {}
+}
+
+// Save changed ratings here and in the database. Returns how many could not be saved online.
+async function saveChangedRatings(changed) {
+  const byIdMap = new Map(changed.map(s => [String(s.submissionId), s]));
+  const next = loadSavedSubmissions().map(i => (i.submission && byIdMap.has(String(i.submission.submissionId)) ? { ...i, submission: byIdMap.get(String(i.submission.submissionId)) } : i));
+  writeSavedSubmissions(next);
+  allSegments = rebuildSegmentsFromSubmissions(next);
+  persistSegmentsToStorage(allSegments);
+  let failed = 0;
+  for (const sub of changed) {
+    const road = allSegments.find(s => Number(s.roadId) === Number(sub.roadId));
+    const res = await upsertSubmissionToSupabase(sub, road && hasRecordedScore(road.overallMedian) ? Number(road.overallMedian) : null, true);
+    if (!res.ok) failed += 1;
+  }
+  applyFiltersAndRender();
+  refreshAdminOverlaps();
+  if (currentView === 'saved') renderSavedRoadsView();
+  return failed;
+}
+
+async function saveTrimPreview() {
+  if (!canModerate() || !trimPreview || trimPreview.saving) return;
+  const other = (allSegments || []).find(s => Number(s.roadId) === Number(trimPreview.otherId));
+  if (!other) return;
+  trimPreview.saving = true;
+  const btn = byId('trim-save-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  const changed = trimPreview.items.map(({ sub, parts, keep }) => {
+    const path = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
+    // A second trim keeps the first original, so Undo always goes back to the route the person traced
+    const beforeTrim = { ...(sub.beforeTrim || { path, side: sub.side || null, roadId: sub.roadId, roadName: sub.roadName, locality: sub.locality }), at: new Date().toISOString() };
+    if (!parts.length) return normalizeSubmission({ ...sub, beforeTrim, roadId: other.roadId, roadName: other.roadName, locality: other.locality });
+    const cut = parts[keep].latlngs;
+    return normalizeSubmission({ ...sub, beforeTrim, pathCoords: cut, startCoord: cut[0], stopCoord: cut[cut.length - 1], side: sub.sideMode === 'one' ? sideAfterTrim(sub.side, path, cut) : sub.side });
+  });
+  const failed = await saveChangedRatings(changed);
+  if (trimPreview) trimPreview.saving = false;
+  closeTrimPreview();
+  showBanner(failed ? `Trimmed here, but ${failed} of ${changed.length} ratings could not be saved to the database.` : 'Overlap trimmed. You can undo it under Overlapping roads.', failed ? 'warn' : 'success', 6000);
+}
+
+// The latest trims, each with an Undo
+function buildTrimmedListHtml() {
+  const list = loadSavedSubmissions().map(i => i.submission).filter(s => s && s.beforeTrim)
+    .sort((a, b) => String(b.beforeTrim.at || '').localeCompare(String(a.beforeTrim.at || ''))).slice(0, 5);
+  if (!list.length) return '';
+  return `<div class="pt-2 space-y-1.5"><div class="text-xs font-extrabold text-audit-ink">Recently trimmed</div>
+    ${list.map(s => `<div class="flex items-center justify-between gap-3 rounded-xl border border-audit-line px-3 py-2 text-xs">
+      <span class="min-w-0"><span class="font-bold text-audit-ink">${escapeHtml(s.roadName)}</span> ${Number(s.beforeTrim.roadId) !== Number(s.roadId)
+        ? `<span class="text-audit-muted">moved here from ${escapeHtml(s.beforeTrim.roadName)} #${s.beforeTrim.roadId}</span>`
+        : `<span class="text-audit-muted tabular-nums">#${s.roadId} · ${Math.round(computePathLengthMeters(s.beforeTrim.path) || 0)} m → ${Math.round(computePathLengthMeters(s.pathCoords) || 0)} m</span>`}</span>
+      <button type="button" onclick="undoTrim('${escapeAttr(s.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Undo</button></div>`).join('')}</div>`;
+}
+async function undoTrim(submissionId) {
+  if (!canModerate()) return;
+  const sub = loadSavedSubmissions().map(i => i.submission).find(s => s && String(s.submissionId) === String(submissionId));
+  const b = sub?.beforeTrim;
+  if (!b) return;
+  const { beforeTrim, ...rest } = sub;
+  const failed = await saveChangedRatings([normalizeSubmission({ ...rest, pathCoords: b.path, startCoord: b.path[0], stopCoord: b.path[b.path.length - 1],
+    side: b.side, roadId: b.roadId, roadName: b.roadName, locality: b.locality })]);
+  showBanner(failed ? 'Undone here, but it could not be saved to the database.' : 'Trim undone. The route is back as it was traced.', failed ? 'warn' : 'success', 5000);
 }
 
 function showOverlapPairOnMap(idA, idB) {
@@ -6787,7 +6988,7 @@ function validateWizardStep(step) {
     if (!currentSession.isExistingRoad && !currentSession.isEditingSavedEntry && (computePathLengthMeters(pts) || 0) > MAX_SEGMENT_M + 5)
       return wizardFail('This stretch is longer than 1 km. Longer roads change along the way, and one score would hide their bad parts. Shorten it (Undo, or move the B pin) and rate the rest as a new stretch.', byId('audit-route-card'));
     const ov = pendingOverlaps()[0];
-    if (ov) { renderOverlapWarning(); return wizardFail(`Your route overlaps ${ov.seg.roadName}. Choose "Rate ${ov.seg.roadName} instead" or "It's a different stretch" above the map.`, byId('overlap-warning')); }
+    if (ov) { renderOverlapWarning(); return wizardFail(`Your route overlaps ${ov.seg.roadName}, which is already rated. Choose what to do in the yellow box above the map.`, byId('overlap-warning')); }
     return true;
   }
   if (step === 2) {
@@ -8388,9 +8589,26 @@ function renderOverlapWarning() {
   const box = byId('overlap-warning');
   if (!box) return;
   const hits = pendingOverlaps();
-  box.classList.toggle('hidden', !hits.length);
-  if (!hits.length) { box.innerHTML = ''; return; }
+  const trimmed = !hits.length ? routeTrimNote() : '';
+  box.classList.toggle('hidden', !hits.length && !trimmed);
+  if (!hits.length) { box.innerHTML = trimmed; return; }
   const { seg, share } = hits[0];
+  const parts = newRouteParts(hits);
+  if (parts.length) {
+    const label = i => parts.length === 1 ? 'Keep only the new part' : (i === 0 ? 'Keep the first new part' : (i === parts.length - 1 ? 'Keep the last new part' : 'Keep the middle new part'));
+    const small = 'px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-xs font-bold hover:bg-amber-100 transition';
+    const strong = 'px-3 py-1.5 rounded-lg bg-audit-ink text-white text-xs font-extrabold hover:bg-gray-800 transition';
+    box.innerHTML = `
+    <div class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-3 text-xs sm:text-sm text-amber-950 space-y-2.5" role="alert">
+      <div><strong>Part of this route is already rated.</strong> <span>About ${Math.round(share * 100)}% of it runs along ${escapeHtml(seg.roadName)}.</span> <span>Please rate only the part that isn't rated yet.</span></div>
+      <div class="flex flex-wrap gap-2">
+        ${parts.map((p, i) => `<button type="button" onclick="trimRouteToNew(${i})" class="${strong}"><span>${label(i)}</span> <span class="tabular-nums">(${p.m} m)</span></button>`).join('')}
+        <button type="button" onclick="switchToOverlappingRoad('${escapeAttr(seg.id)}')" class="${small}">Rate ${escapeHtml(seg.roadName)} instead</button>
+        <button type="button" onclick="dismissOverlap(${Number(seg.roadId)})" class="${small}">It's a different stretch</button>
+      </div>
+    </div>`;
+    return;
+  }
   const more = hits.length > 1 ? ` It also overlaps ${hits.length - 1} other rated road${hits.length > 2 ? 's' : ''}.` : '';
   box.innerHTML = `
     <div class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-3 text-xs sm:text-sm text-amber-950 space-y-2.5" role="alert">
@@ -8399,6 +8617,52 @@ function renderOverlapWarning() {
         <button type="button" onclick="switchToOverlappingRoad('${escapeAttr(seg.id)}')" class="px-3 py-1.5 rounded-lg bg-audit-ink text-white text-xs font-extrabold hover:bg-gray-800 transition">Rate ${escapeHtml(seg.roadName)} instead</button>
         <button type="button" onclick="dismissOverlap(${Number(seg.roadId)})" class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-xs font-bold hover:bg-amber-100 transition">It's a different stretch</button>
       </div>
+    </div>`;
+}
+
+// The pieces of the traced route that no rated road covers (empty when the whole route is rated)
+function newRouteParts(hits) {
+  return trimOverlap(getCurrentPathPoints(), hits.flatMap(h => segmentLines(h.seg))).parts;
+}
+function setTracedRoute(pts) {
+  currentSession.pathCoords = pts;
+  currentSession.startCoord = pts[0];
+  currentSession.stopCoord = pts[pts.length - 1];
+  if (addrPicks && addrPicks.start && addrPicks.stop) {
+    addrPicks = { start: { ...pts[0], name: 'Pin on the map' }, stop: { ...pts[pts.length - 1], name: 'Pin on the map' } };
+    setPinInput('start', 'Pin on the map'); setPinInput('stop', 'Pin on the map');
+  }
+  markAuditFormDirty();
+}
+// "Keep only the new part": drop what runs along the rated road, and offer an undo
+function trimRouteToNew(index) {
+  if (!currentSession || isSessionReadOnly()) return;
+  const hits = pendingOverlaps();
+  const part = hits.length ? newRouteParts(hits)[index] : null;
+  if (!part) return;
+  const before = getCurrentPathPoints(), side = currentSession.side;
+  setTracedRoute(part.latlngs);
+  if (currentSession.sideMode === 'one') currentSession.side = sideAfterTrim(side, before, part.latlngs);
+  currentSession.routeTrim = { before, side, after: JSON.stringify(getCurrentPathPoints()), m: part.m, roadName: hits[0].seg.roadName };
+  setAddrStatus('');
+  syncAuditMapOverlays(true);
+}
+function undoRouteTrim() {
+  const t = currentSession?.routeTrim;
+  if (!t || isSessionReadOnly()) return;
+  setTracedRoute(t.before);
+  currentSession.side = t.side;
+  currentSession.routeTrim = null;
+  syncAuditMapOverlays(true);
+}
+// Shown after a trim until the route is changed again
+function routeTrimNote() {
+  const t = currentSession?.routeTrim;
+  if (!t || JSON.stringify(getCurrentPathPoints()) !== t.after) return '';
+  const sameName = normalizeRoadKey(currentSession.roadName || '', '') === normalizeRoadKey(t.roadName, '');
+  return `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-900 flex flex-wrap items-center gap-x-3 gap-y-1.5" role="status">
+      <span class="flex-1 min-w-[12rem]"><strong>Route trimmed to the new part (${t.m} m).</strong>${sameName ? ` <span>Is this part also called ${escapeHtml(t.roadName)}? If not, change the road name.</span>` : ''}</span>
+      <button type="button" onclick="undoRouteTrim()" class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-audit-ink text-xs font-bold hover:bg-gray-50 transition">Undo</button>
     </div>`;
 }
 
@@ -12142,7 +12406,7 @@ function buildAdminPanelHtml() {
 `,
     overlaps: `      <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <div class="text-xs font-extrabold text-audit-ink inline-flex items-center">Overlapping roads${hintIcon('Pairs of rated roads whose lines run along each other on the map. Merge moves one road\'s ratings onto the other; Keep both marks them as different stretches so they are not listed again.')}</div>
+          <div class="text-xs font-extrabold text-audit-ink inline-flex items-center">Overlapping roads${hintIcon('Pairs of rated roads whose lines run along each other on the map. Trim cuts the shared part off one road, with a preview first and an Undo after; Merge moves one road\'s ratings onto the other; Keep both marks them as different stretches so they are not listed again.')}</div>
         </div>
         <div id="admin-overlaps-slot" class="space-y-2">${buildAdminOverlapsHtml()}</div>
       </div>
@@ -12985,7 +13249,7 @@ async function submitCurrentRoadAudit(opts = {}) {
 
     const unresolvedOverlap = pendingOverlaps()[0];
     if (unresolvedOverlap) {
-      const msg = `Your route overlaps ${unresolvedOverlap.seg.roadName}, which is already rated. Choose "Rate ${unresolvedOverlap.seg.roadName} instead" or "It's a different stretch" above the map.`;
+      const msg = `Your route overlaps ${unresolvedOverlap.seg.roadName}, which is already rated. Choose what to do in the yellow box above the map.`;
       showBanner(msg, 'warn');
       showSubmitFeedbackCard(msg, 'warn');
       switchView('audit');

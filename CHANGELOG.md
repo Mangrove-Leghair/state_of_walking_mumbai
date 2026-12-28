@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.30
+
+- **Keep only the new part:** when part of a traced route runs along a rated road, the form asks people to rate only the part that isn't rated yet, and one tap trims the route to the new street, with an Undo.
+- **Trim for admins and moderators:** Overlapping roads now says whether a pair is the same road or only partly the same. Trim cuts the shared part off one road, with a preview on the map first and an Undo after. Answers and scores stay the same.
+
 ## v1.29
 
 - **Overlap warning fixed:** a route that only crosses, meets or carries on from a rated road no longer counts as overlapping it. Only the part running along the same road counts. The admin list of overlapping roads and the "better or worse" comparison use the same check.
