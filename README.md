@@ -37,7 +37,7 @@ An interactive map and audit tool for rating how walkable Mumbai's streets and h
 - **Header:** a language switch (English · मराठी · हिन्दी, shortened to EN · मरा · हिं on small screens), and the ☰ menu with Leaderboard and About. First-time visitors can also pick the language in the welcome popup.
 - **Leaderboard:** its own page (from the ☰ menu), ranking by roads, kilometres, audits or junctions. Tap a name to see a map of everything that person has rated. Shows usernames only; people can opt out on their Account page.
 - **Flags:** anyone can flag an audit as wrong; admins review open flags under Account > Admin tools.
-- **Overlapping roads:** a warning appears when a new route runs along a road that is already rated, and one tap keeps only the new part. Admins and moderators can trim the shared part off a road (preview first, Undo after), merge overlapping roads or keep both under Account > Admin tools.
+- **Overlapping roads:** a warning appears when a new route runs along a road that is already rated, and one tap keeps only the new part. Admins and moderators can trim the shared part off a road (preview first, Undo after), merge overlapping roads or keep both under Account > Admin tools. They can also merge any two roads by picking them on the map. Trims and merges can be undone from "Recent changes".
 - **Admins:** edit and delete entries, and grant admin or moderator access to others.
 - **Report Card:** a one-page A4 PDF for each street or junction rating, in the site's current language. English cards have selectable text; Marathi and Hindi cards (and cards with names typed in Devanagari) are drawn in the browser and saved as a high-resolution page image, because PDFs can't reliably shape Devanagari.
 

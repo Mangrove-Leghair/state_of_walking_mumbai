@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.34
+
+- **Merge any two roads (admins and moderators):** press "Merge with another road" in a road's panel, or "Merge two roads" in Admin tools, then tap the second road on the map. Roads next to the first one are offered as buttons. A preview shows both roads and lets you choose which name to keep.
+- **Undo for merges:** "Recent changes" under Overlapping roads lists the latest merges and trims, each with an Undo.
+
 ## v1.33
 
 - **Breakdown in the rankings:** on Analysis, tap a road or junction in the ranking to see its score for each parameter, its best and weakest parts, and its score by time of day. "View on map" opens it on the map. The road ranking now fits a phone screen without scrolling sideways.

@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.33';
+const SITE_VERSION = '1.34';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -2909,8 +2909,8 @@ function normalizeSubmission(raw) {
     monsoon: raw.monsoon && typeof raw.monsoon === 'object' ? { ...raw.monsoon } : {},
     overlapDismissed: Array.isArray(raw.overlapDismissed) ? raw.overlapDismissed.map(Number).filter(Number.isFinite) : [],
     pathCoords,
-    // Kept when an admin trims the route, so it can be undone: { path, side, roadId, roadName, locality, at }
-    ...(raw.beforeTrim && Array.isArray(raw.beforeTrim.path) && raw.beforeTrim.path.length >= 2 ? { beforeTrim: raw.beforeTrim } : {}),
+    // Kept when an admin trims or merges its road, so it can be undone (see undoSnapshot)
+    ...(raw.beforeTrim && Array.isArray(raw.beforeTrim.path) ? { beforeTrim: raw.beforeTrim } : {}),
     startCoord: pathCoords.length > 0 ? pathCoords[0] : null,
     stopCoord: pathCoords.length > 1 ? pathCoords[pathCoords.length - 1] : null,
     timingSlot: TIMING_SLOTS.some(s => s.id === raw.timingSlot)
@@ -3881,7 +3881,7 @@ function initDashboardMap() {
       leafletMap.on('click', e => {
         const t = e.originalEvent && e.originalEvent.target;
         if (t && t.closest && t.closest('.leaflet-interactive, .leaflet-marker-icon, .leaflet-popup, .leaflet-control')) return;
-        clearMapSelection();
+        if (!mergePick) clearMapSelection();
       });
       // Short road parts are left out when zoomed out (they showed as blobs), so redraw after each
       // zoom, except while a popup is open (redrawing would close it)
@@ -4294,6 +4294,7 @@ function renderPolylinesOnMap(slotFilter) {
       polyline.on('click', e => {
         dismissRoadTapHint();
         if (window.L && window.L.DomEvent) window.L.DomEvent.stopPropagation(e);
+        if (mergePick) { polyline.closePopup(); mergePickRoad(seg.roadId); return; }
         // Desktop double-click (two clicks on the same road within 450 ms): open the inspector.
         // Detected by hand because the first click redraws the lines, which can swallow the browser's dblclick.
         const now = Date.now();
@@ -4465,6 +4466,7 @@ function openInspectorForSegment(segId) {
   selectedJunctionId = null;
   inspectorOpen = true;
   updateInspectorVisibility();
+  if (mergePick) { const picked = (allSegments || []).find(s => s.id === segId); if (picked) mergePickRoad(picked.roadId); return; }
   selectSegment(segId, true);
 }
 
@@ -5020,6 +5022,7 @@ function renderInspectorForSegment(segId, slotFilter) {
           </button>
         ` : ''}
       </div>
+      ${canModerate() ? `<button type="button" onclick="startMergePick(${Number(seg.roadId)})" class="w-full py-2 px-3 rounded-xl bg-white border border-gray-300 text-audit-ink text-xs font-bold hover:bg-gray-50 transition">Merge with another road</button>` : ''}
     </div>
 
     <div class="space-y-2">
@@ -6755,10 +6758,10 @@ async function saveTrimPreview() {
   if (!other) return;
   trimPreview.saving = true;
   const btn = byId('trim-save-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  const at = new Date().toISOString();
   const changed = trimPreview.items.map(({ sub, parts, keep }) => {
     const path = normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord);
-    // A second trim keeps the first original, so Undo always goes back to the route the person traced
-    const beforeTrim = { ...(sub.beforeTrim || { path, side: sub.side || null, roadId: sub.roadId, roadName: sub.roadName, locality: sub.locality }), at: new Date().toISOString() };
+    const beforeTrim = undoSnapshot(sub, 'trim', at);
     if (!parts.length) return normalizeSubmission({ ...sub, beforeTrim, roadId: other.roadId, roadName: other.roadName, locality: other.locality });
     const cut = parts[keep].latlngs;
     return normalizeSubmission({ ...sub, beforeTrim, pathCoords: cut, startCoord: cut[0], stopCoord: cut[cut.length - 1], side: sub.sideMode === 'one' ? sideAfterTrim(sub.side, path, cut) : sub.side });
@@ -6769,27 +6772,50 @@ async function saveTrimPreview() {
   showBanner(failed ? `Trimmed here, but ${failed} of ${changed.length} ratings could not be saved to the database.` : 'Overlap trimmed. You can undo it under Overlapping roads.', failed ? 'warn' : 'success', 6000);
 }
 
-// The latest trims, each with an Undo
-function buildTrimmedListHtml() {
-  const list = loadSavedSubmissions().map(i => i.submission).filter(s => s && s.beforeTrim)
-    .sort((a, b) => String(b.beforeTrim.at || '').localeCompare(String(a.beforeTrim.at || ''))).slice(0, 5);
-  if (!list.length) return '';
-  return `<div class="pt-2 space-y-1.5"><div class="text-xs font-extrabold text-audit-ink">Recently trimmed</div>
-    ${list.map(s => `<div class="flex items-center justify-between gap-3 rounded-xl border border-audit-line px-3 py-2 text-xs">
-      <span class="min-w-0"><span class="font-bold text-audit-ink">${escapeHtml(s.roadName)}</span> ${Number(s.beforeTrim.roadId) !== Number(s.roadId)
-        ? `<span class="text-audit-muted">moved here from ${escapeHtml(s.beforeTrim.roadName)} #${s.beforeTrim.roadId}</span>`
-        : `<span class="text-audit-muted tabular-nums">#${s.roadId} · ${Math.round(computePathLengthMeters(s.beforeTrim.path) || 0)} m → ${Math.round(computePathLengthMeters(s.pathCoords) || 0)} m</span>`}</span>
-      <button type="button" onclick="undoTrim('${escapeAttr(s.submissionId)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Undo</button></div>`).join('')}</div>`;
+// What a rating looked like before an admin trimmed or merged its road. Changes stack (up to three),
+// so each Undo takes back only the latest one.
+function undoSnapshot(sub, kind, at) {
+  const cut = (b, depth) => (b && depth > 0 ? { ...b, ...(b.prev ? { prev: cut(b.prev, depth - 1) } : {}) } : undefined);
+  const prev = cut(sub.beforeTrim, 2);
+  return { kind, at, path: normalizePathCoords(sub.pathCoords, sub.startCoord, sub.stopCoord), side: sub.side || null,
+    roadId: sub.roadId, roadName: sub.roadName, locality: sub.locality, ...(prev ? { prev } : {}) };
 }
-async function undoTrim(submissionId) {
+// The latest trims and merges, each with an Undo. Ratings changed together are undone together.
+function recentRoadChanges() {
+  const groups = new Map();
+  loadSavedSubmissions().map(i => i.submission).filter(s => s && s.beforeTrim).forEach(s => {
+    const key = `${s.beforeTrim.at}|${s.beforeTrim.roadId}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  });
+  return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 5);
+}
+function buildTrimmedListHtml() {
+  const list = recentRoadChanges();
+  if (!list.length) return '';
+  const len = p => Math.round(computePathLengthMeters(p) || 0);
+  return `<div class="pt-2 space-y-1.5"><div class="text-xs font-extrabold text-audit-ink">Recent changes</div>
+    ${list.map(([key, subs]) => {
+      const s = subs[0], b = s.beforeTrim, n = subs.length, count = `<span>${n} rating${n === 1 ? '' : 's'}</span>`;
+      const detail = b.kind === 'merge'
+        ? `<span>merged into ${escapeHtml(s.roadName)} #${s.roadId}</span> · ${count}`
+        : (n === 1 && Number(b.roadId) === Number(s.roadId) ? `<span>trimmed</span> · <span class="tabular-nums">${len(b.path)} m → ${len(s.pathCoords)} m</span>` : `<span>trimmed</span> · ${count}`);
+      return `<div class="flex items-center justify-between gap-3 rounded-xl border border-audit-line px-3 py-2 text-xs">
+      <span class="min-w-0"><span class="font-bold text-audit-ink">${escapeHtml(b.roadName)} #${b.roadId}</span> <span class="text-audit-muted">${detail}</span></span>
+      <button type="button" onclick="undoRoadChange('${escapeAttr(key)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white text-audit-slate border border-gray-300 hover:bg-gray-50 transition">Undo</button></div>`;
+    }).join('')}</div>`;
+}
+async function undoRoadChange(key) {
   if (!canModerate()) return;
-  const sub = loadSavedSubmissions().map(i => i.submission).find(s => s && String(s.submissionId) === String(submissionId));
-  const b = sub?.beforeTrim;
-  if (!b) return;
-  const { beforeTrim, ...rest } = sub;
-  const failed = await saveChangedRatings([normalizeSubmission({ ...rest, pathCoords: b.path, startCoord: b.path[0], stopCoord: b.path[b.path.length - 1],
-    side: b.side, roadId: b.roadId, roadName: b.roadName, locality: b.locality })]);
-  showBanner(failed ? 'Undone here, but it could not be saved to the database.' : 'Trim undone. The route is back as it was traced.', failed ? 'warn' : 'success', 5000);
+  const group = recentRoadChanges().find(([k]) => k === key);
+  if (!group) return;
+  const restored = group[1].map(sub => {
+    const { beforeTrim: b, ...rest } = sub;
+    const route = Array.isArray(b.path) && b.path.length >= 2 ? { pathCoords: b.path, startCoord: b.path[0], stopCoord: b.path[b.path.length - 1] } : {};
+    return normalizeSubmission({ ...rest, ...route, side: b.side, roadId: b.roadId, roadName: b.roadName, locality: b.locality, ...(b.prev ? { beforeTrim: b.prev } : {}) });
+  });
+  const failed = await saveChangedRatings(restored);
+  showBanner(failed ? 'Undone here, but it could not be saved to the database.' : 'Undone. The road is back as it was.', failed ? 'warn' : 'success', 5000);
 }
 
 function showOverlapPairOnMap(idA, idB) {
@@ -6824,42 +6850,159 @@ async function keepBothRoads(idA, idB) {
   }
 }
 
-// Move every rating of one road onto another. Ratings keep their own scores and traced routes.
-async function mergeRoads(fromId, intoId) {
+// ---- Admin: merge two roads, picked on the map or from the overlap list ----
+let mergePick = null;        // picking on the map: { firstId } (road id, or null before the first tap)
+let mergePreview = null;     // { a, b, keep, saving } (road ids)
+let mergePreviewMap = null;
+const ADJACENT_GAP_M = 40;   // roads this close count as next to each other (enough to cross a junction)
+
+function roadById(id) { return (allSegments || []).find(s => Number(s.roadId) === Number(id)) || null; }
+// Shortest distance between two roads, in metres
+function roadGapM(a, b) {
+  const lb = segmentLines(b).map(l => l.map(toXY));
+  let best = Infinity;
+  segmentLines(a).forEach(l => densifyRoute(l, 10).forEach(q => lb.forEach(m => { const d = distToLineXY(q, m); if (d < best) best = d; })));
+  return best;
+}
+function adjacentRoads(seg) {
+  const box = bboxXY(segmentLines(seg).map(l => l.map(toXY)), ADJACENT_GAP_M);
+  return (allSegments || []).filter(o => o !== seg && segmentLines(o).length && bboxesTouch(box, bboxXY(segmentLines(o).map(l => l.map(toXY)))))
+    .map(o => ({ seg: o, gap: roadGapM(seg, o) })).filter(o => o.gap <= ADJACENT_GAP_M).sort((x, y) => x.gap - y.gap);
+}
+
+function startMergePick(roadId = null) {
   if (!canModerate()) return;
-  const from = (allSegments || []).find(s => Number(s.roadId) === Number(fromId));
-  const into = (allSegments || []).find(s => Number(s.roadId) === Number(intoId));
-  if (!from || !into) return;
-  const ok = await requestUserConfirmation(
-    'Merge roads?',
-    `Move all ${from.submissionCount} rating${from.submissionCount === 1 ? '' : 's'} of "${from.roadName}" (#${from.roadId}) onto "${into.roadName}" (#${into.roadId})? Scores stay the same; road #${from.roadId} disappears from the map.`,
-    { confirmLabel: 'Merge', cancelLabel: 'Cancel', tone: 'neutral' });
-  if (!ok) return;
-  const saved = loadSavedSubmissions();
-  const moved = [];
-  const next = saved.map(item => {
-    const sub = item.submission;
-    if (!sub || Number(sub.roadId) !== Number(fromId)) return item;
-    const updated = normalizeSubmission({ ...sub, roadId: into.roadId, roadName: into.roadName, locality: into.locality });
-    moved.push(updated);
-    return { ...item, submission: updated };
-  });
-  writeSavedSubmissions(next);
-  allSegments = rebuildSegmentsFromSubmissions(next);
-  persistSegmentsToStorage(allSegments);
-  const target = allSegments.find(s => Number(s.roadId) === Number(into.roadId));
-  const median = target && hasRecordedScore(target.overallMedian) ? Number(target.overallMedian) : null;
-  let failed = 0;
-  for (const sub of moved) {
-    const res = await upsertSubmissionToSupabase(sub, median, true);
-    if (!res.ok) failed += 1;
+  mergePick = { firstId: null };
+  switchAppMode('dashboard');
+  setTimeout(() => {
+    try { leafletMap?.closePopup(); } catch (_) {}
+    closeInspectorDrawer();
+    try { dismissHoldHint(); } catch (_) {}   // it sits where the merge bar goes
+    if (roadId !== null) mergePickRoad(roadId); else { clearMapSelection(); renderMergeBar(); }
+  }, 150);
+}
+function mergePickRoad(roadId) {
+  const seg = roadById(roadId);
+  if (!mergePick || !seg) return;
+  if (mergePick.firstId === null) {
+    mergePick.firstId = Number(seg.roadId);
+    selectSegment(seg.id, true);
+    closeInspectorDrawer();
+    renderMergeBar();
+    return;
   }
-  applyFiltersAndRender();
-  refreshAdminOverlaps();
-  if (currentView === 'saved') renderSavedRoadsView();
+  if (Number(seg.roadId) === Number(mergePick.firstId)) return;
+  openMergePreview(mergePick.firstId, seg.roadId);
+}
+function cancelMergePick() { mergePick = null; renderMergeBar(); }
+function renderMergeBar() {
+  let bar = byId('merge-bar');
+  if (!mergePick || !canModerate()) { bar?.remove(); return; }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'merge-bar';
+    bar.className = 'absolute left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-md rounded-2xl bg-white border border-audit-ink shadow-xl px-4 py-3 space-y-2';
+    bar.style.cssText = 'z-index:1100;bottom:20px';
+    bar.setAttribute('role', 'status');
+    byId('dashboard-workspace')?.appendChild(bar);
+  }
+  const first = mergePick.firstId === null ? null : roadById(mergePick.firstId);
+  const near = first ? adjacentRoads(first).slice(0, 4) : [];
+  bar.innerHTML = `<div class="flex items-start justify-between gap-3">
+      <div class="text-sm font-bold text-audit-ink">${first ? `<span>Now tap the road to merge with ${escapeHtml(first.roadName)} #${first.roadId}.</span>` : '<span>Tap the first road to merge.</span>'}</div>
+      <button type="button" onclick="cancelMergePick()" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Cancel</button></div>
+    ${first ? (near.length ? `<div class="flex flex-wrap items-center gap-1.5 text-xs"><span class="text-audit-muted">Next to it:</span>${near.map(o => `<button type="button" onclick="mergePickRoad(${Number(o.seg.roadId)})" class="px-2.5 py-1.5 rounded-full font-bold bg-white text-audit-ink border border-gray-300 hover:border-audit-ink transition">${escapeHtml(o.seg.roadName)} #${o.seg.roadId}</button>`).join('')}</div>`
+      : '<div class="text-xs text-audit-muted">No rated road touches this one.</div>') : ''}`;
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && mergePick && !mergePreview) cancelMergePick(); });
+
+// From the overlap list: the second road's name is the one suggested to keep
+function mergeRoads(fromId, intoId) { openMergePreview(fromId, intoId, intoId); }
+function openMergePreview(idA, idB, keep = null) {
+  if (!canModerate()) return;
+  const a = roadById(idA), b = roadById(idB);
+  if (!a || !b || a === b) return;
+  // Suggest the name with more ratings, then the longer road
+  const better = b.submissionCount - a.submissionCount || (b.lengthMeters || 0) - (a.lengthMeters || 0);
+  mergePreview = { a: Number(a.roadId), b: Number(b.roadId), keep: keep !== null ? Number(keep) : Number(better > 0 ? b.roadId : a.roadId), saving: false };
+  let m = byId('merge-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'merge-modal';
+    m.className = 'fixed inset-0 bg-black/55 flex items-center justify-center p-4';
+    m.style.zIndex = '10000';
+    m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-labelledby', 'merge-title');
+    m.addEventListener('keydown', e => { if (e.key === 'Escape') closeMergePreview(); });
+    document.body.appendChild(m);
+  }
+  const colors = { [a.roadId]: '#14181F', [b.roadId]: '#2563EB' };
+  const gap = Math.round(roadGapM(a, b));
+  const option = seg => `<button type="button" role="radio" data-keep="${seg.roadId}" onclick="setMergeKeep(${Number(seg.roadId)})" class="w-full flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition">
+      <span class="mt-1.5 w-5 h-1.5 rounded-full shrink-0" style="background:${colors[seg.roadId]}"></span>
+      <span class="min-w-0"><span class="block text-sm font-bold text-audit-ink">${escapeHtml(seg.roadName)} #${seg.roadId}</span>
+      <span class="block text-[11px] text-audit-muted">${escapeHtml(seg.locality)} · ${seg.submissionCount} rating${seg.submissionCount === 1 ? '' : 's'}${seg.lengthMeters ? ` · ${seg.lengthMeters} m` : ''}</span></span></button>`;
+  m.innerHTML = `<div class="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl bg-white border border-audit-line shadow-2xl p-4 sm:p-5 space-y-3">
+      <h3 id="merge-title" class="text-base font-extrabold text-audit-ink">Merge these two roads?</h3>
+      <div id="merge-map" class="w-full h-56 rounded-xl border border-audit-line overflow-hidden bg-gray-100"></div>
+      ${gap > ADJACENT_GAP_M ? `<div class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">These roads are ${gap} m apart. Merge them only if they are really the same road.</div>` : ''}
+      <div><div class="text-xs font-extrabold text-audit-ink mb-1.5">Which name should the merged road keep?</div>
+        <div role="radiogroup" aria-label="Name to keep" class="space-y-1.5">${option(a)}${option(b)}</div></div>
+      <p class="text-xs text-audit-slate">They become one road with ${a.submissionCount + b.submissionCount} ratings. Each rating keeps its own route and score, so each part keeps its own colour.</p>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeMergePreview()" class="px-4 py-2 rounded-xl text-xs font-bold bg-gray-100 text-audit-ink hover:bg-gray-200 transition">Cancel</button>
+        <button type="button" id="merge-save-btn" onclick="saveMergePreview()" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-audit-accent text-audit-ink hover:bg-audit-accentHover transition">Merge</button>
+      </div></div>`;
+  setMergeKeep(mergePreview.keep);
+  byId('merge-save-btn')?.focus({ preventScroll: true });
+  const el = byId('merge-map');
+  if (!el || !window.L) return;
+  try {
+    const map = window.L.map(el, { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+    mergePreviewMap = map;
+    window.L.tileLayer(TILE_CONFIGS.street.url, baseTileOptions(TILE_CONFIGS.street)).addTo(map);
+    const all = [];
+    [a, b].forEach(seg => segmentLines(seg).forEach(l => { const ll = l.map(p => [p.lat, p.lng]); all.push(...ll); window.L.polyline(ll, { color: colors[seg.roadId], weight: 6, opacity: .9, interactive: false }).addTo(map); }));
+    const fit = () => { try { map.invalidateSize(); map.fitBounds(window.L.latLngBounds(all), { padding: [30, 30], maxZoom: 18 }); } catch (_) {} };
+    fit(); setTimeout(fit, 60);
+  } catch (_) {}
+}
+function setMergeKeep(id) {
+  if (!mergePreview || mergePreview.saving) return;
+  mergePreview.keep = Number(id);
+  byId('merge-modal')?.querySelectorAll('[data-keep]').forEach(x => {
+    const on = Number(x.dataset.keep) === mergePreview.keep;
+    x.setAttribute('aria-checked', String(on));
+    ['border-audit-ink', 'bg-audit-accentSoft', 'ring-1', 'ring-audit-ink'].forEach(c => x.classList.toggle(c, on));
+    ['border-gray-300', 'bg-white'].forEach(c => x.classList.toggle(c, !on));
+  });
+}
+function closeMergePreview() {
+  if (mergePreview?.saving) return;
+  try { mergePreviewMap?.remove(); } catch (_) {}
+  mergePreviewMap = null; mergePreview = null;
+  byId('merge-modal')?.remove();
+}
+// Move every rating of one road onto the other. Ratings keep their own scores and traced routes.
+async function saveMergePreview() {
+  if (!canModerate() || !mergePreview || mergePreview.saving) return;
+  const into = roadById(mergePreview.keep), from = roadById(mergePreview.keep === mergePreview.a ? mergePreview.b : mergePreview.a);
+  if (!from || !into) return;
+  mergePreview.saving = true;
+  const btn = byId('merge-save-btn'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  const at = new Date().toISOString();
+  const moved = loadSavedSubmissions().map(i => i.submission).filter(s => s && Number(s.roadId) === Number(from.roadId))
+    .map(sub => normalizeSubmission({ ...sub, beforeTrim: undoSnapshot(sub, 'merge', at), roadId: into.roadId, roadName: into.roadName, locality: into.locality }));
+  let failed = moved.length;
+  try { failed = await saveChangedRatings(moved); } finally {
+    if (mergePreview) mergePreview.saving = false;
+    closeMergePreview();
+  }
+  const picked = Boolean(mergePick);
+  cancelMergePick();
+  if (picked) { const seg = roadById(into.roadId); if (seg) selectSegment(seg.id, true); }
   showBanner(failed
     ? `Merged here, but ${failed} of ${moved.length} rating${moved.length === 1 ? '' : 's'} could not be saved to the database.`
-    : `Merged ${moved.length} rating${moved.length === 1 ? '' : 's'} into "${into.roadName}" (#${into.roadId}).`, failed ? 'warn' : 'success', 6000);
+    : `Merged into ${into.roadName} #${into.roadId}. You can undo it in Admin tools, under Overlapping roads.`, failed ? 'warn' : 'success', 7000);
 }
 
 // =======================================================================
@@ -12528,7 +12671,8 @@ function buildAdminPanelHtml() {
 `,
     overlaps: `      <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <div class="text-xs font-extrabold text-audit-ink inline-flex items-center">Overlapping roads${hintIcon('Pairs of rated roads whose lines run along each other on the map. Trim cuts the shared part off one road, with a preview first and an Undo after; Merge moves one road\'s ratings onto the other; Keep both marks them as different stretches so they are not listed again.')}</div>
+          <div class="text-xs font-extrabold text-audit-ink inline-flex items-center">Overlapping roads${hintIcon('Pairs of rated roads whose lines run along each other on the map. Trim cuts the shared part off one road, with a preview first and an Undo after; Merge moves one road\'s ratings onto the other; Keep both marks them as different stretches so they are not listed again. To merge roads that only meet end to end, use Merge two roads.')}</div>
+          <button type="button" onclick="startMergePick()" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-audit-ink text-audit-accent hover:opacity-90 transition">Merge two roads</button>
         </div>
         <div id="admin-overlaps-slot" class="space-y-2">${buildAdminOverlapsHtml()}</div>
       </div>
