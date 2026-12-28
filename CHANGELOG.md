@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.26
+
+- **Clearer drawings for Level & Step-free:** the footpath and kerb ramp drawings now show a good and a bad example, one above the other.
+
 ## v1.25
 
 - **Crossing Safety starts with where people cross:** at a junction, mid-block, or no crossing takes place. Only the questions that fit are asked, and picking both averages them.

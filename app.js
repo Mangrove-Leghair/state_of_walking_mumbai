@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.25';
+const SITE_VERSION = '1.26';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -15452,9 +15452,20 @@ function explainerBoxHtml(svg, text) {
 function pictureExplainerHtml(kind) {
   const label = (x, y, text, fill = '#374151', anchor = 'middle') => `<text x="${x}" y="${y}" font-size="9" font-weight="800" fill="${fill}" text-anchor="${anchor}">${drawingText(text)}</text>`;
   const person = (x, y) => `<circle cx="${x}" cy="${y - 27}" r="4.5" fill="#111827"/><path d="M${x} ${y - 22} L${x} ${y - 10} M${x - 6} ${y - 17} L${x + 6} ${y - 17} M${x} ${y - 10} L${x - 5} ${y} M${x} ${y - 10} L${x + 5} ${y}" stroke="#111827" stroke-width="2" fill="none" stroke-linecap="round"/>`;
-  const wheelchair = (x, y) => `<circle cx="${x}" cy="${y - 8}" r="7" fill="none" stroke="#111827" stroke-width="2"/><circle cx="${x + 11}" cy="${y - 3}" r="2.5" fill="none" stroke="#111827" stroke-width="1.6"/><path d="M${x - 5} ${y - 24} L${x - 3} ${y - 13} L${x + 7} ${y - 13} L${x + 11} ${y - 6}" fill="none" stroke="#111827" stroke-width="2" stroke-linecap="round"/><circle cx="${x - 4}" cy="${y - 30}" r="4" fill="#111827"/>`;
+  // A wheelchair user seen from behind, heading up the picture
+  const wheelchair = (x, y) => `<g stroke="#fff" stroke-width="1.6"><rect x="${x - 15}" y="${y - 22}" width="6" height="22" rx="3" fill="#111827"/><rect x="${x + 9}" y="${y - 22}" width="6" height="22" rx="3" fill="#111827"/><path d="M${x - 9} ${y - 4} L${x - 9} ${y - 24} Q${x - 9} ${y - 31} ${x} ${y - 31} Q${x + 9} ${y - 31} ${x + 9} ${y - 24} L${x + 9} ${y - 4} Z" fill="#2563EB"/><rect x="${x - 9}" y="${y - 18}" width="18" height="13" rx="2" fill="#111827"/><circle cx="${x}" cy="${y - 36}" r="6" fill="#111827"/></g>`;
   const open = (h, aria) => `<svg viewBox="0 0 240 ${h}" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="${escapeAttr(aria)}">`;
   const G = '#0F766E', R = '#DC2626';
+  // Pieces shared by the good and bad halves of the "level" and "kerb ramp" drawings
+  const mark = (x, y, ok) => `<circle cx="${x}" cy="${y}" r="8" fill="${ok ? '#16A34A' : R}"/><path d="${ok ? `M${x - 3.6} ${y} L${x - 1} ${y + 3} L${x + 4} ${y - 3}` : `M${x - 3} ${y - 3} L${x + 3} ${y + 3} M${x + 3} ${y - 3} L${x - 3} ${y + 3}`}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const tag = (x, y, text, fill) => `<text x="${x}" y="${y}" font-size="10" font-weight="800" fill="${fill}" stroke="#fff" stroke-width="3" paint-order="stroke" stroke-linejoin="round">${drawingText(text)}</text>`;
+  const wallWithGate = () => `<rect x="0" y="0" width="240" height="66" fill="#F1F5F9"/><rect x="0" y="30" width="92" height="36" fill="#E7D8C3"/><rect x="148" y="30" width="92" height="36" fill="#E7D8C3"/>
+        <rect x="0" y="27" width="92" height="4" fill="#C9B495"/><rect x="148" y="27" width="92" height="4" fill="#C9B495"/><rect x="86" y="20" width="7" height="46" fill="#C9B495"/><rect x="147" y="20" width="7" height="46" fill="#C9B495"/>
+        <path d="M94 30 L146 30 M94 60 L146 60 ${[98, 105, 112, 119, 121, 128, 135, 142].map(x => `M${x} 26 L${x} 65`).join(' ')}" stroke="#64748B" stroke-width="1.6" fill="none"/>`;
+  const paving = (y, runs) => runs.map(([a, b]) => { let d = ''; for (let x = a + 20; x < b; x += 20) d += `M${x} ${y} L${x} ${y + 14} `; return `<path d="${d}" stroke="#B6BCC6" stroke-width="1"/>`; }).join('');
+  const kerbScene = () => `<rect x="0" y="0" width="240" height="22" fill="#F1F5F9"/><rect x="0" y="22" width="240" height="28" fill="#D1D5DB"/><path d="M0 36 L240 36 M30 22 L22 50 M70 22 L64 50 M170 22 L176 50 M210 22 L218 50" stroke="#B6BCC6" stroke-width="1"/>
+        <rect x="0" y="50" width="240" height="14" fill="#9CA3AF"/><rect x="0" y="64" width="240" height="39" fill="#4B5563"/>
+        ${[0, 1, 2, 3, 4, 5].map(i => `<path d="M${78 + i * 15} 67 L${86 + i * 15} 67 L${84 + i * 17} 103 L${74 + i * 17} 103 Z" fill="#fff"/>`).join('')}`;
   const pictures = {
     width: [`${open(130, 'Drawing of a footpath seen from the end: the total width runs from the building wall to the kerb, including the space taken by a pole.')}
         <rect x="0" y="6" width="46" height="124" fill="#D6D3D1"/><rect x="10" y="18" width="12" height="16" fill="#A8A29E"/><rect x="28" y="18" width="12" height="16" fill="#A8A29E"/><rect x="10" y="46" width="12" height="16" fill="#A8A29E"/>
@@ -15465,21 +15476,36 @@ function pictureExplainerHtml(kind) {
         <path d="M49 95 L159 95 M54 90 L49 95 L54 100 M154 90 L159 95 L154 100" fill="none" stroke="${G}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         ${label(104, 113, 'total width', G)}${label(23, 80, 'wall')}${label(166, 78, 'kerb', '#374151', 'start')}${label(201, 116, 'road', '#F3F4F6')}
       </svg>`, 'Total width runs from the building or compound wall to the kerb, at a typical spot on the stretch. Include the space taken by poles, trees or stalls: those count under Clear Path.'],
-    level: [`${open(120, 'Drawing of a footpath seen from the side: it runs level, dips down and up at a property ramp, then drops at a step.')}
-        <path d="M0 58 L62 58 L82 74 L122 74 L142 58 L194 58 L194 76 L240 76 L240 120 L0 120 Z" fill="#C3C8D0"/>
-        <path d="M0 58 L62 58" stroke="${G}" stroke-width="3" fill="none"/><path d="M142 58 L194 58" stroke="${G}" stroke-width="3" fill="none"/>
-        <path d="M62 58 L82 74 L122 74 L142 58" stroke="${R}" stroke-width="3" fill="none" stroke-linejoin="round"/><path d="M194 58 L194 76" stroke="${R}" stroke-width="3" fill="none"/>
-        ${person(30, 58)}
-        ${label(31, 73, 'level', G)}${label(102, 92, 'property ramp', R)}${label(216, 92, 'step', R)}
+    level: [`${open(212, 'Two drawings of a footpath seen from the road, passing a gate. In the first the footpath stays level past the gate. In the second it dips down and up at the gate, then drops at a step.')}
+        ${wallWithGate()}
+        <rect x="0" y="66" width="240" height="14" fill="#D1D5DB"/>${paving(66, [[0, 240]])}
+        <path d="M0 80 L240 80 L240 90 L0 90 Z" fill="#9CA3AF"/><path d="M92 80 L148 80 L156 90 L84 90 Z" fill="#6B7280"/>
+        <rect x="0" y="90" width="240" height="13" fill="#4B5563"/>
+        <path d="M44 73 L222 73 M216 68 L222 73 L216 78" fill="none" stroke="${G}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        ${person(30, 76)}${mark(226, 14, true)}${tag(8, 16, 'level past the gate', G)}
+        <g transform="translate(0 109)">
+          ${wallWithGate()}
+          <rect x="72" y="66" width="96" height="14" fill="#CBD5E1"/><rect x="198" y="64" width="42" height="16" fill="#E7D8C3"/>
+          <path d="M0 66 L72 66 L92 78 L148 78 L168 66 L200 66 L200 78 L240 78 L240 90 L148 90 L92 90 L0 90 Z" fill="#9CA3AF"/>
+          <path d="M0 66 L72 66 L92 78 L148 78 L168 66 L200 66 L200 80 L168 80 L148 90 L92 90 L72 80 L0 80 Z" fill="#D1D5DB"/><path d="M200 78 L240 78 L240 90 L200 90 Z" fill="#D1D5DB"/>
+          <path d="M72 66 L92 78 L92 90 L72 80 Z M168 66 L148 78 L148 90 L168 80 Z" fill="#FCA5A5"/><rect x="196" y="66" width="4" height="24" fill="#FCA5A5"/>
+          <rect x="0" y="90" width="240" height="13" fill="#4B5563"/>
+          <path d="M44 73 L70 73 L91 84 L149 84 L170 73 L198 73 L198 84 L222 84 M216 79 L222 84 L216 89" fill="none" stroke="${R}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          ${person(30, 76)}${mark(226, 14, false)}${tag(8, 16, 'property ramp dip', R)}${tag(188, 58, 'step', R)}
+        </g>
       </svg>`, 'Property ramps are the slopes that let vehicles into a gate or building. They make the footpath dip or tilt. Count them along with steps and high edges.'],
-    ramp: [`${open(120, 'Two drawings of a wheelchair at the edge of a footpath: on the left a kerb ramp slopes gently down to the road, on the right there is no ramp and the edge is a step.')}
-        <path d="M0 58 L46 58 L86 76 L114 76 L114 120 L0 120 Z" fill="#C3C8D0"/><path d="M86 76 L114 76 L114 120 L86 120 Z" fill="#4B5563"/>
-        <path d="M46 58 L86 76" stroke="${G}" stroke-width="3.5"/>
-        <path d="M126 58 L190 58 L190 120 L126 120 Z" fill="#C3C8D0"/><path d="M190 76 L240 76 L240 120 L190 120 Z" fill="#4B5563"/>
-        <path d="M190 58 L190 76" stroke="${R}" stroke-width="3.5"/>
-        ${wheelchair(24, 58)}${wheelchair(162, 58)}
-        <line x1="120" y1="8" x2="120" y2="112" stroke="#E5E7EB" stroke-width="1.5"/>
-        ${label(40, 96, 'kerb ramp', G)}${label(158, 96, 'no ramp', R)}
+    ramp: [`${open(212, 'Two drawings of a wheelchair user crossing a road on a zebra. In the first a kerb ramp slopes from the road up to the footpath. In the second there is no ramp and the high kerb stops them.')}
+        ${kerbScene()}
+        <path d="M92 40 L148 40 L164 64 L76 64 Z" fill="#F3F4F6"/><path d="M92 40 L76 64 L64 64 L64 52 Z" fill="#B6BCC6"/><path d="M148 40 L164 64 L176 64 L176 52 Z" fill="#B6BCC6"/>
+        <rect x="94" y="33" width="52" height="6" fill="#FACC15"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<circle cx="${98 + i * 6.3}" cy="36" r="1.2" fill="#A16207"/>`).join('')}
+        <path d="M148 92 L148 47 M142 53 L148 46 L154 53" fill="none" stroke="${G}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        ${wheelchair(116, 74)}${mark(226, 14, true)}${tag(8, 16, 'kerb ramp', G)}
+        <g transform="translate(0 109)">
+          ${kerbScene()}
+          <rect x="70" y="50" width="100" height="14" fill="#FCA5A5"/><path d="M70 50 L170 50" stroke="${R}" stroke-width="2.6"/>
+          <path d="M148 97 L148 71 M142 71 L154 71" fill="none" stroke="${R}" stroke-width="2.8" stroke-linecap="round"/>
+          ${wheelchair(116, 100)}${mark(226, 14, false)}${tag(8, 16, 'no ramp: high kerb', R)}
+        </g>
       </svg>`, 'A kerb ramp is a gentle slope from the footpath down to the road where you cross. It should have no lip at the bottom and nothing parked on it.'],
     tactile: [`${open(130, 'Drawing of a footpath seen from above: a yellow strip of raised bars runs along it, and a yellow patch of raised dots sits at the edge where it meets a zebra crossing.')}
         <rect x="0" y="0" width="240" height="130" fill="#E5E7EB"/><rect x="0" y="24" width="150" height="82" fill="#C3C8D0"/><rect x="150" y="0" width="90" height="130" fill="#4B5563"/>
