@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.30';
+const SITE_VERSION = '1.31';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -7380,6 +7380,64 @@ function maybeSuggestLocality() {
   if (hint) hint.classList.remove('hidden');
 }
 
+// The rated road that this route carries on from: one end of the route is within CARRY_ON_GAP_M of an
+// end of that road (enough to cross a junction) and heads the same way on. A route that turns off
+// or crosses does not count.
+const CARRY_ON_GAP_M = 40;
+function roadCarriedOn(pts) {
+  // Direction at the start of a line, measured over its first 30 m so a small kink doesn't matter
+  const heading = line => {
+    const a = line[0];
+    const b = line.find(q => Math.hypot(q.x - a.x, q.y - a.y) >= 30) || line[line.length - 1];
+    const L = Math.hypot(b.x - a.x, b.y - a.y);
+    return L ? { x: (b.x - a.x) / L, y: (b.y - a.y) / L } : null;
+  };
+  const bothWays = line => [line, line.slice().reverse()].map(l => ({ p: l[0], dir: heading(l) })).filter(e => e.dir);
+  let best = null;
+  (allSegments || []).forEach(seg => {
+    const lines = segmentLines(seg);
+    if (!lines.length || !seg.roadName) return;
+    const linesXY = lines.map(l => densifyRoute(l, 10));
+    if (!bboxesTouch(bboxXY([pts.map(toXY)]), bboxXY(linesXY, CARRY_ON_GAP_M))) return;
+    // If the first few metres still run along the rated road, look at where the new part begins
+    const cut = trimOverlap(pts, lines);
+    if (cut.cuts.length && cut.parts.length !== 1) return;
+    const routeEnds = bothWays(densifyRoute(cut.cuts.length ? cut.parts[0].latlngs : pts, 10));
+    linesXY.flatMap(bothWays).forEach(r => routeEnds.forEach(e => {
+      const gap = Math.hypot(e.p.x - r.p.x, e.p.y - r.p.y);
+      const onward = -(e.dir.x * r.dir.x + e.dir.y * r.dir.y);   // the road's own heading points back along it
+      if (gap <= CARRY_ON_GAP_M && onward >= OVERLAP_MIN_COS && (!best || gap < best.gap)) best = { seg, gap };
+    }));
+  });
+  return best ? best.seg : null;
+}
+
+// Fill in the road name: from the rated road this route carries on from, or else the name the map
+// service gave. A name the person typed is never replaced.
+function maybeSuggestRoadName() {
+  const s = currentSession;
+  if (!s || s.isExistingRoad || s.isEditingSavedEntry || isSessionReadOnly() || s.roadNameTouched) return;
+  if (String(s.roadName || '').trim() && !s.roadNameAuto) return;
+  const pts = getCurrentPathPoints();
+  const seg = pts.length >= 2 ? roadCarriedOn(pts) : null;
+  const name = seg ? seg.roadName : (s.mapRoadName || '');
+  s.roadNameAuto = seg ? 'road' : (name ? 'map' : null);
+  if (s.roadName !== name) {
+    s.roadName = name;
+    const input = byId('input-road-name'); if (input) input.value = name;
+    const footer = byId('footer-road-label'); if (footer) footer.textContent = name || 'this road';
+  }
+  renderRoadNameNote();
+}
+function renderRoadNameNote() {
+  const note = byId('road-name-suggest-note');
+  if (!note) return;
+  const s = currentSession;
+  const show = Boolean(s && s.roadNameAuto === 'road' && !s.isExistingRoad && !isSessionReadOnly());
+  note.classList.toggle('hidden', !show);
+  note.textContent = show ? `Filled in because your route carries on from ${s.roadName}. Change it if the name is different here.` : '';
+}
+
 // Zoning, density and road size for a new route, from the nearest rated road: zoning and density
 // from one within 300 m, road size only from one within 40 m (almost certainly the same road).
 // A suggested value can be replaced by a better match while the route is still changing; once the
@@ -7640,10 +7698,8 @@ async function stopLiveWalk() {
     renderLiveWalk(); return;
   }
   fillSlotFromGps(liveWalk.startedAt);
-  if (result && result.roadName && !String(currentSession.roadName || '').trim()) {
-    currentSession.roadName = result.roadName;
-    const ri = byId('input-road-name'); if (ri) ri.value = result.roadName;
-  }
+  currentSession.mapRoadName = (result && result.roadName) || '';
+  maybeSuggestRoadName();
   const len = computePathLengthMeters(getCurrentPathPoints()) || Math.round(liveLen(pts));
   const allMatched = result && result.matched === result.parts && result.parts > 0;
   const someMatched = result && result.matched > 0 && !allMatched;
@@ -8246,10 +8302,8 @@ async function buildRouteFromAddresses() {
 
   if (pts && applyAddressRoute(pts)) {
     const len = computePathLengthMeters(getCurrentPathPoints()) || 0;
-    if (roadName && !String(currentSession.roadName || '').trim()) {
-      currentSession.roadName = roadName;
-      const ri = byId('input-road-name'); if (ri) ri.value = roadName;
-    }
+    currentSession.mapRoadName = roadName || '';
+    maybeSuggestRoadName();
     if (lastRouteCut) setAddrStatus(`Route drawn up to 1 km, the most one rating can cover, so B was moved to where it stops. Longer roads change along the way, and one score would hide their bad parts. Rate the rest of the road as a new stretch.`, 'warn');
     // A drawn route speaks for itself (the line, its length and the instruction above); only debug output is shown here
     else setAddrStatus(ROUTE_DEBUG ? `[debug: ${useOlaMaps() && !olaSearchBroken ? 'Ola' : 'OSRM'} · ${routeDebug.join(' · ')}]` : '');
@@ -8738,6 +8792,7 @@ function syncAuditMapOverlays(fitToLine = false) {
   renderOverlapWarning();
   renderLongRouteNote();
   maybeSuggestLocality();
+  try { maybeSuggestRoadName(); } catch (_) {}
   try { maybeSuggestAreaDetails(); } catch (_) {}
   updateBasemapToggleButtonText();
   updateAuditLineSummaryDom();
@@ -9280,6 +9335,7 @@ function updateRoadMeta(field, value) {
   if (!['roadName', 'locality', 'auditDate', 'zoning', 'density', 'roadSize'].includes(field)) return;
   markAuditFormDirty();
 
+  if (field === 'roadName') { currentSession.roadNameTouched = true; currentSession.roadNameAuto = null; renderRoadNameNote(); }
   if (field === 'locality') { currentSession.localityTouched = true; byId('locality-suggest-note')?.classList.add('hidden'); updateLocalityNewNote(); }
   if (['zoning', 'density', 'roadSize'].includes(field)) {
     currentSession.areaTouched = Array.from(new Set([...(currentSession.areaTouched || []), field]));
@@ -9694,6 +9750,7 @@ function renderFieldAuditView() {
 
     if (roadInput) {
       roadInput.value = currentSession.roadName || '';
+      renderRoadNameNote();
       roadInput.disabled = lockName;
     }
     if (dateInput) {

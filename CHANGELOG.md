@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.31
+
+- **Road name filled in:** when a new route carries on straight from the end of a rated road, that road's name is filled in, with a note. It can be changed, and a name you typed is never replaced.
+
 ## v1.30
 
 - **Keep only the new part:** when part of a traced route runs along a rated road, the form asks people to rate only the part that isn't rated yet, and one tap trims the route to the new street, with an Undo.

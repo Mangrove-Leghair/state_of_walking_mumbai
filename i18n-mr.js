@@ -815,6 +815,7 @@ window.SOW_I18N.mr = {
  "Undone here, but it could not be saved to the database.": "इथे पूर्ववत केले, पण डेटाबेसमध्ये सेव्ह झाले नाही.",
  "Rate {0} instead": "त्याऐवजी {0} रेट करा",
  "moved here from {0} #{1}": "{0} #{1} वरून इथे आणले",
+ "Filled in because your route carries on from {0}. Change it if the name is different here.": "तुमचा मार्ग {0} च्या पुढे जातो, म्हणून नाव भरले. इथे नाव वेगळे असल्यास बदला.",
  "End": "शेवट",
  "Filled in from your GPS walk. Change it if it is wrong.": "तुमच्या GPS चालीवरून भरले. चुकीचे असल्यास बदला.",
  "Filled in because you used your location. Change it if it is wrong.": "तुम्ही तुमचे लोकेशन वापरले म्हणून भरले. चुकीचे असल्यास बदला.",
