@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.28
+
+- **Better share message:** it opens with "Check out my rating", shows one "Walkability Rating" whichever side was rated, and has space between the lines. Two footpaths rated together show their average.
+
 ## v1.27
 
 - **Junction drawing:** it now shows only crossing the side street. Crossing the main road is covered by "Across the road". The question's heading is now "Across the junction".

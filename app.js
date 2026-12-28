@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.27';
+const SITE_VERSION = '1.28';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -13187,19 +13187,19 @@ function buildShareText(items, synced) {
   const T = x => (window.sowI18n && window.sowI18n.t) ? window.sowI18n.t(x) : x;
   const first = items[0], isJ = Boolean(first.junction);
   const name = isJ ? first.sub.junctionName : first.sub.roadName;
-  const place = first.sub.locality ? ` · ${first.sub.locality}` : '';
-  const lines = [`🚶 ${T('Mumbai State of Walking Dashboard')}`, `${isJ ? '✖️' : '🛣️'} ${name}${place}`, ''];
-  items.forEach(it => {
-    const sc = it.junction ? computeJunctionScore(it.sub) : computeSubmissionWeightedScore(it.sub);
-    const label = it.junction ? 'Junction safety' : (it.sub.sideMode === 'one' && SIDE_CHIP[it.sub.side] ? `Footpath ${SIDE_CHIP[it.sub.side].toLowerCase()}` : 'Whole road');
-    lines.push(`${shareSquare(sc)} ${T(label)}: ${sc !== null ? sc.toFixed(1) : '—'}/100`);
-  });
+  // One score per share, whichever side was rated; two footpaths rated together show their average
+  const scores = items.map(it => it.junction ? computeJunctionScore(it.sub) : computeSubmissionWeightedScore(it.sub)).filter(v => v !== null);
+  const sc = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
   const mine = myRatingCount();
-  lines.push('');
-  if (mine > 1) lines.push(T(`My ratings so far: ${mine}`));
-  lines.push(T('Rate a street or junction near you:'));
-  lines.push(shareLink(items, synced));
-  return lines.join('\n');
+  const parts = [
+    `🚶 ${T('Check out my rating on the Mumbai State of Walking Dashboard')}`,
+    `${isJ ? '✖️' : '🛣️'} ${name}${first.sub.locality ? `\n📍 ${first.sub.locality}` : ''}`,
+    `${shareSquare(sc)} ${T(isJ ? 'Junction Safety Rating' : 'Walkability Rating')}: ${sc !== null ? sc.toFixed(1) : '—'}/100`
+  ];
+  if (mine > 1) parts.push(T(`My ratings so far: ${mine}`));
+  // The link opens this rating once it is saved online; until then it opens the site
+  parts.push(`${T(synced ? 'See my rating, then rate a street or junction near you:' : 'Rate a street or junction near you:')}\n${shareLink(items, synced)}`);
+  return parts.join('\n\n');
 }
 function shareBlockHtml(items, synced) {
   lastShare = { text: buildShareText(items, synced), url: shareLink(items, synced) };
