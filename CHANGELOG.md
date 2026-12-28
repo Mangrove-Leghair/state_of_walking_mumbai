@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.27
+
+- **Junction drawing:** it now shows only crossing the side street. Crossing the main road is covered by "Across the road". The question's heading is now "Across the junction".
+- **Accessibility options:** the "on wheels" options now describe a clear path and gentle slopes, and its hint no longer mentions bollards. "With little or no sight" has a new option, "No tactile paving, but a clear path" (60). Older ratings keep their scores.
+
 ## v1.26
 
 - **Clearer drawings for Level & Step-free:** the footpath and kerb ramp drawings now show a good and a bad example, one above the other.

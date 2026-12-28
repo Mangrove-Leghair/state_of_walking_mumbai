@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.26';
+const SITE_VERSION = '1.27';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -1478,7 +1478,7 @@ const PARAMETERS = [
     name: 'Accessibility',
     weight: 5,
     textFieldLabel: 'Accessibility Notes',
-    textFieldPlaceholder: 'e.g. bollards too close for a wheelchair, open drain cover near the bus stop, tactile paving runs into a pole...',
+    textFieldPlaceholder: 'e.g. slope too steep for a wheelchair, open drain cover near the bus stop, tactile paving runs into a pole...',
     levels: [
       { score: 100, title: '100 · Works for everyone', criteria: 'No steps, ramps, wide path; tactile paving and beeping signals for the visually impaired.' },
       { score: 80, title: '80 · Wheelchair & pram friendly', criteria: 'Step-free and wide, but no tactile paving or signals for the visually impaired.' },
@@ -1637,21 +1637,22 @@ function computeLevelScore(d) {
 
 // Accessibility has two halves: on wheels or with a walking aid, and with little or no sight.
 const ACCESS_MOVE_OPTIONS = [
-  { id: 'm100', score: 100, label: 'Plenty of room all the way', criteria: 'Wide enough for a wheelchair everywhere, wide gaps between bollards, and no steep sideways tilt.' },
-  { id: 'm75', score: 75, label: 'Mostly roomy', criteria: 'One or two tight spots, such as a narrow gap between bollards, but passable.' },
-  { id: 'm50', score: 50, label: 'Doable with help', criteria: 'Several narrow spots or steep slopes; a wheelchair user would need help.' },
-  { id: 'm25', score: 25, label: 'Pushed onto the road', criteria: 'Narrow stretches, bollards or slopes push wheelchairs and prams onto the road.' },
+  { id: 'm100', score: 100, label: 'Clear path, gentle slopes', criteria: 'Wide and clear enough for a wheelchair everywhere, with only gentle slopes and no sideways tilt.' },
+  { id: 'm75', score: 75, label: 'One or two tight or steep spots', criteria: 'One or two narrow spots or steeper slopes, but passable without help.' },
+  { id: 'm50', score: 50, label: 'Several tight or steep spots', criteria: 'Several narrow spots or steep slopes; a wheelchair user would need help.' },
+  { id: 'm25', score: 25, label: 'Blocked or steep, pushed onto the road', criteria: 'Narrow or blocked stretches, or steep slopes, push wheelchairs and prams onto the road.' },
   { id: 'm0', score: 0, label: 'Not usable on wheels', criteria: 'Nowhere wide or flat enough for a wheelchair.' }
 ];
 const ACCESS_SIGHT_OPTIONS = [
   { id: 'v100', score: 100, label: 'Tactile paving and audio signals', criteria: 'Continuous, correctly laid tactile paving, audio signals at crossings, and a clear edge to follow.' },
   { id: 'v75', score: 75, label: 'Clear edges, some tactile paving', criteria: 'An unbroken edge to follow by touch or cane and nothing at head height; tactile paving in places.' },
+  { id: 'v60', score: 60, label: 'No tactile paving, but a clear path', criteria: 'No tactile paving, but the path is clear, with an edge or wall to follow and nothing to bump into or fall over.' },
   { id: 'v50', score: 50, label: 'Some hazards', criteria: 'The edge comes and goes, with a few hazards such as poles, low signboards or uneven covers.' },
   { id: 'v25', score: 25, label: 'Many hazards', criteria: 'Tactile paving missing or leading into poles or walls, and frequent hazards along the way.' },
   { id: 'v0', score: 0, label: 'Unsafe without sight', criteria: 'Open drains, broken covers and obstacles everywhere; unsafe for blind and low-vision walkers.' }
 ];
 const ACCESS_WATCH = [
-  'Bollards set too close together for a wheelchair or pram',
+  'Slopes too steep to push a wheelchair or pram up',
   'Open, broken or rocking drain covers',
   'Tactile paving that leads into a pole, a wall or a parked vehicle',
   'A footpath that tilts sideways towards the road',
@@ -1733,7 +1734,7 @@ function crossingAnswers(d, roadSize) {
   const out = [], mode = crossingModeOf(d);
   if (mode === 'junction' || mode === 'both') {
     const al = CROSSING_ALONG_OPTIONS.find(o => o.id === d.along);
-    out.push({ label: d.where ? 'At the junction' : 'At side streets', text: al ? al.label : 'Not picked', score: al ? al.score : null });
+    out.push({ label: d.where ? 'Across the junction' : 'At side streets', text: al ? al.label : 'Not picked', score: al ? al.score : null });
   }
   if (mode !== 'junction') {
     const lv = crossingAcrossLevels(roadSize).find(l => l.score === d.across);
@@ -10030,7 +10031,7 @@ function renderParameterCards() {
           <p class="mt-2 text-[11px] text-audit-muted">Steps and kerb ramps are rated under Level &amp; Step-free. Here, rate whether there is room for a wheelchair or walking aid, and what helps people with little or no sight.</p>
         </details>
         <div class="rounded-xl border ${needMove ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
-          ${head('1', 'On wheels or with a walking aid', 'Room for wheelchairs, prams, walkers and walking sticks: width, gaps between bollards and sideways tilt.', !!ad.move, needMove)}
+          ${head('1', 'On wheels or with a walking aid', 'Width, slopes and sideways tilt for wheelchairs, prams and walking aids.', !!ad.move, needMove)}
           ${group('move', ACCESS_MOVE_OPTIONS, ad.move, 'On wheels or with a walking aid')}
           ${ad.autoMove ? `<p class="text-[11px] text-audit-muted mt-2">Set for you because there is no footpath: wheelchairs and prams have to use the road. Change it if that's wrong.</p>` : (aSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(aSel.criteria)}</p>` : '')}
         </div>
@@ -10093,9 +10094,9 @@ function renderParameterCards() {
         ${askWhere ? crossingWhereHtml(mode) : ''}
         ${askJunction ? `
         <div class="rounded-xl border ${needAlong ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${askAcross ? 'mb-3' : ''}">
-          ${subHead('1', 'At the junction', 'How safe is it to cross at the junction? Side streets count too.', junctionPicked, needAlong)}
+          ${subHead('1', 'Across the junction', 'How safe is it to cross at the junction? Side streets count too.', junctionPicked, needAlong)}
           ${crossingExplainerHtml('along')}
-          <div role="radiogroup" aria-label="At the junction" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${CROSSING_ALONG_OPTIONS.filter(o => o.id !== 'none').map(o => paramOptionButton({
+          <div role="radiogroup" aria-label="Across the junction" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${CROSSING_ALONG_OPTIONS.filter(o => o.id !== 'none').map(o => paramOptionButton({
             on: crossingDetail.along === o.id, disabled: false, onclick: `pickCrossingAlong('${o.id}')`, score: o.score, title: o.label, hint: o.criteria
           })).join('')}</div>
           ${alongSel && junctionPicked ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(alongSel.criteria)}</p>` : ''}
@@ -15539,7 +15540,7 @@ function crossingExplainerHtml(kind) {
       <text x="150" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">${drawingText('zebra')}</text>
       <text x="150" y="104" font-size="8.5" font-weight="800" fill="#D9F99D">${drawingText('middle island')}</text>
       <text x="128" y="160" font-size="9" font-weight="800" fill="#0F766E">${drawingText('across the road')}</text>
-    </svg>` : `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way junction seen from above: you cross the side street on one zebra, or the main road on another, while a car turns into the side street.">
+    </svg>` : `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way junction seen from above: walking along the main road, you cross the side street on a zebra while a car turns into it.">
       ${base}
       <rect x="112" y="0" width="40" height="170" fill="#4B5563"/>
       <rect x="98" y="0" width="14" height="50" fill="#C3C8D0"/><rect x="152" y="0" width="14" height="50" fill="#C3C8D0"/>
@@ -15556,16 +15557,14 @@ function crossingExplainerHtml(kind) {
       <path d="M10 58 L226 58" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="5 3"/>
       <path d="M220 52 L228 58 L220 64" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
       <circle cx="8" cy="58" r="5" fill="#111827"/>
-      ${[68, 75, 82, 89, 96, 103, 109].map(y => `<rect x="162" y="${y}" width="22" height="3.5" fill="#fff"/>`).join('')}
-      <path d="M173 60 L173 124 M167 118 L173 125 L179 118" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
       <text x="8" y="104" font-size="8.5" font-weight="800" fill="#F3F4F6">${drawingText('main road')}</text>
       <text x="168" y="20" font-size="8.5" font-weight="800" fill="#374151">${drawingText('side street')}</text>
-      <text x="190" y="106" font-size="8.5" font-weight="800" fill="#F3F4F6">${drawingText('zebra')}</text>
+      <text x="170" y="44" font-size="8.5" font-weight="800" fill="#374151">${drawingText('zebra')}</text>
       <text x="8" y="150" font-size="9" font-weight="800" fill="#0F766E">${drawingText('where you cross')}</text>
     </svg>`;
   const text = across
     ? 'Across the road means getting from one footpath to the other: at a zebra, a signal, or wherever people cross between junctions. On roads wider than two lanes, a refuge island in the middle lets people cross one direction of traffic at a time.'
-    : 'At a junction you cross where roads meet, either the side street or the main road. What matters is whether turning drivers slow down and give way to you.';
+    : 'At a junction you cross the street that meets the road you are walking along. What matters is whether turning drivers slow down and give way to you.';
   return explainerBoxHtml(svg, text);
 }
 
