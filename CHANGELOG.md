@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.29
+
+- **Overlap warning fixed:** a route that only crosses, meets or carries on from a rated road no longer counts as overlapping it. Only the part running along the same road counts. The admin list of overlapping roads and the "better or worse" comparison use the same check.
+
 ## v1.28
 
 - **Better share message:** it opens with "Check out my rating", shows one "Walkability Rating" whichever side was rated, and has space between the lines. Two footpaths rated together show their average.

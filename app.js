@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.28';
+const SITE_VERSION = '1.29';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -2347,14 +2347,44 @@ function bboxXY(lines, pad = 0) {
 }
 function bboxesTouch(a, b) { return a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1; }
 
-// Share (0–1) of route A (lat/lng points) that lies within OVERLAP_NEAR_M of any of the lines (lat/lng)
+// Is the route, at point q and heading dir, running along this line? It must be close and point the
+// same way (or the opposite way), so a road that only crosses or meets it doesn't count. Past the
+// line's ends only a few metres count, so carrying on from a rated road doesn't either.
+const OVERLAP_MAX_ANGLE_DEG = 35;
+const OVERLAP_MIN_COS = Math.cos(OVERLAP_MAX_ANGLE_DEG * Math.PI / 180);
+function runsAlongXY(q, dir, lineXY) {
+  for (let i = 1; i < lineXY.length; i++) {
+    const a = lineXY[i - 1], b = lineXY[i];
+    const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+    if (!L) continue;
+    if (dir && Math.abs(dir.x * dx + dir.y * dy) / L < OVERLAP_MIN_COS) continue;
+    const t = ((q.x - a.x) * dx + (q.y - a.y) * dy) / (L * L);
+    const pastEnd = (i === 1 && t < 0) || (i === lineXY.length - 1 && t > 1);
+    const tc = Math.max(0, Math.min(1, t));
+    if (Math.hypot(q.x - (a.x + tc * dx), q.y - (a.y + tc * dy)) <= (pastEnd ? ROUTE_END_SLACK_M : OVERLAP_NEAR_M)) return true;
+  }
+  return false;
+}
+
+// Share (0–1) of route A (lat/lng points) that runs along any of the lines (lat/lng)
 function overlapShare(routePts, lines) {
   const samples = densifyRoute(routePts, 10);
   const linesXY = (lines || []).filter(l => Array.isArray(l) && l.length >= 2).map(l => l.map(toXY));
   if (!samples.length || !linesXY.length) return 0;
   if (!bboxesTouch(bboxXY([samples]), bboxXY(linesXY, OVERLAP_NEAR_M))) return 0;
-  const near = samples.filter(q => linesXY.some(l => distToLineXY(q, l) <= OVERLAP_NEAR_M)).length;
+  const near = samples.filter((q, i) => {
+    const p = samples[Math.max(0, i - 1)], n = samples[Math.min(samples.length - 1, i + 1)];
+    const L = Math.hypot(n.x - p.x, n.y - p.y);
+    const dir = L ? { x: (n.x - p.x) / L, y: (n.y - p.y) / L } : null;
+    return linesXY.some(l => runsAlongXY(q, dir, l));
+  }).length;
   return near / samples.length;
+}
+
+// Does the route come within OVERLAP_NEAR_M of any of the lines, in whatever direction?
+function routeTouchesLines(routePts, lines) {
+  const linesXY = (lines || []).filter(l => Array.isArray(l) && l.length >= 2).map(l => l.map(toXY));
+  return densifyRoute(routePts, 10).some(q => linesXY.some(l => distToLineXY(q, l) <= OVERLAP_NEAR_M));
 }
 
 // All lines of a road: its main route plus any added parts
@@ -2559,7 +2589,7 @@ async function resolveRoadIdForSubmission(trimmedName, locality) {
   const routePts = getCurrentPathPoints();
   const existingMatch = (allSegments || []).find(s => normalizeRoadKey(s.roadName, s.locality) === key
     && Number.isFinite(Number(s.roadId)) && Number(s.roadId) >= 1
-    && overlapShare(routePts, segmentLines(s)) > 0);
+    && routeTouchesLines(routePts, segmentLines(s)));
   if (existingMatch) {
     return Math.round(Number(existingMatch.roadId));
   }
