@@ -48,9 +48,9 @@ Each parameter is scored 0–100; the total is the weighted sum. Roads with seve
 | Parameter | Weight | Parts |
 |---|---|---|
 | Footpath width | 17% | Width band, scored against density |
-| Clear Path | 10% | Gaps in the footpath and things in the way |
-| Level & Step-free | 8% | On the footpath (steps, high edges, dips or property ramp obstructions at property entrances) + at crossings (kerb ramps), averaged |
-| Crossing Safety | 13% | Across the road + along the way (side streets and entrances), averaged. Optional: where people cross (junction, mid-block, both, none) |
+| Clear Path | 10% | Gaps in the footpath and things in the way. Optional checklist of what gets in the way (not scored; saved as `pathObstructions` in `audit_json`) |
+| Level & Step-free | 8% | On the footpath (steps, high edges, dips or property ramp obstructions at property entrances) + kerb ramps at side streets, averaged. Kerb ramps are asked on the Crossing Safety card |
+| Crossing Safety | 13% | Across the road + traffic at side streets, averaged. If the reviewer says there are no side streets, kerb ramps and side-street traffic are not asked and are left out. Optional: where people cross (junction, mid-block, both, none) |
 | Personal Safety, Eyes on Street & Lighting | 12% | Eyes on street + lighting, averaged |
 | Cleanliness | 12% | |
 | Shade & Seating | 10% | Shade + places to rest, averaged |

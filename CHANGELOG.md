@@ -2,6 +2,14 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.23
+
+- **Rate the side you know:** the form now asks "Which footpath are you rating?" with "One side" or "Both sides together", instead of asking which side is worse. One side is enough; the other can still be rated straight after.
+- **Clear Path checklist:** tick what gets in the way (hawkers, parked vehicles, utility boxes or poles, property ramps, bus stop, trees, shop displays, construction, missing footpath, something else). Optional and not scored; it shows in the rating and the report card.
+- **Crossing questions in one place:** kerb ramps moved from Level & Step-free to the Crossing Safety card, so Level & Step-free only asks about the footpath itself.
+- **Side streets asked only if there are any:** one yes/no question decides whether side-street traffic and kerb ramps are asked. "No" leaves them out of the score, as the old "nothing to cross" answers did. Scoring is unchanged.
+- **Second footpath:** the answer for crossing the road is still copied from the first side, but side streets are asked again, since they can differ from one side to the other.
+
 ## v1.22
 
 - **Maps match:** the maps on the rating form, junction form, existing road picker and dashboards now use the same muted street colours as the Map tab.
