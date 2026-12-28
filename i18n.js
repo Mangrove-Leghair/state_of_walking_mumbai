@@ -234,7 +234,20 @@
   // ---- the language choices in the header menu ----
   // Language buttons: in the header, in the ☰ menu and in the welcome popup (any [data-lang-options])
   const SHORT = { en: 'EN', mr: 'मरा', hi: 'हिं' };
+  // Marathi and Hindi translations are in beta: say so, in the reader's language (or all three where none is chosen yet)
+  const BETA = {
+    en: 'Marathi and Hindi are in beta, so there could be mistakes.',
+    mr: 'मराठी आणि हिंदी बीटा आवृत्तीत आहेत, त्यामुळे चुका असू शकतात.',
+    hi: 'मराठी और हिंदी बीटा में हैं, इसलिए गलतियाँ हो सकती हैं.'
+  };
+  function renderBetaNotes() {
+    document.querySelectorAll('[data-lang-beta]').forEach(el => {
+      const ids = el.dataset.langBeta === 'all' ? ['en', 'mr', 'hi'] : [lang];
+      el.innerHTML = ids.map(id => `<span class="block" lang="${id}">${BETA[id]}</span>`).join('');
+    });
+  }
   function renderSwitcher() {
+    renderBetaNotes();
     // In the header: one circle showing the current language; tapping it opens the three choices.
     const quick = document.getElementById('lang-quick');
     if (quick) {
