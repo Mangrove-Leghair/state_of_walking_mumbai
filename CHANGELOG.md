@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.32
+
+- **Both sides together:** "Only if they are similar" now has a warning sign before it.
+
 ## v1.31
 
 - **Road name filled in:** when a new route carries on straight from the end of a rated road, that road's name is filled in, with a note. It can be changed, and a name you typed is never replaced.

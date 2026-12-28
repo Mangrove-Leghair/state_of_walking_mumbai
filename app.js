@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.31';
+const SITE_VERSION = '1.32';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -9177,7 +9177,7 @@ function renderRoadSidesField() {
   let html = `${!answered && !readOnly ? '<span class="inline-block text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
     <div role="radiogroup" aria-label="Sides of the road" class="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:max-w-xl">
       ${chip(mode === 'one', 'One side', isOther ? 'This rating is for one footpath' : 'Rate the footpath you know', "setRoadSideMode('one')")}
-      ${chip(mode === 'both', 'Both sides together', 'Only if they are similar', "setRoadSideMode('both')")}
+      ${chip(mode === 'both', 'Both sides together', '<span aria-hidden="true">⚠️ </span><span>Only if they are similar</span>', "setRoadSideMode('both')")}
     </div>`;
   if (mode === 'one') {
     if (!pair) {
