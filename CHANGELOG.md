@@ -2,6 +2,15 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.25
+
+- **Crossing Safety starts with where people cross:** at a junction, mid-block, or no crossing takes place. Only the questions that fit are asked, and picking both averages them.
+- **No crossing asks why:** "No need to cross here" is left out of the score; "People want to, but can't" scores 0.
+- **Kerb ramps moved back to Level & Step-free,** next to the question about the footpath itself.
+- **More drawings:** footpath width, property ramps, kerb ramps and tactile paving now have a "What does this mean?" drawing. Words inside the drawings are translated.
+- **Shorter form:** one-lane roads are asked only how safe it is to cross, "Who did you check for?" is gone from Accessibility, and "Personal Safety" has a shorter name.
+- Ratings made before this keep their scores.
+
 ## v1.24
 
 - **Side drawing says Start and End:** place names looked up for the two ends of a route were often wrong or not what people call the spot. The drawing, the rating step, the review step and the PDF report card no longer use them.

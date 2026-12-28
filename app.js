@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.24';
+const SITE_VERSION = '1.25';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -1461,7 +1461,7 @@ const PARAMETERS = [
   },
   {
     id: 'personal_safety',
-    name: 'Personal Safety, Eyes on Street & Lighting',
+    name: 'Personal Safety',
     weight: 12,
     textFieldLabel: 'Personal Safety & Lighting Notes',
     textFieldPlaceholder: 'Note quiet stretches, active shops/windows (eyes on street), and lighting (dark patches, broken or missing lights)...',
@@ -1552,19 +1552,20 @@ function crossingAcrossLevels(roadSize) {
   return NARROW_ROAD_SIZES.includes(roadSize) ? CROSSING_NARROW_LEVELS : (PARAMETERS.find(p => p.id === 'intersection')?.levels || []);
 }
 
-// Crossing Safety has two halves, like Personal Safety: crossing the road (across) and crossing the
-// side streets, lanes and entrances met while walking along it (along). The score is their average.
+// Crossing Safety follows from where people cross: at a junction (along), mid-block (across), both
+// (their average) or nowhere. Up to v1.24 "along" was asked about the side streets on the way; the
+// answers and scores are the same, so both kinds of rating can be compared.
 const CROSSING_ALONG_OPTIONS = [
-  { id: 'continuous', score: 100, label: 'Footpath carries on across, drivers give way',
-    criteria: 'Side streets and entrances are crossed at footpath level (raised or continuous footpath), with tight corners so turning drivers slow down and give way.' },
-  { id: 'ramped', score: 75, label: 'Short crossings, turning traffic slows',
-    criteria: 'You step down to cross side streets, but the crossings are short and turning drivers generally slow down.' },
-  { id: 'kerbs', score: 50, label: 'Wide openings, drivers rarely give way',
-    criteria: 'Some side streets or entrances are wide open, and drivers rarely give way to walkers.' },
+  { id: 'continuous', score: 100, label: 'Short crossing, drivers give way',
+    criteria: 'A raised or clearly marked crossing, or a walk signal, with tight corners so turning drivers slow down and stop for you.' },
+  { id: 'ramped', score: 75, label: 'Turning traffic slows down',
+    criteria: 'The crossing is short and turning drivers generally slow down, though you may have to wait.' },
+  { id: 'kerbs', score: 50, label: 'Wide crossing, drivers rarely give way',
+    criteria: 'The junction is wide open and drivers rarely give way to people crossing.' },
   { id: 'fast', score: 25, label: 'Wide corners, fast turning traffic',
-    criteria: 'Wide, sweeping corners let vehicles turn fast, and you have to watch for cars at most side streets.' },
-  { id: 'unsafe', score: 0, label: 'Dangerous at every side street',
-    criteria: 'Fast turning traffic and long, open crossings at side streets and entrances; you have to dash across.' },
+    criteria: 'Wide, sweeping corners let vehicles turn fast, and you have to watch for them from several directions.' },
+  { id: 'unsafe', score: 0, label: 'Dangerous: you have to dash',
+    criteria: 'Fast turning traffic and a long, open crossing with nowhere safe to wait; you have to dash across.' },
   { id: 'none', score: null, label: 'No side streets or entrances on this stretch',
     criteria: 'Nothing to cross while walking along this stretch, so only crossing the road counts.' }
 ];
@@ -1696,20 +1697,49 @@ const PATH_OBSTRUCTIONS = [
 function normalizePathObstructions(v) { return Array.isArray(v) ? PATH_OBSTRUCTIONS.map(o => o.id).filter(id => v.includes(id)) : []; }
 function pathObstructionLabels(sub) { return normalizePathObstructions(sub?.pathObstructions).map(id => PATH_OBSTRUCTIONS.find(o => o.id === id).label); }
 
-// Side streets on the way: one yes/no answer decides whether kerb ramps (Level & Step-free) and turning
-// traffic (Crossing Safety) are asked at all. "No" saves both parts as "none", which leaves them out of
-// the averages, exactly as picking "nothing to cross" on each card used to.
-function sideStreetsAnswer(s) {
-  if (!s) return null;
-  const along = s.crossingDetail?.along, ramps = s.levelDetail?.ramps;
-  if ((along && along !== 'none' && along !== 'na') || (ramps && ramps !== 'none')) return 'yes';
-  if (along === 'none') return 'no';
-  return s.sideStreets === true ? 'yes' : null;
+// Where people cross, which decides what Crossing Safety asks. Ratings saved before v1.25 have no
+// "where" inside crossingDetail, so it is worked out from the parts that were answered.
+const CROSSING_WHERE_IDS = ['junction', 'midblock', 'both', 'none'];
+// Nobody crosses here: either there is no need to (left out of the score) or people can't (scores 0)
+const NO_CROSSING_REASONS = [
+  { id: 'noneed', label: 'No need to cross here', criteria: 'Nothing on the other side to walk to, or a quiet stretch. Crossing Safety is left out of the score.' },
+  { id: 'cant', label: 'People want to, but can\'t', criteria: 'A divider, railing or heavy traffic stops people from crossing. Crossing Safety scores 0.' }
+];
+function crossingPartPicked(d) { return Boolean(d && d.along && d.along !== 'none' && d.along !== 'na'); }
+function crossingModeOf(d) {
+  if (!d) return null;
+  if (d.where) return d.where;
+  const across = d.across !== null && d.across !== undefined;
+  if (crossingPartPicked(d)) return 'both';
+  return across && d.along ? 'midblock' : null;
 }
-// Kerb ramps aren't asked without a footpath, nor when editing a rating saved before Level & Step-free existed
-function kerbRampsAsked(s) {
-  if (!s || s.noFootpath) return false;
-  return !(s.isEditingSavedEntry && !s.levelDetail?.ramps && !s.levelDetail?.path);
+function crossingDone(d) {
+  if (!d) return false;
+  const across = d.across !== null && d.across !== undefined;
+  if (d.where === 'none') return Boolean(d.none);
+  if (d.where === 'junction') return crossingPartPicked(d);
+  if (d.where === 'midblock') return across;
+  if (d.where === 'both') return across && crossingPartPicked(d);
+  return across && d.along !== null && d.along !== undefined;
+}
+function noNeedToCross(sub) { return sub?.crossingDetail?.where === 'none' && sub.crossingDetail.none === 'noneed'; }
+// What was answered, in words: [{ label, text, score }]
+function crossingAnswers(d, roadSize) {
+  if (!d) return [];
+  if (d.where === 'none') {
+    const r = NO_CROSSING_REASONS.find(o => o.id === d.none);
+    return [{ label: 'No crossing takes place', text: r ? r.label : 'Not picked', score: d.none === 'cant' ? 0 : null }];
+  }
+  const out = [], mode = crossingModeOf(d);
+  if (mode === 'junction' || mode === 'both') {
+    const al = CROSSING_ALONG_OPTIONS.find(o => o.id === d.along);
+    out.push({ label: d.where ? 'At the junction' : 'At side streets', text: al ? al.label : 'Not picked', score: al ? al.score : null });
+  }
+  if (mode !== 'junction') {
+    const lv = crossingAcrossLevels(roadSize).find(l => l.score === d.across);
+    out.push({ label: 'Across the road', text: lv ? stripLevelNumber(lv.title) : 'Not picked', score: lv ? lv.score : null });
+  }
+  return out;
 }
 
 function normalizeAccessChecked(v) { return Array.isArray(v) ? ACCESS_CHECKED.map(o => o.id).filter(id => v.includes(id)) : []; }
@@ -1721,6 +1751,8 @@ function normalizeCrossingDetail(raw, legacyScore) {
     const a = raw.across;
     if (a !== null && a !== undefined && a !== '' && acrossLevels.includes(Number(a))) d.across = Number(a);
     if (raw.along === 'na' || CROSSING_ALONG_OPTIONS.some(o => o.id === raw.along)) d.along = raw.along;
+    if (CROSSING_WHERE_IDS.includes(raw.where)) d.where = raw.where;
+    if (d.where === 'none' && NO_CROSSING_REASONS.some(o => o.id === raw.none)) d.none = raw.none;
   } else if (legacyScore !== null && legacyScore !== undefined && legacyScore !== '' && Number.isFinite(Number(legacyScore))) {
     // Rated before the two halves: the single score was about crossing the road
     d.across = Number(legacyScore);
@@ -1729,6 +1761,13 @@ function normalizeCrossingDetail(raw, legacyScore) {
   return d;
 }
 function computeCrossingScore(d) {
+  if (d && d.where) {
+    if (!crossingDone(d)) return null;
+    if (d.where === 'none') return d.none === 'cant' ? 0 : null;
+    const al = (CROSSING_ALONG_OPTIONS.find(o => o.id === d.along) || {}).score;
+    if (d.where === 'junction') return al;
+    return d.where === 'midblock' ? Number(d.across) : Math.round((Number(d.across) + al) / 2);
+  }
   if (!d || d.across === null || d.across === undefined) return null;
   if (d.along === 'na' || d.along === 'none') return Number(d.across);
   const opt = CROSSING_ALONG_OPTIONS.find(o => o.id === d.along);
@@ -2610,7 +2649,7 @@ function createBlankSession(options = {}) {
   const crossingDetail = opts.crossingDetail && typeof opts.crossingDetail === 'object'
     ? normalizeCrossingDetail(opts.crossingDetail)
     : normalizeCrossingDetail(null, hasRecordedScore(opts.scores?.intersection) ? opts.scores.intersection : null);
-  if (crossingDetail.across !== null) mergedScores.intersection = computeCrossingScore(crossingDetail);
+  if (crossingDetail.across !== null || crossingDetail.where) mergedScores.intersection = computeCrossingScore(crossingDetail);
   const shadeDetail = opts.shadeDetail && typeof opts.shadeDetail === 'object'
     ? normalizeShadeDetail(opts.shadeDetail)
     : normalizeShadeDetail(null, hasRecordedScore(opts.scores?.shade) ? opts.scores.shade : null);
@@ -5339,7 +5378,7 @@ async function buildReportCardPdf(submissionId, intoDoc = null) {
       const val = sub.scores?.[p.id];
       const ok = hasRecordedScore(val);
       return { name: p.name, weight: p.weight, score: ok ? Number(val) : null,
-        level: ok ? String(getParamLevelLabel(p, val, density, sub.safetyDetail, sub) || '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : 'Not rated',
+        level: ok ? String(getParamLevelLabel(p, val, density, sub.safetyDetail, sub) || '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : (p.id === 'intersection' && noNeedToCross(sub) ? 'Not scored: no need to cross here' : 'Not rated'),
         note: String(sub.notes?.[p.id] || '').trim(), right: ok ? `+${((Number(val) * p.weight) / 100).toFixed(1)} pts` : 'not rated' };
     }),
     monsoon: monsoonApplies(sub.auditDate) ? monsoonReportLine(sub.monsoon) : null,
@@ -6812,7 +6851,7 @@ function clearSideRatings(session) {
   session.levelDetail = normalizeLevelDetail(null);
   session.accessChecked = [];
   session.pathObstructions = [];
-  session.sideStreets = null;
+  session.crossingWhere = null;
   session.monsoon = {};
   if (session.pedestrianStreet) {
     session.widthBandCode = 'pedestrian';
@@ -7024,10 +7063,8 @@ function renderReviewSummary() {
       detail = `Shade: <span class="text-audit-slate font-semibold">${escapeHtml(sh ? sh.label : 'Not picked')}</span>
         <span class="text-gray-300 mx-1">·</span>Places to rest: <span class="text-audit-slate font-semibold">${escapeHtml(re ? re.label : 'Not picked')}</span>`;
     } else if (p.id === 'intersection' && s.crossingDetail) {
-      const lv = crossingAcrossLevels(s.roadSize).find(l => l.score === s.crossingDetail.across);
-      const lo = CROSSING_ALONG_OPTIONS.find(o => o.id === s.crossingDetail.along);
-      detail = `Across the road: <span class="text-audit-slate font-semibold">${escapeHtml(lv ? stripLevelNumber(lv.title) : 'Not picked')}</span>
-        <span class="text-gray-300 mx-1">·</span>Along the way: <span class="text-audit-slate font-semibold">${escapeHtml(lo ? lo.label : (s.crossingDetail.along === 'na' ? 'Not asked' : 'Not picked'))}</span>`;
+      detail = crossingAnswers(s.crossingDetail, s.roadSize).map(a => `${a.label}: <span class="text-audit-slate font-semibold">${escapeHtml(a.text)}</span>`)
+        .join('<span class="text-gray-300 mx-1">·</span>') || 'Not rated';
     } else {
       const label = has ? String(getParamLevelLabel(p, v, s.density, s.safetyDetail, s) || '').replace(/^Width Band:\s*/, '').replace(/^\d+(\.\d+)?\s*·\s*/, '') : 'Not rated';
       detail = escapeHtml(label);
@@ -8358,7 +8395,6 @@ function switchToOverlappingRoad(segId) {
   session.levelDetail = prev.levelDetail ? { ...prev.levelDetail } : session.levelDetail;
   session.accessChecked = Array.isArray(prev.accessChecked) ? prev.accessChecked.slice() : [];
   session.pathObstructions = normalizePathObstructions(prev.pathObstructions);
-  session.sideStreets = prev.sideStreets;
   session.crossingWhere = prev.crossingWhere || null;
   session.timingSlot = prev.timingSlot;
   session.slotFromGps = prev.slotFromGps;
@@ -9034,12 +9070,20 @@ function copySharedAnswers(session, first) {
   session.copiedFromOther = [];
   if (!first) return session.copiedFromOther;
   if (hasRecordedScore(first.scores?.noise)) { session.scores.noise = Number(first.scores.noise); session.copiedFromOther.push('noise'); }
-  // Getting across the road is the same from either side; the side streets are not, so those are asked again
+  // Getting across the road mid-block is the same from either side; the junctions may not be, so those are asked again
   session.copiedAcross = false;
-  if (first.crossingDetail && first.crossingDetail.across !== null && first.crossingDetail.across !== undefined) {
-    session.crossingDetail = { across: Number(first.crossingDetail.across), along: null };
+  const mode = crossingModeOf(first.crossingDetail);
+  if (mode) {
+    const fd = normalizeCrossingDetail(first.crossingDetail);
     session.crossingWhere = first.crossingWhere || null;
-    session.copiedAcross = true;
+    if (mode === 'midblock' || mode === 'none') {
+      session.crossingDetail = { ...fd, where: mode };
+      if (crossingDone(session.crossingDetail)) session.copiedFromOther.push('intersection');
+    } else {
+      session.crossingDetail = { across: mode === 'both' ? fd.across : null, along: null, where: mode };
+      session.copiedAcross = mode === 'both';
+    }
+    session.scores.intersection = computeCrossingScore(session.crossingDetail);
   }
   if (first.safetyDetail && first.safetyDetail.eyes !== null && first.safetyDetail.eyes !== undefined && first.safetyDetail.lighting) {
     session.safetyDetail = { ...normalizeSafetyDetail(first.safetyDetail), autoLight: false };
@@ -9107,6 +9151,7 @@ function updateCrossingDetail(field, value) {
     const n = Number(value);
     const valid = (PARAMETERS.find(p => p.id === 'intersection')?.levels || []).map(l => l.score);
     d.across = value !== '' && value !== null && valid.includes(n) ? n : null;
+    if (!d.where && !d.along) { d.where = 'midblock'; d.along = 'none'; }   // one-lane roads: only this is asked
     currentSession.copiedAcross = false;
   } else if (field === 'along') {
     d.along = CROSSING_ALONG_OPTIONS.some(o => o.id === value) ? value : null;
@@ -9130,8 +9175,7 @@ function pickShadePartNow(field, id) {
   renderParameterCards();
 }
 
-// Kerb ramps count towards Level & Step-free but are asked on the Crossing Safety card
-function pickLevelPart(field, id) { withParamFlow(field === 'ramps' ? 'intersection' : 'level', () => pickLevelPartNow(field, id)); }
+function pickLevelPart(field, id) { withParamFlow('level', () => pickLevelPartNow(field, id)); }
 function pickLevelPartNow(field, id) {
   if (isSessionReadOnly() || !currentSession || currentSession.noFootpath) return;
   markAuditFormDirty();
@@ -9141,26 +9185,7 @@ function pickLevelPartNow(field, id) {
   d[field] = list.some(o => o.id === id) ? id : null;
   currentSession.scores.level = computeLevelScore(d);
   renderLiveScoreSummary();
-  const card = field === 'ramps' ? 'intersection' : 'level';
-  if (isParamDone(card)) paramExpanded.delete(card);
-  renderParameterCards();
-}
-function pickSideStreets(yes) { withParamFlow('intersection', () => pickSideStreetsNow(yes)); }
-function pickSideStreetsNow(yes) {
-  if (isSessionReadOnly() || !currentSession) return;
-  if (sideStreetsAnswer(currentSession) === (yes ? 'yes' : 'no')) return;
-  markAuditFormDirty();
-  const s = currentSession;
-  const asked = !(s.isEditingSavedEntry && !s.levelDetail?.ramps && !s.levelDetail?.path);
-  if (!s.crossingDetail) s.crossingDetail = { across: null, along: null };
-  if (!s.levelDetail) s.levelDetail = { ramps: null, path: null };
-  s.sideStreets = Boolean(yes);
-  s.crossingDetail.along = yes ? null : 'none';
-  if (asked) s.levelDetail.ramps = yes ? null : 'none';
-  s.scores.intersection = computeCrossingScore(s.crossingDetail);
-  s.scores.level = s.noFootpath ? null : computeLevelScore(s.levelDetail);
-  renderLiveScoreSummary();
-  if (isParamDone('intersection')) paramExpanded.delete('intersection');
+  if (isParamDone('level')) paramExpanded.delete('level');
   renderParameterCards();
 }
 // Clear Path checklist. "Clear all the way" and a ticked obstruction contradict each other: the later one wins
@@ -9192,15 +9217,6 @@ function pickAccessPartNow(field, id) {
   currentSession.scores.accessibility = computeAccessScore(d);
   renderLiveScoreSummary();
   if (isParamDone('accessibility')) paramExpanded.delete('accessibility');
-  renderParameterCards();
-}
-function toggleAccessChecked(id) { withParamFlow('accessibility', () => toggleAccessCheckedNow(id)); }
-function toggleAccessCheckedNow(id) {
-  if (isSessionReadOnly() || !currentSession) return;
-  const cur = new Set(currentSession.accessChecked || []);
-  if (cur.has(id)) cur.delete(id); else cur.add(id);
-  currentSession.accessChecked = normalizeAccessChecked([...cur]);
-  markAuditFormDirty();
   renderParameterCards();
 }
 
@@ -9788,7 +9804,7 @@ function isParamDone(paramId) {
   }
   if (paramId === 'level') {
     if (currentSession.noFootpath) return true;  // not asked without a footpath
-    return Boolean((currentSession.levelDetail || {}).path);  // kerb ramps are asked under Crossing Safety
+    return Boolean(currentSession.levelDetail?.path && currentSession.levelDetail?.ramps);
   }
   if (paramId === 'accessibility') {
     const d = currentSession.accessDetail || {};
@@ -9800,52 +9816,65 @@ function isParamDone(paramId) {
     if (d.legacy !== undefined && !d.shade && !d.rest) return hasRecordedScore(d.legacy);
     return Boolean(d.shade && d.rest);
   }
-  if (paramId === 'intersection') {
-    const d = currentSession.crossingDetail || {};
-    return d.across !== null && d.across !== undefined && d.along !== null && d.along !== undefined
-      && (!kerbRampsAsked(currentSession) || Boolean(currentSession.levelDetail?.ramps));
-  }
+  if (paramId === 'intersection') return crossingDone(currentSession.crossingDetail);
   return hasRecordedScore(currentSession.scores?.[paramId]);
 }
 
-// Where people cross on the rated stretch. Optional; tells the reviewer what to look at when the
-// stretch has no junction, and is saved with the rating for later analysis.
+// The first question on the Crossing Safety card: its answer decides what is asked next
 const CROSSING_WHERE = [
-  { id: 'junction', label: 'At a junction',
-    tip: 'Rate the crossings at the junction(s) on this stretch, including turning traffic.' },
-  { id: 'midblock', label: 'Mid-block, between junctions',
-    tip: 'No junction here: rate the mid-block crossings. Look for a zebra, signal or raised crossing, a safe place to stop in the divider, and whether drivers stop. If people cross wherever they can, through divider gaps or between parked cars, score it low.' },
-  { id: 'both', label: 'Both',
-    tip: 'Rate the junction crossings and the mid-block ones together. If one is much worse, lean towards the worse one.' },
-  { id: 'none', label: 'No crossing takes place on this stretch',
-    tip: 'No marked crossing anywhere on this stretch: people cross through traffic or walk far to the next junction. This usually scores 0 or 25.' }
+  { id: 'junction', label: 'At a junction' },
+  { id: 'midblock', label: 'Mid-block, between junctions' },
+  { id: 'none', label: 'No crossing takes place on this stretch' }
 ];
-function crossingWhereLabel(id) { return (CROSSING_WHERE.find(o => o.id === id) || {}).label || ''; }
 function pickCrossingWhere(id) { withParamFlow('intersection', () => pickCrossingWhereNow(id)); }
+function pickNoCrossing(reason) {
+  withParamFlow('intersection', () => {
+    const d = currentSession?.crossingDetail;
+    if (!d || isSessionReadOnly() || d.where !== 'none') return;
+    uncopyParam('intersection');
+    d.none = NO_CROSSING_REASONS.some(o => o.id === reason) ? reason : null;
+    currentSession.scores.intersection = computeCrossingScore(d);
+    markAuditFormDirty();
+    renderLiveScoreSummary();
+    if (crossingDone(d)) paramExpanded.delete('intersection');
+    renderParameterCards();
+  });
+}
 function pickCrossingWhereNow(id) {
   if (!currentSession || isSessionReadOnly()) return;
-  // Junction and mid-block together are "Both": all three light up. Tapping one of them again
-  // while on Both leaves the other; tapping Both again clears it.
-  const cur = currentSession.crossingWhere || null;
+  if (!currentSession.crossingDetail) currentSession.crossingDetail = { across: null, along: null };
+  const d = currentSession.crossingDetail;
+  // Junction and mid-block together are "both". Tapping one of them again leaves the other.
+  const cur = crossingModeOf(d);
   let next;
   if (cur === id) next = null;
   else if (cur === 'both' && (id === 'junction' || id === 'midblock')) next = id === 'junction' ? 'midblock' : 'junction';
   else if ((cur === 'junction' && id === 'midblock') || (cur === 'midblock' && id === 'junction')) next = 'both';
   else next = id;
+  uncopyParam('intersection');
+  currentSession.copiedAcross = false;
+  // Keep an answer only while its question is still asked
+  const junction = next === 'junction' || next === 'both', midblock = next === 'midblock' || next === 'both';
+  if (!midblock) d.across = null;
+  if (!junction) d.along = midblock ? 'none' : null;
+  else if (!crossingPartPicked(d)) d.along = null;
+  delete d.none;
+  if (next) d.where = next; else delete d.where;
   currentSession.crossingWhere = next;
+  currentSession.scores.intersection = computeCrossingScore(d);
   markAuditFormDirty();
+  renderLiveScoreSummary();
   renderParameterCards();
 }
-function crossingWhereHtml() {
-  const cur = currentSession?.crossingWhere || null;
-  const opt = CROSSING_WHERE.find(o => o.id === cur);
-  return `<div class="rounded-xl border border-gray-200 bg-gray-50 p-3 mb-3">
-      <div class="text-xs font-extrabold text-audit-ink mb-2">Where do people cross this road? <span class="font-medium text-audit-muted">(optional, pick both if both)</span></div>
-      <div role="group" data-optional="1" aria-label="Where do people cross on this stretch?" class="flex flex-wrap gap-1.5">
-        ${CROSSING_WHERE.filter(o => o.id !== 'both').map(o => ({ o, on: o.id === cur || (cur === 'both' && (o.id === 'junction' || o.id === 'midblock')) })).map(({ o, on }) => `<button type="button" aria-pressed="${on}" onclick="pickCrossingWhere('${o.id}')"
-          class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${on ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300 hover:border-audit-ink'}">${escapeHtml(o.label)}</button>`).join('')}
+function crossingWhereHtml(cur) {
+  // A pedestrian street has no traffic to cross mid-block, only the junctions where it meets other roads
+  const list = CROSSING_WHERE.filter(o => o.id !== 'midblock' || !currentSession?.pedestrianStreet || cur === 'midblock' || cur === 'both');
+  return `<div class="rounded-xl border ${cur ? 'border-gray-200' : 'border-audit-ink/20'} bg-gray-50 p-3 mb-3">
+      <div class="text-[13px] font-extrabold text-audit-ink mb-2">On the route you are rating, where do people cross the road? ${list.length > 2 ? '<span class="font-medium text-xs text-audit-muted">(pick the first two if both)</span>' : ''}</div>
+      <div role="group" id="crossing-where" aria-label="Where do people cross the road?" class="flex flex-wrap gap-1.5">
+        ${list.map(o => ({ o, on: o.id === cur || (cur === 'both' && o.id !== 'none') })).map(({ o, on }) => `<button type="button" aria-pressed="${on}" onclick="pickCrossingWhere('${o.id}')"
+          class="px-3 py-2 rounded-full text-xs font-bold border transition ${on ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300 hover:border-audit-ink'}">${escapeHtml(o.label)}</button>`).join('')}
       </div>
-      ${opt ? `<p class="text-[11px] leading-relaxed text-audit-slate mt-2">${escapeHtml(opt.tip)}</p>` : ''}
     </div>`;
 }
 
@@ -9912,10 +9941,7 @@ function renderParameterCards() {
       if (sh && re) chosen = `Shade: ${sh.label} · Places to rest: ${re.label}`;
     }
     if (id === 'intersection' && done) {
-      const cd = currentSession.crossingDetail || {};
-      const ac = levels.find(l => l.score === cd.across);
-      const al = CROSSING_ALONG_OPTIONS.find(o => o.id === cd.along);
-      chosen = `Across: ${ac ? stripLevelNumber(ac.title) : '—'} · ${al && al.id === 'none' ? 'No side streets' : `Along: ${al ? al.label : '—'}`}${currentSession.crossingWhere ? ` · ${crossingWhereLabel(currentSession.crossingWhere)}` : ''}`;
+      chosen = crossingAnswers(currentSession.crossingDetail, currentSession.roadSize).map(a => `${a.label}: ${a.text}`).join(' · ');
     }
 
     const noteBlock = (() => {
@@ -9943,13 +9969,7 @@ function renderParameterCards() {
             <div class="text-sm font-bold text-audit-ink">${escapeHtml(paramDef.name)} <span class="text-[11px] font-semibold text-audit-muted">${paramDef.weight}%</span></div>
             <div class="text-xs text-audit-muted truncate">${!readOnly && (currentSession.copiedFromOther || []).includes(id) ? '<span class="inline-block mr-1 px-1.5 rounded bg-sky-100 text-sky-900 text-[10px] font-extrabold align-middle">Copied from the other side</span>' : ''}${escapeHtml(chosen || 'Not rated')}${!readOnly && noteVal ? ' · note added' : ''}</div>
           </div>
-          ${(() => {
-            // Until kerb ramps are answered on the crossing card, show the footpath half
-            const half = id === 'level' && !locked && !hasScore ? (LEVEL_PATH_OPTIONS.find(o => o.id === currentSession.levelDetail?.path) || {}).score : null;
-            return hasRecordedScore(half)
-              ? `<span class="text-base font-extrabold tabular-nums shrink-0" style="color:${scoreToColorHex(half)}">${half}</span>`
-              : `<span class="text-base font-extrabold tabular-nums shrink-0" style="color:${col}">${hasScore ? Number(rawScore) : '—'}</span>`;
-          })()}
+          <span class="text-base font-extrabold tabular-nums shrink-0" style="color:${col}">${hasScore ? Number(rawScore) : '—'}</span>
           ${!readOnly && !locked ? `<button type="button" onclick="expandParam('${id}')" class="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold text-audit-slate bg-gray-100 hover:bg-gray-200">Change</button>` : ''}
         </div>
         ${readOnly ? noteBlock : ''}
@@ -9968,9 +9988,25 @@ function renderParameterCards() {
     const crossingPrefix = '';
     if (id === 'level') {
       const ld = currentSession.levelDetail || { ramps: null, path: null };
-      optionsHtml = `<div role="radiogroup" aria-label="On the footpath" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${LEVEL_PATH_OPTIONS.map(o => paramOptionButton({
-          on: ld.path === o.id, disabled: false, onclick: `pickLevelPart('path', '${o.id}')`, score: o.score, title: o.label, hint: o.criteria })).join('')}</div>`;
-      explain = (LEVEL_PATH_OPTIONS.find(o => o.id === ld.path) || {}).criteria || '';
+      const part = (num, field, list, label, sub, picture) => {
+        const sel = list.find(o => o.id === ld[field]), needed = !sel && Boolean(ld.path || ld.ramps);
+        return `<div class="rounded-xl border ${needed ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${num === '1' ? 'mb-3' : ''}">
+          <div class="mb-2">
+            <div class="flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${sel ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${sel ? '✓' : num}</span>
+              <span class="text-xs font-extrabold uppercase tracking-wider text-audit-ink">${label}</span>
+              ${needed ? '<span class="shrink-0 whitespace-nowrap text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-full px-2 py-0.5">Still to pick</span>' : ''}
+            </div>
+            ${sub ? `<p class="text-[11px] text-audit-muted mt-1 ml-7">${sub}</p>` : ''}
+          </div>
+          ${pictureExplainerHtml(picture)}
+          <div role="radiogroup" aria-label="${label}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${list.map(o => paramOptionButton({
+            on: ld[field] === o.id, disabled: false, onclick: `pickLevelPart('${field}', '${o.id}')`, score: o.score, title: o.label, hint: o.criteria })).join('')}</div>
+          ${sel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(sel.criteria)}</p>` : ''}
+        </div>`;
+      };
+      optionsHtml = part('1', 'path', LEVEL_PATH_OPTIONS, 'On the footpath', '', 'level')
+        + part('2', 'ramps', LEVEL_RAMP_OPTIONS, 'Kerb ramps', 'Where you cross a road or side street, can you roll down and up without a step?', 'ramp');
     } else if (id === 'accessibility') {
       const ad = currentSession.accessDetail || { move: null, sight: null };
       const legacyOnly = ad.legacy !== undefined && !ad.move && !ad.sight;
@@ -9986,7 +10022,6 @@ function renderParameterCards() {
       const group = (field, list, cur, label) => `<div role="radiogroup" aria-label="${label}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${list.map(o => paramOptionButton({
           on: cur === o.id, disabled: false, onclick: `pickAccessPart('${field}', '${o.id}')`, score: o.score, title: o.label, hint: o.criteria })).join('')}</div>`;
       const aSel = ACCESS_MOVE_OPTIONS.find(o => o.id === ad.move), bSel = ACCESS_SIGHT_OPTIONS.find(o => o.id === ad.sight);
-      const checked = new Set(currentSession.accessChecked || []);
       optionsHtml = `
         ${legacyOnly ? `<p class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2">Rated before accessibility was split into two parts (score ${ad.legacy}). Pick both parts to re-rate.</p>` : ''}
         <details class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 mb-3">
@@ -9999,18 +10034,11 @@ function renderParameterCards() {
           ${group('move', ACCESS_MOVE_OPTIONS, ad.move, 'On wheels or with a walking aid')}
           ${ad.autoMove ? `<p class="text-[11px] text-audit-muted mt-2">Set for you because there is no footpath: wheelchairs and prams have to use the road. Change it if that's wrong.</p>` : (aSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(aSel.criteria)}</p>` : '')}
         </div>
-        <div class="rounded-xl border ${needSight ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
+        <div class="rounded-xl border ${needSight ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
           ${head('2', 'With little or no sight', 'Blind and low-vision walkers, with or without a cane.', !!ad.sight, needSight)}
+          ${pictureExplainerHtml('tactile')}
           ${group('sight', ACCESS_SIGHT_OPTIONS, ad.sight, 'With little or no sight')}
           ${bSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(bSel.criteria)}</p>` : ''}
-        </div>
-        <div class="rounded-xl border border-gray-200 bg-gray-50 p-3">
-          <div class="text-xs font-extrabold text-audit-ink mb-2">Who did you check for? <span class="font-medium text-audit-muted">(optional, pick any)</span></div>
-          <div role="group" aria-label="Who did you check for?" class="flex flex-wrap gap-1.5">
-            ${ACCESS_CHECKED.map(o => `<button type="button" aria-pressed="${checked.has(o.id)}" onclick="toggleAccessChecked('${o.id}')"
-              class="px-3 py-1.5 rounded-full text-xs font-bold border transition ${checked.has(o.id) ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-slate border-gray-300 hover:border-audit-ink'}">${checked.has(o.id) ? '✓ ' : ''}${escapeHtml(o.label)}</button>`).join('')}
-          </div>
-          <p class="text-[11px] text-audit-muted mt-2">This doesn't change the score. It shows which kinds of access have been checked.</p>
         </div>`;
       if (!ad.move && !ad.sight) explain = legacyOnly ? '' : 'Pick both. The score is the average of the two.';
       else if (!ad.move) explain = 'Now pick on wheels or with a walking aid, at the top of this card.';
@@ -10043,14 +10071,14 @@ function renderParameterCards() {
       else if (!sd.shade) explain = 'Now pick shade, at the top of this card.';
       else if (!sd.rest) explain = 'Now pick places to rest.';
     } else if (isCrossingParam) {
-      const side = sideStreetsAnswer(currentSession);
-      const rampsAsked = kerbRampsAsked(currentSession);
-      const ramps = currentSession.levelDetail?.ramps || null;
-      const legacyAlong = crossingDetail.along === 'na';   // rated before side streets were asked: nothing is missing
-      const started = crossingDetail.across !== null || !!side;
-      const needSide = started && !side && !legacyAlong;
-      const needAlong = side === 'yes' && !crossingDetail.along, needRamps = side === 'yes' && rampsAsked && !ramps;
-      const needAcross = !!side && crossingDetail.across === null;
+      const mode = crossingModeOf(crossingDetail);
+      // One-lane roads: people cross anywhere, so only how safe it is to cross is asked
+      const askWhere = currentSession.roadSize !== 'lane' || (mode && mode !== 'midblock');
+      const askJunction = mode === 'junction' || mode === 'both';
+      const askAcross = mode === 'midblock' || mode === 'both' || !askWhere;
+      const junctionPicked = crossingPartPicked(crossingDetail);
+      const needAlong = mode === 'both' && !junctionPicked && crossingDetail.across !== null;
+      const needAcross = mode === 'both' && junctionPicked && crossingDetail.across === null;
       const subHead = (num, label, sub, done, needed) => `<div class="mb-2">
           <div class="flex items-center gap-2">
             <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${done ? 'bg-emerald-600 text-white' : 'bg-audit-ink text-audit-accent'}">${done ? '✓' : num}</span>
@@ -10062,47 +10090,41 @@ function renderParameterCards() {
       const alongSel = CROSSING_ALONG_OPTIONS.find(o => o.id === crossingDetail.along);
       const acrossSel = levels.find(l => l.score === crossingDetail.across);
       optionsHtml = `
-        <div class="rounded-xl border ${needAcross ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mb-3">
-          ${subHead('1', 'Across the road', NARROW_ROAD_SIZES.includes(currentSession.roadSize) ? 'Getting from one side of this road to the other. On a road this narrow, you don\'t need a place to stop in the middle.' : 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
+        ${askWhere ? crossingWhereHtml(mode) : ''}
+        ${askJunction ? `
+        <div class="rounded-xl border ${needAlong ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 ${askAcross ? 'mb-3' : ''}">
+          ${subHead('1', 'At the junction', 'How safe is it to cross at the junction? Side streets count too.', junctionPicked, needAlong)}
+          ${crossingExplainerHtml('along')}
+          <div role="radiogroup" aria-label="At the junction" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${CROSSING_ALONG_OPTIONS.filter(o => o.id !== 'none').map(o => paramOptionButton({
+            on: crossingDetail.along === o.id, disabled: false, onclick: `pickCrossingAlong('${o.id}')`, score: o.score, title: o.label, hint: o.criteria
+          })).join('')}</div>
+          ${alongSel && junctionPicked ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(alongSel.criteria)}</p>` : ''}
+        </div>` : ''}
+        ${mode === 'none' ? `
+        <div class="rounded-xl border border-gray-200 p-3">
+          <div class="text-xs font-extrabold text-audit-ink mb-2">Why does no one cross here?</div>
+          <div role="radiogroup" aria-label="Why does no one cross here?" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${NO_CROSSING_REASONS.map(o => paramOptionButton({
+            on: crossingDetail.none === o.id, disabled: false, onclick: `pickNoCrossing('${o.id}')`, score: o.id === 'cant' ? 0 : null, title: o.label, hint: o.criteria, note: o.criteria
+          })).join('')}</div>
+        </div>` : ''}
+        ${askAcross ? `
+        <div class="rounded-xl border ${needAcross ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
+          ${subHead(askJunction ? '2' : '1', 'Across the road', NARROW_ROAD_SIZES.includes(currentSession.roadSize) ? 'Getting from one side of this road to the other. On a road this narrow, you don\'t need a place to stop in the middle.' : 'Getting from one side of this road to the other.', crossingDetail.across !== null, needAcross)}
           ${crossingExplainerHtml('across')}
           ${currentSession.copiedAcross && crossingDetail.across !== null ? '<p class="mb-2"><span class="inline-block px-1.5 rounded bg-sky-100 text-sky-900 text-[10px] font-extrabold">Copied from the other side</span></p>' : ''}
-          ${pedestrianStreet || currentSession.roadSize === 'lane' ? '' : crossingWhereHtml()}
           <div role="radiogroup" aria-label="Across the road" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${levels.map(l => paramOptionButton({
             on: crossingDetail.across === l.score, disabled: false, onclick: `pickParamLevel('intersection', '${l.score}')`, score: l.score, title: stripLevelNumber(l.title), hint: l.criteria, note: l.note
           })).join('')}</div>
           ${acrossSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(acrossSel.criteria)}</p>` : ''}
-        </div>
-        <div class="rounded-xl border ${needSide ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3">
-          ${subHead('2', 'Side streets on the way', 'While walking along this stretch, do you cross any side streets, lanes or junctions?', !!side || legacyAlong, needSide)}
-          <div role="radiogroup" aria-label="Side streets on the way" class="grid grid-cols-2 gap-2">${[['yes', 'Yes'], ['no', 'No, none']].map(([v, label]) => `<button type="button" role="radio" aria-checked="${side === v}" onclick="pickSideStreets(${v === 'yes'})"
-            class="rounded-xl border px-3 py-2.5 text-[13px] font-bold text-audit-ink transition ${side === v ? 'border-audit-ink bg-audit-accentSoft ring-1 ring-audit-ink' : 'border-gray-200 bg-white hover:bg-gray-50'}">${label}</button>`).join('')}</div>
-          ${side === 'no' ? '<p class="text-[11px] leading-relaxed text-audit-muted mt-2">Kerb ramps and turning traffic are skipped and left out of the score.</p>' : ''}
-        </div>
-        ${side === 'yes' ? `
-        <div class="rounded-xl border ${needAlong ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mt-3">
-          ${subHead('3', 'Traffic at side streets', 'When you cross them, do turning drivers slow down and give way?', !!crossingDetail.along && !legacyAlong, needAlong)}
-          ${crossingExplainerHtml('along')}
-          <div role="radiogroup" aria-label="Along the way" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${CROSSING_ALONG_OPTIONS.filter(o => o.id !== 'none' || crossingDetail.along === 'none').map(o => paramOptionButton({
-            on: crossingDetail.along === o.id, disabled: false, onclick: `pickCrossingAlong('${o.id}')`, score: o.score, title: o.label, hint: o.criteria
-          })).join('')}</div>
-          ${alongSel ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml(alongSel.criteria)}</p>` : ''}
-        </div>` : ''}
-        ${side === 'yes' && rampsAsked ? `
-        <div class="rounded-xl border ${needRamps ? 'border-rose-300 bg-rose-50/40' : 'border-gray-200'} p-3 mt-3">
-          ${subHead('4', 'Kerb ramps at side streets', 'Can you roll down and up without a step? This counts towards Level &amp; Step-free.', !!ramps, needRamps)}
-          <div role="radiogroup" aria-label="Kerb ramps" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${LEVEL_RAMP_OPTIONS.filter(o => o.id !== 'none' || ramps === 'none').map(o => paramOptionButton({
-            on: ramps === o.id, disabled: false, onclick: `pickLevelPart('ramps', '${o.id}')`, score: o.score, title: o.label, hint: o.criteria
-          })).join('')}</div>
-          ${ramps ? `<p class="text-[11px] leading-relaxed text-audit-muted mt-2">${escapeHtml((LEVEL_RAMP_OPTIONS.find(o => o.id === ramps) || {}).criteria || '')}</p>` : ''}
         </div>` : ''}`;
       explain = '';
     } else if (isWidthParam) {
       if (!hasDensityChoice) {
         optionsHtml = `<p class="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">Choose the density in step 2 first: footpath width is scored against how busy the street is. <button type="button" onclick="wizardGoTo(2)" class="underline font-bold">Go to step 2</button></p>`;
       } else {
-        optionsHtml = `<div role="radiogroup" aria-label="Footpath width" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${WIDTH_DENSITY_MATRIX.filter(b => b.code !== 'pedestrian').map(b => paramOptionButton({
+        optionsHtml = `${pictureExplainerHtml('width')}<div role="radiogroup" aria-label="Footpath width" class="grid grid-cols-1 sm:grid-cols-2 gap-2">${WIDTH_DENSITY_MATRIX.filter(b => b.code !== 'pedestrian').map(b => paramOptionButton({
           on: activeBandCode === b.code, disabled: false, onclick: `pickParamLevel('footpath', '${escapeAttr(b.code)}')`,
-          score: computeMatrixWidthScore(b.code, activeDensity), title: b.fullLabel, hint: `Clear walking width: ${b.fullLabel}. Score for ${activeDensity || 'this density'}: ${computeMatrixWidthScore(b.code, activeDensity)}.`
+          score: computeMatrixWidthScore(b.code, activeDensity), title: b.fullLabel, hint: `Total footpath width: ${b.fullLabel}. Score for ${activeDensity || 'this density'}: ${computeMatrixWidthScore(b.code, activeDensity)}.`
         })).join('')}</div>`;
         if (activeBandCode) explain = describeMatrixWidthScore(activeBandCode, activeDensity);
       }
@@ -10180,10 +10202,10 @@ function getMissingParameters() {
       if (currentSession?.isEditingSavedEntry && !currentSession?.levelDetail?.ramps && !currentSession?.levelDetail?.path) return false;
       return !isParamDone('level');
     }
+    if (param.id === 'intersection') return !isParamDone('intersection');   // "no need to cross here" has no score
     if (!hasRecordedScore(currentSession?.scores?.[param.id])) return true;
     // Personal safety needs both halves: eyes on street and lighting
     if (param.id === 'personal_safety') { const d = currentSession?.safetyDetail; return !!d && (d.lighting === null || d.lighting === undefined); }
-    if (param.id === 'intersection') return !isParamDone('intersection');
     if (param.id === 'shade') return !isParamDone('shade');
     if (param.id === 'accessibility') return !isParamDone('accessibility');
     return false;
@@ -13325,6 +13347,7 @@ function seeSubmissionOnMap(submissionId) {
 function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safetyDetail = null, sub = null) {
   const noFootpath = Boolean(sub && (sub.noFootpath || sub.widthBandCode === 'none'));
   if (noFootpath && paramDef.id === 'level') return 'Not asked: no footpath';
+  if (paramDef.id === 'intersection' && noNeedToCross(sub)) return 'Not scored: no need to cross here';
   if (!hasRecordedScore(scoreVal)) return 'Unrecorded';
   if (noFootpath && paramDef.id === 'continuity') return '0 · No footpath';
   if (noFootpath && paramDef.id === 'surface' && sub.surfaceUnpaved) return `${UNPAVED_EDGE.score} · ${UNPAVED_EDGE.title}`;
@@ -13349,11 +13372,8 @@ function getParamLevelLabel(paramDef, scoreVal, density = 'Medium Density', safe
     const sh = SHADE_PART_OPTIONS.find(o => o.id === sub.shadeDetail.shade), re = REST_PART_OPTIONS.find(o => o.id === sub.shadeDetail.rest);
     return `Shade: ${sh ? `${sh.label} (${sh.score})` : '-'} | Places to rest: ${re ? `${re.label} (${re.score})` : '-'}`;
   }
-  if (paramDef.id === 'intersection' && sub && sub.crossingDetail && hasRecordedScore(sub.crossingDetail.across)) {
-    const acrossLvl = crossingAcrossLevels(sub.roadSize).find(l => Number(l.score) === Number(sub.crossingDetail.across));
-    const along = CROSSING_ALONG_OPTIONS.find(o => o.id === sub.crossingDetail.along);
-    const alongTxt = !along ? 'not assessed' : (along.score === null ? along.label : `${along.label} (${along.score})`);
-    return `Across the road: ${acrossLvl ? acrossLvl.title : sub.crossingDetail.across} | Along the way: ${alongTxt}`;
+  if (paramDef.id === 'intersection' && sub && crossingDone(sub.crossingDetail)) {
+    return crossingAnswers(sub.crossingDetail, sub.roadSize).map(a => `${a.label}: ${a.text}${a.score === null ? '' : ` (${a.score})`}`).join(' | ');
   }
   if (paramDef.id === 'footpath') {
     const bandCode = inferWidthBandCodeFromScore(Number(scoreVal), density);
@@ -13396,7 +13416,7 @@ function buildReadOnlySubmissionFormHtml(sub) {
       <li class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-3">
         <div class="min-w-0">
           <div class="text-xs sm:text-sm font-bold text-audit-ink">${escapeHtml(p.name)} <span class="font-semibold text-audit-muted tabular-nums" title="${escapeAttr(weightTooltip)}">· ${p.weight}%</span></div>
-          <div class="text-[11px] sm:text-xs text-audit-muted mt-0.5">${hasSc ? escapeHtml(String(levelLabel || '').replace(/^\d+(\.\d+)?\s*·\s*/, '')) : 'Not rated'}</div>
+          <div class="text-[11px] sm:text-xs text-audit-muted mt-0.5">${hasSc || String(levelLabel || '').startsWith('Not scored') ? escapeHtml(String(levelLabel || '').replace(/^\d+(\.\d+)?\s*·\s*/, '')) : 'Not rated'}</div>
           ${noteText ? `<p class="mt-1.5 pl-2.5 border-l-2 border-audit-accent text-xs text-audit-slate">${escapeHtml(noteText)}</p>` : ''}
         </div>
         <div class="w-16 sm:w-20 text-right tabular-nums">
@@ -15418,7 +15438,61 @@ function jnTiming(field, v) {
 function jnChange(id) { jnExpanded.add(id); renderJunctionParams(); }
 function jnNote(id, v) { junctionSession.notes[id] = v; jnMarkDirty(); }
 
-// Small drawings under "What does this mean?" for the two halves of Crossing Safety
+// Drawings are skipped by the page translator, so their words are translated here
+function drawingText(x) { return escapeHtml(window.sowI18n && window.sowI18n.t ? window.sowI18n.t(x) : x); }
+window.addEventListener('sow:lang', () => { if (byId('parameters-list')?.innerHTML && currentSession) renderParameterCards(); });
+// The fold-out box around a drawing and its text
+function explainerBoxHtml(svg, text) {
+  return `<details class="mt-2 mb-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
+      <summary class="cursor-pointer text-xs font-extrabold text-audit-ink list-none flex items-center gap-1.5"><span class="inline-flex w-4 h-4 rounded-full bg-audit-ink text-audit-accent text-[10px] items-center justify-center">?</span>What does this mean?</summary>
+      <div class="mt-2 flex flex-col sm:flex-row gap-3 items-start">${svg}<p class="text-xs leading-relaxed text-audit-slate">${escapeHtml(text)}</p></div>
+    </details>`;
+}
+// Drawings for footpath width, level footpath, kerb ramps and tactile paving
+function pictureExplainerHtml(kind) {
+  const label = (x, y, text, fill = '#374151', anchor = 'middle') => `<text x="${x}" y="${y}" font-size="9" font-weight="800" fill="${fill}" text-anchor="${anchor}">${drawingText(text)}</text>`;
+  const person = (x, y) => `<circle cx="${x}" cy="${y - 27}" r="4.5" fill="#111827"/><path d="M${x} ${y - 22} L${x} ${y - 10} M${x - 6} ${y - 17} L${x + 6} ${y - 17} M${x} ${y - 10} L${x - 5} ${y} M${x} ${y - 10} L${x + 5} ${y}" stroke="#111827" stroke-width="2" fill="none" stroke-linecap="round"/>`;
+  const wheelchair = (x, y) => `<circle cx="${x}" cy="${y - 8}" r="7" fill="none" stroke="#111827" stroke-width="2"/><circle cx="${x + 11}" cy="${y - 3}" r="2.5" fill="none" stroke="#111827" stroke-width="1.6"/><path d="M${x - 5} ${y - 24} L${x - 3} ${y - 13} L${x + 7} ${y - 13} L${x + 11} ${y - 6}" fill="none" stroke="#111827" stroke-width="2" stroke-linecap="round"/><circle cx="${x - 4}" cy="${y - 30}" r="4" fill="#111827"/>`;
+  const open = (h, aria) => `<svg viewBox="0 0 240 ${h}" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="${escapeAttr(aria)}">`;
+  const G = '#0F766E', R = '#DC2626';
+  const pictures = {
+    width: [`${open(130, 'Drawing of a footpath seen from the end: the total width runs from the building wall to the kerb, including the space taken by a pole.')}
+        <rect x="0" y="6" width="46" height="124" fill="#D6D3D1"/><rect x="10" y="18" width="12" height="16" fill="#A8A29E"/><rect x="28" y="18" width="12" height="16" fill="#A8A29E"/><rect x="10" y="46" width="12" height="16" fill="#A8A29E"/>
+        <rect x="46" y="82" width="116" height="48" fill="#C3C8D0"/><rect x="156" y="82" width="6" height="48" fill="#9CA3AF"/>
+        <rect x="162" y="96" width="78" height="34" fill="#4B5563"/>
+        <rect x="136" y="24" width="4" height="58" fill="#6B7280"/><rect x="124" y="24" width="16" height="4" fill="#6B7280"/>
+        ${person(88, 82)}
+        <path d="M49 95 L159 95 M54 90 L49 95 L54 100 M154 90 L159 95 L154 100" fill="none" stroke="${G}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        ${label(104, 113, 'total width', G)}${label(23, 80, 'wall')}${label(166, 78, 'kerb', '#374151', 'start')}${label(201, 116, 'road', '#F3F4F6')}
+      </svg>`, 'Total width runs from the building or compound wall to the kerb, at a typical spot on the stretch. Include the space taken by poles, trees or stalls: those count under Clear Path.'],
+    level: [`${open(120, 'Drawing of a footpath seen from the side: it runs level, dips down and up at a property ramp, then drops at a step.')}
+        <path d="M0 58 L62 58 L82 74 L122 74 L142 58 L194 58 L194 76 L240 76 L240 120 L0 120 Z" fill="#C3C8D0"/>
+        <path d="M0 58 L62 58" stroke="${G}" stroke-width="3" fill="none"/><path d="M142 58 L194 58" stroke="${G}" stroke-width="3" fill="none"/>
+        <path d="M62 58 L82 74 L122 74 L142 58" stroke="${R}" stroke-width="3" fill="none" stroke-linejoin="round"/><path d="M194 58 L194 76" stroke="${R}" stroke-width="3" fill="none"/>
+        ${person(30, 58)}
+        ${label(31, 73, 'level', G)}${label(102, 92, 'property ramp', R)}${label(216, 92, 'step', R)}
+      </svg>`, 'Property ramps are the slopes that let vehicles into a gate or building. They make the footpath dip or tilt. Count them along with steps and high edges.'],
+    ramp: [`${open(120, 'Two drawings of a wheelchair at the edge of a footpath: on the left a kerb ramp slopes gently down to the road, on the right there is no ramp and the edge is a step.')}
+        <path d="M0 58 L46 58 L86 76 L114 76 L114 120 L0 120 Z" fill="#C3C8D0"/><path d="M86 76 L114 76 L114 120 L86 120 Z" fill="#4B5563"/>
+        <path d="M46 58 L86 76" stroke="${G}" stroke-width="3.5"/>
+        <path d="M126 58 L190 58 L190 120 L126 120 Z" fill="#C3C8D0"/><path d="M190 76 L240 76 L240 120 L190 120 Z" fill="#4B5563"/>
+        <path d="M190 58 L190 76" stroke="${R}" stroke-width="3.5"/>
+        ${wheelchair(24, 58)}${wheelchair(162, 58)}
+        <line x1="120" y1="8" x2="120" y2="112" stroke="#E5E7EB" stroke-width="1.5"/>
+        ${label(40, 96, 'kerb ramp', G)}${label(158, 96, 'no ramp', R)}
+      </svg>`, 'A kerb ramp is a gentle slope from the footpath down to the road where you cross. It should have no lip at the bottom and nothing parked on it.'],
+    tactile: [`${open(130, 'Drawing of a footpath seen from above: a yellow strip of raised bars runs along it, and a yellow patch of raised dots sits at the edge where it meets a zebra crossing.')}
+        <rect x="0" y="0" width="240" height="130" fill="#E5E7EB"/><rect x="0" y="24" width="150" height="82" fill="#C3C8D0"/><rect x="150" y="0" width="90" height="130" fill="#4B5563"/>
+        ${[0, 1, 2, 3].map(i => `<rect x="${160 + i * 20}" y="40" width="10" height="50" fill="#fff"/>`).join('')}
+        <rect x="0" y="56" width="124" height="18" fill="#FACC15"/>${[60, 65, 70].map(y => `<path d="M4 ${y} L120 ${y}" stroke="#A16207" stroke-width="1.6" stroke-dasharray="16 4"/>`).join('')}
+        <rect x="124" y="40" width="24" height="50" fill="#FACC15"/>${[0, 1, 2, 3, 4, 5].map(r => [0, 1, 2].map(c => `<circle cx="${129 + c * 7}" cy="${45 + r * 8}" r="1.8" fill="#A16207"/>`).join('')).join('')}
+        ${label(60, 48, 'bars: walk along')}${label(142, 100, 'dots: stop here', '#374151', 'end')}${label(195, 32, 'zebra', '#F3F4F6')}
+      </svg>`, 'Tactile paving is the raised, usually yellow, strip that people with little or no sight follow with a cane or their feet. Bars mean keep walking; dots mean stop, there is a crossing or an edge.']
+  };
+  return pictures[kind] ? explainerBoxHtml(...pictures[kind]) : '';
+}
+
+// Small drawings under "What does this mean?" for the two parts of Crossing Safety
 function crossingExplainerHtml(kind) {
   const across = kind === 'across';
   // Both drawings share one layout: a main road running left to right, with a footpath on each side
@@ -15434,12 +15508,12 @@ function crossingExplainerHtml(kind) {
       <path d="M120 30 L120 146" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="5 3"/>
       <path d="M114 140 L120 148 L126 140" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
       <circle cx="120" cy="26" r="5" fill="#111827"/>
-      <text x="8" y="61" font-size="8" font-weight="800" fill="#374151">footpath</text>
-      <text x="8" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">main road</text>
-      <text x="150" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">zebra</text>
-      <text x="150" y="104" font-size="8.5" font-weight="800" fill="#D9F99D">middle island</text>
-      <text x="128" y="160" font-size="9" font-weight="800" fill="#0F766E">across the road</text>
-    </svg>` : `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way junction seen from above: the same main road with a side street crossing it. Walking along the footpath, you cross the side street on a zebra, while a car turning into the side street waits.">
+      <text x="8" y="61" font-size="8" font-weight="800" fill="#374151">${drawingText('footpath')}</text>
+      <text x="8" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">${drawingText('main road')}</text>
+      <text x="150" y="80" font-size="8.5" font-weight="800" fill="#F3F4F6">${drawingText('zebra')}</text>
+      <text x="150" y="104" font-size="8.5" font-weight="800" fill="#D9F99D">${drawingText('middle island')}</text>
+      <text x="128" y="160" font-size="9" font-weight="800" fill="#0F766E">${drawingText('across the road')}</text>
+    </svg>` : `<svg viewBox="0 0 240 170" class="w-full max-w-[15rem] sm:w-56 shrink-0 rounded-lg bg-white border border-amber-200" role="img" aria-label="Drawing of a four-way junction seen from above: you cross the side street on one zebra, or the main road on another, while a car turns into the side street.">
       ${base}
       <rect x="112" y="0" width="40" height="170" fill="#4B5563"/>
       <rect x="98" y="0" width="14" height="50" fill="#C3C8D0"/><rect x="152" y="0" width="14" height="50" fill="#C3C8D0"/>
@@ -15456,18 +15530,17 @@ function crossingExplainerHtml(kind) {
       <path d="M10 58 L226 58" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-dasharray="5 3"/>
       <path d="M220 52 L228 58 L220 64" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
       <circle cx="8" cy="58" r="5" fill="#111827"/>
-      <text x="168" y="104" font-size="8.5" font-weight="800" fill="#F3F4F6">main road</text>
-      <text x="156" y="20" font-size="8.5" font-weight="800" fill="#374151">side street</text>
-      <text x="170" y="44" font-size="8.5" font-weight="800" fill="#374151">zebra</text>
-      <text x="8" y="150" font-size="9" font-weight="800" fill="#0F766E">along the way</text>
+      ${[68, 75, 82, 89, 96, 103, 109].map(y => `<rect x="162" y="${y}" width="22" height="3.5" fill="#fff"/>`).join('')}
+      <path d="M173 60 L173 124 M167 118 L173 125 L179 118" fill="none" stroke="#0F766E" stroke-width="2.5" stroke-linejoin="round"/>
+      <text x="8" y="104" font-size="8.5" font-weight="800" fill="#F3F4F6">${drawingText('main road')}</text>
+      <text x="168" y="20" font-size="8.5" font-weight="800" fill="#374151">${drawingText('side street')}</text>
+      <text x="190" y="106" font-size="8.5" font-weight="800" fill="#F3F4F6">${drawingText('zebra')}</text>
+      <text x="8" y="150" font-size="9" font-weight="800" fill="#0F766E">${drawingText('where you cross')}</text>
     </svg>`;
   const text = across
     ? 'Across the road means getting from one footpath to the other: at a zebra, a signal, or wherever people cross between junctions. On roads wider than two lanes, a refuge island in the middle lets people cross one direction of traffic at a time.'
-    : 'Along the way means the side streets, lanes and building entrances you cross while walking along this road, like the side street at this junction. What matters is whether turning drivers slow down and give way to you.';
-  return `<details class="mt-2 mb-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
-      <summary class="cursor-pointer text-xs font-extrabold text-audit-ink list-none flex items-center gap-1.5"><span class="inline-flex w-4 h-4 rounded-full bg-audit-ink text-audit-accent text-[10px] items-center justify-center">?</span>What does this mean?</summary>
-      <div class="mt-2 flex flex-col sm:flex-row gap-3 items-start">${svg}<p class="text-xs leading-relaxed text-audit-slate">${escapeHtml(text)}</p></div>
-    </details>`;
+    : 'At a junction you cross where roads meet, either the side street or the main road. What matters is whether turning drivers slow down and give way to you.';
+  return explainerBoxHtml(svg, text);
 }
 
 // "What's a desire line?" with a small drawing: the zebra off to one side, and the path people take

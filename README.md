@@ -49,13 +49,13 @@ Each parameter is scored 0–100; the total is the weighted sum. Roads with seve
 |---|---|---|
 | Footpath width | 17% | Width band, scored against density |
 | Clear Path | 10% | Gaps in the footpath and things in the way. Optional checklist of what gets in the way (not scored; saved as `pathObstructions` in `audit_json`) |
-| Level & Step-free | 8% | On the footpath (steps, high edges, dips or property ramp obstructions at property entrances) + kerb ramps at side streets, averaged. Kerb ramps are asked on the Crossing Safety card |
-| Crossing Safety | 13% | Across the road + traffic at side streets, averaged. If the reviewer says there are no side streets, kerb ramps and side-street traffic are not asked and are left out. Optional: where people cross (junction, mid-block, both, none) |
-| Personal Safety, Eyes on Street & Lighting | 12% | Eyes on street + lighting, averaged |
+| Level & Step-free | 8% | On the footpath (steps, high edges, dips or property ramp obstructions at property entrances) + kerb ramps where you cross, averaged. "Nothing to cross" leaves the ramps out |
+| Crossing Safety | 13% | First: where do people cross? At a junction: how safe the junction is. Mid-block: how safe it is to get across the road. Both: the average. No crossing: 0 if people want to cross but can't, left out of the score if there is no need to. One-lane roads are asked only how safe it is to cross. Before v1.25 the junction part was asked about side streets on the way |
+| Personal Safety | 12% | Eyes on street + lighting, averaged |
 | Cleanliness | 12% | |
 | Shade & Seating | 10% | Shade + places to rest, averaged |
 | Surface Quality | 8% | |
-| Accessibility | 5% | Room on wheels or with a walking aid + with little or no sight, averaged. Optional: who it was checked for |
+| Accessibility | 5% | Room on wheels or with a walking aid + with little or no sight, averaged |
 | Noise Levels | 5% | |
 
 Ratings made before a parameter existed or was split keep their scores; the overall score uses whichever parameters a rating has.
@@ -78,11 +78,12 @@ Every parameter score and every part score has its own column in `road_audits`, 
 |---|---|
 | `score_footpath`, `score_clear_path`, `score_level`, `score_surface`, `score_crossing`, `score_shade`, `score_cleanliness`, `score_noise`, `personal_safety`, `accessibility` | Parameter scores, 0 to 100 |
 | `safety_eyes`, `safety_lighting_score` | Personal Safety parts |
-| `crossing_across`, `crossing_along` | Crossing Safety parts |
+| `crossing_across`, `crossing_along` | Crossing Safety parts: across the road mid-block, and at the junction (side streets, before v1.25) |
 | `shade_cover`, `shade_rest` | Shade & Seating parts |
 | `level_ramps`, `level_path` | Level & Step-free parts |
 | `access_wheels`, `access_sight` | Accessibility parts |
-| `crossing_where`, `access_checked` | Optional choices |
+| `crossing_where` | Where people cross: junction, midblock, both or none (empty on one-lane roads) |
+| `access_checked` | Who access was checked for (asked until v1.24) |
 | `surface_unpaved` | No footpath, and the road edge is bare soil or gravel |
 
 A part is empty when it was marked "none" or "can't tell", or the rating was made before the split. The same numbers are also saved in `audit_json.subScores`, so nothing is lost if the columns haven't been added yet.
