@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.37';
+const SITE_VERSION = '1.38';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -10732,6 +10732,7 @@ function switchView(viewName) {
   try {
     const validViews = ['audit', 'analytics', 'saved', 'account', 'about', 'privacy', 'terms', 'leaderboard', 'admin'];
     const nextView = validViews.includes(viewName) ? viewName : 'audit';
+    if (nextView === 'leaderboard' && !lbShowing()) lbNewSince = lbLastSeen();   // what to mark as New on this visit
     appMode = 'audit';
     currentView = nextView;
 
@@ -10747,6 +10748,7 @@ function switchView(viewName) {
       renderSavedRoadsView();
       renderAuthUiState();
     }
+    updateLbPin();
     try { window.scrollTo(0, 0); } catch (_) {}
   } catch (err) {
     surfaceRuntimeError('Switch Sub-View', err);
@@ -18606,6 +18608,7 @@ async function loadFeed() {
 }
 // The feed keeps a fixed height and scrolls inside; a refresh keeps the reader's place in it
 function refreshFeed() {
+  updateLbPin();
   const el = byId('feed-slot');
   if (!el) return;
   const top = byId('feed-scroll')?.scrollTop || 0;
@@ -18673,7 +18676,7 @@ function feedMatches(it, areas, placeArea) {
   return true;
 }
 function feedItemHtml(it) {
-  const time = `<span class="text-[11px] text-audit-muted">${escapeHtml(feedAgo(it.at))}</span>`;
+  const time = `<span class="text-[11px] text-audit-muted">${escapeHtml(feedAgo(it.at))}</span>${feedIsNew(it) ? ' <span class="px-1.5 py-0.5 rounded-full bg-audit-accent text-audit-ink text-[10px] font-extrabold">New</span>' : ''}`;
   const who = (name, uid) => name && uid ? `<button type="button" onclick="openContributor('${escapeAttr(uid)}')" class="font-extrabold text-audit-ink hover:underline" data-no-i18n>${escapeHtml(name)}</button>` : name ? `<span class="font-extrabold text-audit-ink" data-no-i18n>${escapeHtml(name)}</span>` : '<span class="font-extrabold text-audit-ink">Someone</span>';
   const auto = (icon, html, key) => `<li class="flex gap-3 py-3"><span class="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center text-base shrink-0" aria-hidden="true">${icon}</span><div class="min-w-0 text-sm text-audit-slate">${html} <div>${time}</div>${key ? feedReactHtml(key, ['like', 'thanks']) : ''}</div></li>`;
   if (it.type === 'rating') {
@@ -19395,4 +19398,63 @@ function loadDonateButton() {
   if (!box) return;
   if (!('IntersectionObserver' in window)) { loadDonateButton(); return; }
   new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadDonateButton(); }, { rootMargin: '300px' }).observe(box);
+})();
+
+// Menu › Donate: opens About at the donation section
+function openDonate() {
+  switchView('about');
+  requestAnimationFrame(() => byId('donate')?.scrollIntoView({ block: 'center' }));
+}
+
+// ---------- Activity pin on Leaderboard: posts, replies and ratings by others since the last visit ----------
+const LB_SEEN_KEY = 'sow_lb_seen';
+let lbSeenMem = 0;       // used when the browser blocks storage
+let lbNewSince = Infinity;
+function lbShowing() { return appMode === 'audit' && currentView === 'leaderboard'; }
+// Someone who has never opened it sees the last 7 days as new
+function lbLastSeen() {
+  let v = lbSeenMem;
+  try { v = Math.max(v, Number(localStorage.getItem(LB_SEEN_KEY)) || 0); } catch (_) {}
+  return v || Date.now() - 7 * 864e5;
+}
+function feedItemOwner(it) { return String((it.type === 'post' ? it.p.user_id : it.type === 'rating' ? it.rs[0].uid : it.uid) || ''); }
+function feedIsNew(it) {
+  const me = currentUserId();
+  return Date.parse(it.at) > lbNewSince && !(me && feedItemOwner(it) === me);
+}
+function lbNewCount() {
+  const since = lbLastSeen(), me = currentUserId();
+  const posts = feedPosts.filter(feedVisible).map(p => ({ type: 'post', at: p.created_at, p }));
+  return posts.concat(feedAutoItems().filter(i => i.type === 'rating')).filter(it => Date.parse(it.at) > since && !(me && feedItemOwner(it) === me)).length;
+}
+function updateLbPin() {
+  let n = 0;
+  try {
+    if (lbShowing()) {
+      lbSeenMem = Date.now();
+      try { localStorage.setItem(LB_SEEN_KEY, String(lbSeenMem)); } catch (_) {}
+    } else n = lbNewCount();
+  } catch (_) { n = 0; }
+  const text = n > 9 ? '9+' : String(n);
+  document.querySelectorAll('[data-lb-pin]').forEach(el => {
+    el.textContent = n ? text : '';
+    el.classList.toggle('hidden', !n);
+    el.closest('button')?.setAttribute('aria-label', n ? `Leaderboard, ${text} new` : 'Leaderboard');
+  });
+}
+// Once the ratings are in, fetch the feed so the pin is right without opening the page
+(() => {
+  let tries = 0, last = 0;
+  const t = setInterval(() => {
+    if (++tries > 40) { clearInterval(t); return; }
+    let ready = false; try { ready = allRatingsList().length > 0; } catch (_) {}
+    if (!ready) return;
+    clearInterval(t); last = Date.now();
+    if (feedState === 'idle') loadFeed(); else updateLbPin();
+    setTimeout(updateLbPin, 4000);   // again once the sign-in is known, so your own activity isn't counted
+  }, 1500);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !last || lbShowing() || Date.now() - last < 5 * 60e3) return;
+    last = Date.now(); loadFeed();
+  });
 })();

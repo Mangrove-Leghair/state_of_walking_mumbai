@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.38
+
+- **Donate in the menu:** opens the About page at the donation button.
+- **Activity pin on Leaderboard:** the number of posts, replies and ratings by other people since you last opened it. It clears when you open the Leaderboard, where the new entries are marked "New". First-time visitors see the last seven days. It is remembered in the browser, separately on each device.
+
 ## v1.37
 
 - **Donations:** a "Support Walking Project" section on the About page with the Razorpay donation button. It loads only when someone reaches that section.
