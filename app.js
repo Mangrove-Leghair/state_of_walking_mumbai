@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.36';
+const SITE_VERSION = '1.37';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -19373,3 +19373,26 @@ function startRatingAt(kind, lat, lng) {
     }, 350);
   }
 }
+
+// ---------- Donation button on the About page (Razorpay) ----------
+// Loaded only when the section scrolls near, so nobody else contacts Razorpay.
+const DONATE_BUTTON_ID = 'pl_UHiwTE78J5cINF';
+function loadDonateButton() {
+  const slot = byId('donate-slot');
+  if (!slot || slot.childElementCount) return;
+  const problem = on => byId('donate-problem')?.classList.toggle('hidden', !on);
+  problem(false);
+  const form = document.createElement('form'), sc = document.createElement('script');
+  sc.src = 'https://checkout.razorpay.com/v1/payment-button.js';
+  sc.async = true;
+  sc.dataset.payment_button_id = DONATE_BUTTON_ID;
+  sc.onerror = () => { slot.replaceChildren(); problem(true); };   // tries again the next time the section is reached
+  form.appendChild(sc);
+  slot.appendChild(form);
+}
+(() => {
+  const box = document.getElementById('donate');
+  if (!box) return;
+  if (!('IntersectionObserver' in window)) { loadDonateButton(); return; }
+  new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadDonateButton(); }, { rootMargin: '300px' }).observe(box);
+})();

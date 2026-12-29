@@ -2,6 +2,11 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.37
+
+- **Donations:** a "Support Walking Project" section on the About page with the Razorpay donation button. It loads only when someone reaches that section.
+- The privacy policy now explains how donations are handled.
+
 ## v1.36
 
 - **"I'd walk this":** a hype button for streets in the walking feed, in place of "Same here". It shows on the street of the week, on street ratings and on posts about a street. The count belongs to the street, so it is the same everywhere that street appears.
