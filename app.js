@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.38';
+const SITE_VERSION = '1.39';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -12878,10 +12878,10 @@ function renderLeaderboardView() {
     <div id="lb-sponsor-slot">${lbSponsorHtml()}</div>
     <div id="lb-stats-slot">${lbStatsHtml()}</div>
     <div id="lb-me-slot">${lbMeHtml()}</div>
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start lg:grid-flow-dense">
+    <div class="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_auto_1fr] gap-5 items-start lg:grid-flow-dense">
       <div class="lg:col-span-5">${buildLeaderboardCardHtml()}</div>
-      <div class="lg:col-span-7 lg:row-span-3 space-y-5">
-        <div id="contributor-panel" class="scroll-mt-20">${contributorUid ? contributorPanelHtml() : ''}</div>
+      <div class="lg:col-span-7 lg:row-span-3 flex flex-col gap-5 min-w-0">
+        <div id="contributor-panel" class="scroll-mt-20 empty:hidden">${contributorUid ? contributorPanelHtml() : ''}</div>
         <div id="feed-slot">${feedHtml()}</div>
       </div>
       <div id="lb-champs-slot" class="lg:col-span-5">${lbChampionsHtml()}</div>
@@ -18200,15 +18200,45 @@ function lbMeHtml() {
       ? `${gap + 1} more ${gap + 1 === 1 ? unit[0] : unit[1]} to pass <span data-no-i18n>${escapeHtml(above.name)}</span>`
       : `${formatKm(gap + 100)} more to pass <span data-no-i18n>${escapeHtml(above.name)}</span>`;
   } else next = 'You are at the top. Keep going!';
-  return `<div class="rounded-2xl bg-white border-2 border-audit-ink px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <span class="w-12 h-12 rounded-full bg-audit-accent text-audit-ink flex items-center justify-center text-lg font-extrabold tabular-nums">#${row.rank}</span>
-        <div><div class="text-sm font-extrabold text-audit-ink">Your rank ${leaderboardPeriod === 'month' ? 'this month' : ''}</div><div class="text-xs text-audit-slate">${next}</div></div>
+  // Everything below the rank is all-time, whichever period the board shows
+  const all = computeLeaderboardRows().find(r => r.uid === me) || row;
+  const mine = allRatingsList().filter(r => r.uid === me);
+  const areas = new Set(mine.map(r => r.locality).filter(Boolean)).size;
+  const stats = [[all.roads, 'Streets'], [formatKm(all.meters), 'Walked and rated'], [all.junctions, 'Junctions'], [all.audits, 'Ratings'], [areas, 'Neighbourhoods']];
+  const goal = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000].find(n => n > all.audits);
+  const left = goal ? goal - all.audits : 0;
+  const crowns = lbChampionAreas(me);
+  const last = mine.reduce((m, r) => r.at > m ? r.at : m, '');
+  const pill = (icon, html) => `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/60 text-audit-ink text-xs font-bold max-w-full"><span aria-hidden="true">${icon}</span>${html}</span>`;
+  return `<section aria-label="Your rank" class="rounded-2xl bg-audit-accent text-audit-ink shadow-xs p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <span class="shrink-0 min-w-[3.5rem] h-14 px-2 rounded-2xl bg-audit-ink text-audit-accent flex items-center justify-center text-2xl font-extrabold tabular-nums">#${row.rank}</span>
+          <div class="min-w-0"><div class="text-xs font-bold">Your rank ${leaderboardPeriod === 'month' ? 'this month' : ''}</div>
+            <div class="text-base sm:text-lg font-extrabold truncate" data-no-i18n>${escapeHtml(row.name)}</div>
+            <div class="text-xs">${next}</div></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="openMyContributions()" class="px-3.5 py-2 rounded-xl bg-audit-ink text-white text-xs font-extrabold hover:bg-gray-800 transition">See my contributions</button>
+          <button type="button" onclick="shareMyRank()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-audit-ink text-xs font-extrabold hover:bg-white/80 transition"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5M5 13v6h14v-6"></path></svg><span>Share my rank</span></button>
+        </div>
       </div>
-      <div class="flex items-center gap-2 flex-wrap">${streakHtml}
-        <button type="button" onclick="shareMyRank()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-audit-ink text-audit-accent text-xs font-extrabold"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 7.5L12 3l4.5 4.5M5 13v6h14v-6"></path></svg><span>Share my rank</span></button>
-      </div>
-    </div>`;
+      <dl class="grid grid-cols-3 sm:grid-cols-5 gap-x-4 gap-y-3 border-t border-black/15 pt-4">${stats.map(([v, l]) => `<div class="flex flex-col-reverse justify-end min-w-0"><dt class="text-[11px] font-semibold leading-tight">${l}</dt><dd class="text-xl font-extrabold tabular-nums leading-tight">${v}</dd></div>`).join('')}</dl>
+      ${goal ? `<div><div class="flex items-baseline justify-between gap-2 text-xs"><span class="font-bold">${left === 1 ? `1 more rating to reach ${goal}` : `${left} more ratings to reach ${goal}`}</span><span class="font-bold tabular-nums">${all.audits} / ${goal}</span></div>
+        <div class="mt-1.5 h-2.5 rounded-full bg-black/15 overflow-hidden" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${all.audits}" aria-label="Next milestone"><div class="h-full rounded-full bg-audit-ink" style="width:${Math.max(3, Math.round(all.audits / goal * 100))}%"></div></div></div>` : ''}
+      <div class="flex flex-wrap gap-2">${streak >= 1 ? pill('🔥', `<span>${streak === 1 ? '1 week streak' : `${streak} week streak`}</span>`) : ''}
+        ${crowns.length ? pill('👑', `<span>Champion of</span><span class="truncate" data-no-i18n>${crowns.slice(0, 2).map(escapeHtml).join(', ')}${crowns.length > 2 ? ` +${crowns.length - 2}` : ''}</span>`) : ''}
+        ${last ? pill('📍', `<span>Last rated</span><span>${escapeHtml(feedAgo(last))}</span>`) : ''}</div>
+    </section>`;
+}
+// Neighbourhoods where this person has the most ratings, busiest first (the same rule as Neighbourhood champions)
+function lbChampionAreas(uid) {
+  return lbChampions().filter(r => r.uid === uid).map(r => r.name);
+}
+function openMyContributions() {
+  const me = currentUserId(); if (!me) return;
+  if (contributorUid === me) byId('contributor-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  else openContributor(me);
 }
 function shareMyRank() {
   const me = currentUserId(); if (!me) return;
@@ -18225,7 +18255,7 @@ function shareMyRank() {
   shareRating('native');
 }
 
-function lbChampionsHtml() {
+function lbChampions() {
   const by = new Map();
   allRatingsList().forEach(r => {
     if (!r.locality) return;
@@ -18233,10 +18263,13 @@ function lbChampionsHtml() {
     const g = by.get(r.locality); g.total += 1;
     if (r.uid && lbPublicName(r.uid)) g.users.set(r.uid, (g.users.get(r.uid) || 0) + 1);
   });
-  const rows = Array.from(by.entries()).map(([name, g]) => {
+  return Array.from(by.entries()).map(([name, g]) => {
     const top = Array.from(g.users.entries()).sort((a, b) => b[1] - a[1])[0];
     return { name, total: g.total, uid: top ? top[0] : null, count: top ? top[1] : 0 };
-  }).filter(r => r.uid).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)).slice(0, 12);
+  }).filter(r => r.uid).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+function lbChampionsHtml() {
+  const rows = lbChampions().slice(0, 12);
   if (!rows.length) return '';
   return `<div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-2">
       <div><span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Neighbourhood champions</span>
@@ -18558,12 +18591,13 @@ function feedStreetOfWeek() {
 function feedWeekHtml() {
   const w = feedStreetOfWeek();
   if (!w) return '';
-  const walk = feedWalkHtml(w.x.placeId);
-  return `<div class="rounded-xl bg-audit-ink text-white overflow-hidden"><button type="button" onclick="openPlace('road', '${escapeAttr(String(w.x.placeId))}')" class="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-800 transition">
-      <span class="min-w-0"><span class="block text-[11px] font-extrabold uppercase tracking-wider text-audit-accent">Street of the week</span>
-        <span class="block text-sm font-bold truncate" data-no-i18n>${escapeHtml(w.x.name)}${w.x.locality ? `, ${escapeHtml(w.x.locality)}` : ''}</span>
-        <span class="block text-[11px] text-gray-300">Best rated in the last 7 days</span></span>
-      <span class="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xl font-extrabold tabular-nums" style="color:${scoreToColorHex(w.score)}">${Math.round(w.score)}</span></button>${walk ? `<div class="px-4 pb-3 text-xs">${walk}</div>` : ''}</div>`;
+  const id = escapeAttr(String(w.x.placeId)), walk = feedWalkHtml(w.x.placeId);
+  return `<div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-amber-50 px-3.5 py-2.5">
+      <button type="button" onclick="openPlace('road', '${id}')" class="order-1 flex-1 min-w-[60%] sm:min-w-0 text-left">
+        <span class="block text-[11px] font-bold text-audit-slate">Street of the week</span>
+        <span class="block text-sm font-bold text-audit-ink truncate hover:underline" data-no-i18n>${escapeHtml(w.x.name)}${w.x.locality ? `, ${escapeHtml(w.x.locality)}` : ''}</span></button>
+      <span class="order-2 sm:order-3 shrink-0 text-xl font-extrabold tabular-nums" style="color:${scoreToColorHex(w.score)}">${Math.round(w.score)}</span>
+      ${walk ? `<span class="order-3 sm:order-2 text-xs">${walk}</span>` : ''}</div>`;
 }
 let feedAdmin = { reports: [], hidden: [], mutes: [], state: 'idle' };
 
@@ -18721,10 +18755,10 @@ function feedItemHtml(it) {
     </li>`;
 }
 // Like and Thanks, each with its count. They need the updated supabase-feed.sql.
-const FEED_KINDS = { like: { e: '❤️', label: 'Like' }, thanks: { e: '👏', label: 'Thanks' }, walk: { e: '👣', label: "I'd walk this" } };
+const FEED_KINDS = { like: { e: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 20.5S3.5 15.6 3.5 9.3A4.8 4.8 0 0 1 12 6.4a4.8 4.8 0 0 1 8.5 2.9c0 6.3-8.5 11.2-8.5 11.2z"></path></svg>', on: '❤️', label: 'Like', small: true }, thanks: { e: '👏', label: 'Thanks', small: true }, walk: { e: '👣', label: "I'd walk this" } };
 function feedReactBtn(key, kind, d) {
   const me = currentUserId(), set = feedReactions.get(key)?.[kind], n = set?.size || 0, on = Boolean(me && set?.has(me));
-  return `<button type="button" onclick="toggleFeedReaction('${escapeAttr(key)}', '${kind}')" aria-pressed="${on}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${on ? 'bg-audit-accent text-audit-ink' : 'bg-gray-100 text-audit-slate hover:bg-gray-200'} font-bold"><span aria-hidden="true">${d.e}</span><span>${d.label}</span>${n ? `<span class="tabular-nums">${n}</span>` : ''}</button>`;
+  return `<button type="button" onclick="toggleFeedReaction('${escapeAttr(key)}', '${kind}')" aria-pressed="${on}"${d.small ? ` title="${d.label}"` : ''} class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full ${on ? 'bg-audit-accent text-audit-ink' : 'bg-gray-100 text-audit-slate hover:bg-gray-200'} font-bold"><span aria-hidden="true">${on && d.on ? d.on : d.e}</span><span${d.small ? ' class="sr-only"' : ''}>${d.label}</span>${n ? `<span class="tabular-nums">${n}</span>` : ''}</button>`;
 }
 // "I'd walk this": hype for a street. It belongs to the street, so every post and rating about it shows the same count.
 // Saved as a like on the key rating:walk:<road id>, which the feed's existing SQL already accepts.
@@ -18794,23 +18828,29 @@ function feedPlaceOptions() {
 function feedStartersHtml() {
   return `<div role="group" aria-label="What is it about?" class="flex flex-wrap gap-1.5">${FEED_TAGS.map(t => `<button type="button" aria-pressed="${feedTag === t.e}" onclick="pickFeedTag('${t.e}')" class="px-2.5 py-1.5 rounded-full border text-xs font-bold transition ${feedTag === t.e ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-ink border-gray-300 hover:border-audit-ink'}"><span aria-hidden="true">${t.e} </span><span>${t.label}</span></button>`).join('')}</div>`;
 }
+// One line until someone wants to write; then the starters, the place and the rules
+let feedComposeOpen = false;
+function openFeedCompose() {
+  if (!isSignedIn()) { accountAuthTab = 'signin'; switchView('account'); return; }
+  feedComposeOpen = true; refreshFeed(); byId('feed-text')?.focus();
+}
+function closeFeedCompose() { feedComposeOpen = false; feedDraft = ''; feedTag = ''; feedPlace = ''; refreshFeed(); }
 function feedComposeHtml() {
-  if (!isSignedIn()) return `${feedState === 'missing' ? '' : feedStartersHtml()}<div class="rounded-xl bg-gray-50 px-3.5 py-3 text-xs text-audit-slate"><button type="button" onclick="accountAuthTab = 'signin'; switchView('account')" class="font-bold text-audit-ink underline">Sign in</button> to post about a walk, a fix you spotted or a problem on your street.</div>`;
   if (feedState === 'missing') return '';
+  if (!isSignedIn() || !(feedComposeOpen || feedDraft)) return `<button type="button" id="feed-open" onclick="openFeedCompose()" class="w-full flex items-center justify-between gap-3 rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-left text-sm text-audit-muted hover:border-audit-ink transition"><span>What did you notice on your walk?</span><span class="shrink-0 text-xs font-extrabold text-audit-ink">${isSignedIn() ? 'Post' : 'Sign in to post'}</span></button>`;
   const opts = feedPlaceOptions();
-  return `<form onsubmit="submitFeedPost(event)" class="space-y-2">
-      <textarea id="feed-text" maxlength="${FEED_MAX - 3}" rows="2" aria-label="What did you notice on your walk?" placeholder="${(FEED_TAGS.find(t => t.e === feedTag) || {}).hint || 'What did you notice on your walk?'}" oninput="updateFeedCount()"
+  return `<form onsubmit="submitFeedPost(event)" class="space-y-2.5">
+      <textarea id="feed-text" maxlength="${FEED_MAX - 3}" rows="3" aria-label="What did you notice on your walk?" placeholder="${(FEED_TAGS.find(t => t.e === feedTag) || {}).hint || 'What did you notice on your walk?'}" oninput="updateFeedCount()"
         class="w-full rounded-xl border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-audit-ink placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-audit-accent resize-y">${escapeHtml(feedDraft)}</textarea>
       ${feedStartersHtml()}
-      <div class="flex flex-wrap items-center gap-2 justify-between">
-        <select id="feed-place" onchange="feedPlace = this.value" class="min-w-0 max-w-[60%] rounded-xl border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-audit-ink">
+      ${opts.length ? `<select id="feed-place" onchange="feedPlace = this.value" aria-label="Which place is it about?" class="w-full sm:w-auto sm:max-w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs text-audit-ink">
           <option value="">Not about a place</option>
           ${opts.map(o => `<option value="${escapeAttr(o.value)}"${o.value === feedPlace ? ' selected' : ''} data-no-i18n>${escapeHtml(o.label)}</option>`).join('')}
-        </select>
-        <div class="flex items-center gap-2"><span id="feed-count" class="text-[11px] text-audit-muted tabular-nums">${feedDraft.length} / ${FEED_MAX}</span>
-          <button id="feed-post-btn" type="submit" class="px-4 py-1.5 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold disabled:opacity-50">Post</button></div>
-      </div>
+        </select>` : ''}
       <p class="text-[11px] text-audit-muted">Posts are public, with your username. No links, no personal details about others, nothing offensive.</p>
+      <div class="flex items-center justify-end gap-2"><span id="feed-count" class="mr-auto text-[11px] text-audit-muted tabular-nums">${feedDraft.length} / ${FEED_MAX}</span>
+        <button type="button" onclick="closeFeedCompose()" class="px-3 py-2 rounded-xl text-xs font-bold text-audit-slate hover:bg-gray-100">Cancel</button>
+        <button id="feed-post-btn" type="submit" class="px-4 py-2 rounded-xl bg-audit-accent text-audit-ink text-xs font-extrabold disabled:opacity-50">Post</button></div>
     </form>`;
 }
 function updateFeedCount() {
@@ -18832,16 +18872,15 @@ function feedHtml() {
   const note = feedState === 'missing' && isAdminUser() ? '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">Posting is off until <strong>supabase-feed.sql</strong> is run in Supabase. Automatic updates still show.</div>'
     : feedState === 'ok' && !feedExtras && isAdminUser() ? '<div class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">Likes, thanks and replies are off until the updated <strong>supabase-feed.sql</strong> is run in Supabase.</div>' : '';
   return `<div class="bg-white rounded-2xl border border-audit-line shadow-xs p-4 sm:p-5 space-y-3">
-      <div class="flex items-center justify-between gap-2"><div><span class="text-[11px] font-extrabold uppercase tracking-wider text-audit-muted">Walking feed</span>
-        <h3 class="text-sm sm:text-base font-bold text-audit-ink">What people are seeing on Mumbai's streets</h3></div>
-        <button type="button" onclick="loadFeed()" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[11px] font-bold text-audit-ink">Refresh</button></div>
+      <div class="flex items-center justify-between gap-2"><h3 class="text-sm sm:text-base font-bold text-audit-ink">Walking feed</h3>
+        <button type="button" onclick="loadFeed()" aria-label="Refresh" title="Refresh" class="w-8 h-8 -my-1 rounded-full text-audit-slate hover:bg-gray-100 flex items-center justify-center"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"></path><path d="M20 5v6h-6"></path></svg></button></div>
       ${note}
-      ${feedWeekHtml()}
       ${feedComposeHtml()}
-      ${everything.length ? `<div role="group" aria-label="Show in the feed" class="flex rounded-xl bg-gray-100 p-1 border border-audit-line">${tabs.map(([id, l]) => `<button type="button" aria-pressed="${feedFilter === id}" onclick="setFeedFilter('${id}')" class="flex-1 px-2 py-1.5 rounded-lg text-xs whitespace-nowrap transition ${feedFilter === id ? 'bg-audit-accent text-audit-ink font-extrabold' : 'text-audit-slate font-semibold hover:bg-white/70'}">${l}</button>`).join('')}</div>` : ''}
+      ${everything.length ? `<div role="group" aria-label="Show in the feed" class="flex gap-5 border-b border-audit-line">${tabs.map(([id, l]) => `<button type="button" aria-pressed="${feedFilter === id}" onclick="setFeedFilter('${id}')" class="-mb-px py-2 border-b-2 text-xs whitespace-nowrap transition ${feedFilter === id ? 'border-audit-ink text-audit-ink font-extrabold' : 'border-transparent text-audit-muted font-semibold hover:text-audit-ink'}">${l}</button>`).join('')}</div>` : ''}
+      ${feedFilter === 'all' ? feedWeekHtml() : ''}
       ${feedState === 'loading' && !feedPosts.length ? '<div class="py-4 flex items-center justify-center gap-2 text-xs text-audit-muted"><span class="sw-spinner"></span>Loading…</div>' : ''}
-      ${shown.length ? `<div id="feed-scroll" class="relative max-h-[48rem] overflow-y-auto overscroll-contain -mx-1 px-1 rounded-xl border border-gray-100">
-          <ul class="divide-y divide-gray-100 px-2">${shown.map(feedItemHtml).join('')}</ul>
+      ${shown.length ? `<div id="feed-scroll" class="relative max-h-[48rem] overflow-y-auto overscroll-contain">
+          <ul class="divide-y divide-gray-100">${shown.map(feedItemHtml).join('')}</ul>
           ${items.length > shown.length ? `<div class="p-2"><button type="button" onclick="feedShowCount += 25; refreshFeed()" class="w-full py-2 rounded-xl bg-gray-50 hover:bg-gray-100 text-xs font-bold text-audit-ink">Show older</button></div>` : ''}
         </div>` : '<div class="py-4 text-center text-xs text-audit-muted">' + empty + '</div>'}
     </div>`;
@@ -18860,7 +18899,7 @@ async function submitFeedPost(e) {
   try {
     const { error } = await supabaseClient.from('feed_posts').insert({ body, place_kind: place ? place.kind : null, place_id: place ? place.id : null, place_name: place ? place.name.slice(0, 120) : null });
     if (error) throw error;
-    feedPlace = ''; feedDraft = ''; feedTag = '';
+    feedPlace = ''; feedDraft = ''; feedTag = ''; feedComposeOpen = false;
     showToast('Posted.', 'success');
     await loadFeed();
   } catch (err) {

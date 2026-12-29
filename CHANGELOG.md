@@ -2,6 +2,12 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v1.39
+
+- **Simpler walking feed:** the posting box is one line until you tap it; the starters, place and posting rules appear when you write. Filters are plain tabs, the street of the week is one slim row, and Like and Thanks show as icons with a count.
+- **Your rank card:** now yellow, with your streets, distance, junctions, ratings and neighbourhoods, progress to the next milestone, streak, the areas you lead, and a link to your contributions.
+- **Leaderboard page on computers:** the feed lines up with the rankings beside it, and the empty gap under the rankings is gone.
+
 ## v1.38
 
 - **Donate in the menu:** opens the About page at the donation button.
