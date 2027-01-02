@@ -520,6 +520,7 @@
     #flag-modal,
     #other-side-modal,
     #rate-kind-modal,
+    #part-pick-modal,
     #submit-success-modal,
     #welcome-modal {
       z-index: 4000 !important;
@@ -1094,7 +1095,7 @@
     }
 
   </style>
-  <link rel="stylesheet" href="tailwind.css?v=20270102a" />
+  <link rel="stylesheet" href="tailwind.css?v=20270102b" />
 </head>
 <body class="overflow-hidden bg-audit-canvas text-audit-ink antialiased selection:bg-audit-accent selection:text-audit-ink">
   <!-- Mobile Pull-to-Reload Indicator -->
@@ -2448,7 +2449,7 @@
           <span id="audit-footer-status-dot" data-supabase-status-dot class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
           <span id="audit-footer-status-label" data-supabase-status-label>Checking connection...</span>
           <span aria-hidden="true">·</span>
-          <button type="button" onclick="switchView('about')" class="font-bold text-audit-slate hover:text-audit-ink tabular-nums" title="Website version" data-no-i18n><span data-site-version>v2.0</span></button>
+          <button type="button" onclick="switchView('about')" class="font-bold text-audit-slate hover:text-audit-ink tabular-nums" title="Website version" data-no-i18n><span data-site-version>v2.01</span></button>
         </span>
         <a href="mailto:info@walkingproject.org"
           class="justify-self-end px-1 sm:px-3 py-1.5 rounded-lg text-xs font-bold text-audit-ink underline hover:text-audit-slate transition whitespace-nowrap">
@@ -2562,6 +2563,23 @@
     </div>
   </div>
 
+  <!-- "Rate this road" on a long road: which part? Filled in by renderPartPick() -->
+  <div id="part-pick-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="part-pick-title" onclick="if (event.target === this) closePartPicker()">
+    <div class="relative w-full max-w-md max-h-[94vh] overflow-y-auto rounded-3xl bg-white shadow-2xl p-5 space-y-3">
+      <button type="button" onclick="closePartPicker()" aria-label="Close" class="absolute top-3 right-3 w-9 h-9 rounded-full text-audit-slate hover:bg-gray-100 text-lg font-bold">✕</button>
+      <div class="pr-9"><h2 id="part-pick-title" class="text-lg font-extrabold text-audit-ink">Which part did you walk?</h2>
+        <div id="part-pick-road" class="text-xs text-audit-muted truncate"></div></div>
+      <div id="part-pick-map" class="relative z-0 w-full h-64 rounded-2xl border border-audit-line bg-gray-100 overflow-hidden"></div>
+      <p class="text-xs text-audit-slate">Tap a part to choose it. Tap the next one to add it.</p>
+      <div id="part-pick-chips" class="flex flex-wrap gap-1.5" role="group" aria-label="Parts of the road"></div>
+      <p id="part-pick-note" class="text-xs font-semibold text-audit-ink" role="status"></p>
+      <div class="space-y-2">
+        <button id="part-pick-go" type="button" onclick="confirmPartPick(false)" class="w-full px-4 py-3 rounded-xl bg-audit-accent text-audit-ink text-sm font-extrabold hover:bg-audit-accentHover"></button>
+        <button id="part-pick-all" type="button" onclick="confirmPartPick(true)" class="w-full px-4 py-2.5 rounded-xl bg-gray-100 text-audit-ink text-xs font-bold hover:bg-gray-200"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- After the ratings of one footpath: also rate the opposite one before submitting? -->
   <div id="other-side-modal" class="hidden fixed inset-0 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="other-side-modal-title">
     <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl p-6 space-y-4 text-center">
@@ -2646,8 +2664,8 @@
     </form>
   </div>
 
-  <script src="i18n.js?v=20270102a"></script>
-  <script src="app.js?v=20270102a"></script>
+  <script src="i18n.js?v=20270102b"></script>
+  <script src="app.js?v=20270102b"></script>
   <div id="account-drawer-wrap" class="hidden" aria-hidden="true">
     <div id="account-drawer-backdrop" onclick="closeAccountDrawer()"></div>
     <aside id="account-drawer" role="dialog" aria-modal="true" aria-label="Account and menu">
@@ -2677,7 +2695,7 @@
       <div id="lang-menu" role="radiogroup" aria-label="Language / भाषा" data-no-i18n></div>
       <p data-lang-beta data-no-i18n class="px-4 mt-1.5 text-[11px] leading-snug text-audit-muted"></p>
       <div id="account-drawer-foot" class="mt-auto px-4 pt-4"></div>
-      <div class="px-4 pb-4 pt-2 text-[11px] text-audit-muted text-center" data-no-i18n>Mumbai State of Walking · <span data-site-version>v2.0</span></div>
+      <div class="px-4 pb-4 pt-2 text-[11px] text-audit-muted text-center" data-no-i18n>Mumbai State of Walking · <span data-site-version>v2.01</span></div>
     </aside>
   </div>
   <div id="lang-prompt" class="hidden fixed inset-0 z-[4100] bg-black/50 flex items-end sm:items-center justify-center p-3" onclick="if (event.target === this) chooseAccountLang(sowI18n.lang)" role="dialog" aria-modal="true" aria-labelledby="lang-prompt-title">

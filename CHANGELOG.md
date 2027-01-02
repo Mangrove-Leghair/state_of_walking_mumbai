@@ -2,6 +2,10 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v2.01
+
+- **Rate part of a road:** on roads over 200 m, "Rate this road" now asks which part was walked. A small map shows the road in pieces of up to 150 m, starting on the most faded one. The whole road can still be rated, with how much it counts shown on the button.
+
 ## v2.0
 
 - **Faded and solid roads:** colour still shows the score, and how solid the line is shows how sure we are. A long rating leaves a road faded; it turns solid as more people rate the same spot. This replaces the dashed lines.

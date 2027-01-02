@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '2.0';
+const SITE_VERSION = '2.01';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -3747,7 +3747,14 @@ function buildRatingSessionForSegment(seg, bypassPicker, locked = false) {
   });
 }
 
-function addRatingForRoadFromInspector(segId) {
+function addRatingForRoadFromInspector(segId, near = null) {
+  const seg = (allSegments || []).find(s => s.id === segId);
+  if (!seg) return;
+  if (openPartPicker(seg, near)) return;   // long roads: ask which part first
+  startRoadRating(segId, null);
+}
+// route: just the part that was picked; null for the whole road
+function startRoadRating(segId, route) {
   if (typeof setRateKind === 'function') setRateKind('street');
   try {
     const seg = (allSegments || []).find(s => s.id === segId);
@@ -3759,6 +3766,7 @@ function addRatingForRoadFromInspector(segId) {
     roadSourceMode = 'existing';
     showExistingPicker = false;
     currentSession = buildRatingSessionForSegment(seg, true, true);
+    if (Array.isArray(route) && route.length >= 2) { currentSession.pathCoords = route; currentSession.startCoord = route[0]; currentSession.stopCoord = route[route.length - 1]; }
 
     hideSubmitFeedbackCard();
     appMode = 'audit';
@@ -19386,7 +19394,7 @@ function ratedThingAt(lat, lng) {
   });
   return seg ? { seg } : {};
 }
-function startRatingExisting(kind, id) {
+function startRatingExisting(kind, id, lat, lng) {
   leafletMap?.closePopup();
   const busy = hasUnsavedAuditChanges() || (rateKind === 'junction' && jnDirty) || Boolean(currentSession?.isEditingSavedEntry);
   if (busy) {
@@ -19395,7 +19403,7 @@ function startRatingExisting(kind, id) {
     return;
   }
   if (kind === 'junction') rateExistingJunction(Number(id));
-  else addRatingForRoadFromInspector(String(id));
+  else addRatingForRoadFromInspector(String(id), Number.isFinite(lat) ? { lat, lng } : null);
 }
 
 function offerRatingAt(latlng) {
@@ -19410,7 +19418,7 @@ function offerRatingAt(latlng) {
     </button>`;
   const streetIcon = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3L5 21M16 3l3 18M12 4v3M12 10.5v3M12 17v3"></path></svg>';
   const jnIcon = '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18M3 12h18"></path><circle cx="12" cy="12" r="3.2" fill="#FDC700" stroke="currentColor"></circle></svg>';
-  const optExisting = (kind, id, icon, title, sub) => `<button type="button" onclick="startRatingExisting('${kind}', '${escapeAttr(String(id))}')" class="spot-opt group w-full flex items-center gap-3 text-left rounded-xl border-2 border-audit-ink bg-audit-accent/15 px-3 py-2.5 hover:bg-audit-accent/30 transition">
+  const optExisting = (kind, id, icon, title, sub) => `<button type="button" onclick="startRatingExisting('${kind}', '${escapeAttr(String(id))}', ${lat}, ${lng})" class="spot-opt group w-full flex items-center gap-3 text-left rounded-xl border-2 border-audit-ink bg-audit-accent/15 px-3 py-2.5 hover:bg-audit-accent/30 transition">
       <span class="w-9 h-9 rounded-xl bg-audit-ink text-audit-accent flex items-center justify-center shrink-0">${icon}</span>
       <span class="min-w-0 flex-1"><span class="block text-[13px] leading-5 font-extrabold text-audit-ink truncate">${title}</span><span class="block text-[11px] leading-4 text-audit-muted">${sub}</span></span>
       <svg class="w-4 h-4 text-audit-ink shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
@@ -19423,7 +19431,7 @@ function offerRatingAt(latlng) {
       </div>
       <div class="mt-3 space-y-2">
         ${hit.junction ? optExisting('junction', hit.junction.junctionId, jnIcon, `<span data-no-i18n>${escapeHtml(hit.junction.name)}</span>`, 'Rate this junction') : ''}
-        ${hit.seg ? optExisting('street', hit.seg.id, streetIcon, `<span data-no-i18n>${escapeHtml(hit.seg.roadName)}</span>`, 'Rate this stretch, as it is on the map') : ''}
+        ${hit.seg ? optExisting('street', hit.seg.id, streetIcon, `<span data-no-i18n>${escapeHtml(hit.seg.roadName)}</span>`, 'Rate this street, or the part you walked') : ''}
         ${opt('street', streetIcon, hit.seg ? 'A different stretch starting here' : 'A street starting here', 'This is your start point; then tap where you stopped.')}
         ${hit.junction ? '' : opt('junction', jnIcon, 'A junction here', 'The junction pin goes on this spot.')}
       </div>
@@ -19470,6 +19478,118 @@ function startRatingAt(kind, lat, lng) {
     }, 350);
   }
 }
+
+// ---------- "Rate this road": which part? (v2.01) ----------
+// Roads over PART_PICK_MIN_M are cut into pieces of up to 150 m, since a rating that short counts fully.
+const PART_PICK_MIN_M = 200;
+let partPick = null;   // { seg, pieces, from, to }
+let partPickMap = null, partPickLayer = null;
+function roadPieces(seg) {
+  const me = currentUserId();
+  const parts = (seg.parts || []).filter(p => Array.isArray(p.latlngs) && p.latlngs.length >= 2).map(p => ({ p, xy: p.latlngs.map(toXY) }));
+  return segmentLines(seg).flatMap((line, li) => {
+    const pts = densifyRoute(line, 5), len = computePathLengthMeters(line) || 0;
+    if (pts.length < 2 || len < ROAD_PART_MIN_M) return [];
+    const n = Math.min(pts.length - 1, Math.max(1, Math.ceil(len / HOTSPOT_FULL_M)));
+    return Array.from({ length: n }, (_, k) => {
+      const xy = pts.slice(Math.round(k * (pts.length - 1) / n), Math.round((k + 1) * (pts.length - 1) / n) + 1);
+      const mid = xy[Math.floor(xy.length / 2)];
+      const part = parts.slice().sort((a, b) => distToLineXY(mid, a.xy) - distToLineXY(mid, b.xy))[0]?.p || null;
+      const mine = Boolean(me && part && !part.stale && (part.covers || []).some(c => String(seg.submissions?.[c]?.userId || '') === me));
+      return { li, xy, pts: xy.map(fromXY), part, mine, certainty: part && !part.stale ? (part.certainty || 0) : 0 };
+    });
+  });
+}
+function openPartPicker(seg, near) {
+  const box = byId('part-pick-modal');
+  if (!box || (seg.lengthMeters || 0) <= PART_PICK_MIN_M) return false;
+  const pieces = roadPieces(seg);
+  if (pieces.length < 2) return false;
+  // Pressed on the map: that piece. Otherwise the most faded one, before any this person has rated.
+  const at = near && Number.isFinite(near.lat) ? toXY(near) : null;
+  const best = pieces.map((p, i) => ({ i, d: at ? distToLineXY(at, p.xy) : 0, mine: p.mine ? 1 : 0, c: p.certainty }))
+    .sort((a, b) => a.d - b.d || a.mine - b.mine || a.c - b.c || a.i - b.i)[0].i;
+  partPick = { seg, pieces, from: best, to: best };
+  box.classList.remove('hidden');
+  setElText('part-pick-road', seg.roadName);
+  renderPartPick(true);
+  byId('part-pick-go')?.focus();
+  return true;
+}
+function closePartPicker() {
+  byId('part-pick-modal')?.classList.add('hidden');
+  if (partPickMap) { try { partPickMap.remove(); } catch (_) {} }
+  partPickMap = null; partPickLayer = null; partPick = null;
+}
+// The first tap replaces the suggested piece. After that, a piece next to the choice is added, and any other starts over
+function tapPartPiece(i) {
+  if (!partPick || !partPick.pieces[i]) return;
+  const { from, to, pieces } = partPick;
+  const joins = partPick.touched && (i === from - 1 || i === to + 1) && pieces[i].li === pieces[from].li;
+  if (joins) { partPick.from = Math.min(from, i); partPick.to = Math.max(to, i); }
+  else { partPick.from = i; partPick.to = i; }
+  partPick.touched = true;
+  renderPartPick(false);
+}
+function partPickRoute() {
+  const out = [];
+  partPick.pieces.slice(partPick.from, partPick.to + 1).forEach((p, k) => out.push(...(k ? p.pts.slice(1) : p.pts)));
+  // keep only the points that shape the line
+  const xy = out.map(toXY), keep = [0];
+  for (let i = 1; i < out.length - 1; i++) { const a = keep[keep.length - 1]; for (let j = a + 1; j <= i; j++) if (distToLineXY(xy[j], [xy[a], xy[i + 1]]) > 1) { keep.push(i); break; } }
+  keep.push(out.length - 1);
+  return keep.map(i => out[i]);
+}
+function countsPct(m) { return Math.round(Math.min(1, HOTSPOT_FULL_M / Math.max(1, m)) * 100); }
+function renderPartPick(fit) {
+  if (!partPick) return;
+  const { seg, pieces, from, to } = partPick, sel = i => i >= from && i <= to;
+  const m = Math.round(computePathLengthMeters(partPickRoute()) || 0);
+  const chips = byId('part-pick-chips');
+  if (chips) chips.innerHTML = pieces.map((p, i) => `<button type="button" onclick="tapPartPiece(${i})" aria-pressed="${sel(i)}" aria-label="Part ${i + 1}" class="w-9 h-9 rounded-full text-xs font-extrabold tabular-nums border-2 transition ${sel(i) ? 'bg-audit-ink text-audit-accent border-audit-ink' : 'bg-white text-audit-ink border-gray-300 hover:border-audit-ink'}">${i + 1}</button>`).join('');
+  const allMine = pieces.slice(from, to + 1).every(p => p.mine);
+  const note = byId('part-pick-note');
+  if (note) note.innerHTML = allMine ? '<span>You have rated this part before. A new rating updates your score here, but only another person makes it more solid.</span>'
+    : m > HOTSPOT_FULL_M + 5 ? '<span>Shorter parts count for more.</span>' : '<span>Short enough to count fully.</span>';
+  const go = byId('part-pick-go');
+  if (go) go.innerHTML = `<span>Rate this part</span> <span class="font-semibold">(${m} m, counts ${countsPct(m)}%)</span>`;
+  const all = byId('part-pick-all');
+  if (all) all.innerHTML = `<span>Rate the whole road</span> <span class="font-semibold">(${seg.lengthMeters} m, counts ${countsPct(seg.lengthMeters)}%)</span>`;
+  if (all) all.classList.toggle('hidden', to - from + 1 === pieces.length);   // same thing as the button above it
+  const el = byId('part-pick-map');
+  if (!window.L || !el) return;
+  try {
+    if (!partPickMap) {
+      partPickMap = window.L.map(el, { zoomControl: false, attributionControl: true, maxZoom: MAP_MAX_ZOOM, zoomSnap: 0.1, zoomAnimation: false });
+      window.L.tileLayer(TILE_CONFIGS.street.url, baseTileOptions(TILE_CONFIGS.street)).addTo(partPickMap);
+      partPickLayer = window.L.layerGroup().addTo(partPickMap);
+      partPickMap.setView([pieces[0].pts[0].lat, pieces[0].pts[0].lng], 16);
+    }
+    partPickMap.invalidateSize();
+    if (fit) partPickMap.fitBounds(window.L.latLngBounds(pieces.flatMap(p => p.pts.map(q => [q.lat, q.lng]))), { paddingTopLeft: [26, 34], paddingBottomRight: [36, 26], animate: false });
+    partPickLayer.clearLayers();
+    const ll = p => p.pts.map(q => [q.lat, q.lng]);
+    const line = (p, o) => window.L.polyline(ll(p), { lineCap: 'butt', lineJoin: 'round', interactive: false, ...o }).addTo(partPickLayer);
+    pieces.forEach((p, i) => { if (sel(i)) line(p, { color: '#14181F', weight: 18, opacity: 1, lineCap: 'round' }); });
+    pieces.forEach(p => line(p, { color: '#FFFFFF', weight: 12, opacity: 1 }));
+    pieces.forEach((p, i) => {
+      const stale = !p.part || p.part.stale;
+      line(p, { color: stale ? '#9CA3AF' : scoreToColorHex(p.part.median), weight: 8, opacity: stale ? 0.75 : certaintyOpacity(p.certainty) });
+      window.L.polyline(ll(p), { color: '#000', weight: 34, opacity: 0, interactive: true }).on('click', () => tapPartPiece(i)).addTo(partPickLayer);
+      const mid = p.pts[Math.floor(p.pts.length / 2)];
+      window.L.marker([mid.lat, mid.lng], { keyboard: false, icon: window.L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [-7, 25],
+        html: `<span data-no-i18n style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;font:800 11px/1 inherit;background:${sel(i) ? '#14181F' : '#fff'};color:${sel(i) ? '#FDC700' : '#14181F'};box-shadow:0 0 0 1.5px #14181F">${i + 1}</span>` }) })
+        .on('click', () => tapPartPiece(i)).addTo(partPickLayer);
+    });
+  } catch (_) { /* the numbered buttons still work without the map */ }
+}
+function confirmPartPick(whole) {
+  if (!partPick) return;
+  const id = partPick.seg.id, route = whole ? null : partPickRoute();
+  closePartPicker();
+  startRoadRating(id, route);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && partPick) closePartPicker(); });
 
 // ---------- Donation button on the About page (Razorpay) ----------
 // Loaded only when the section scrolls near, so nobody else contacts Razorpay.
