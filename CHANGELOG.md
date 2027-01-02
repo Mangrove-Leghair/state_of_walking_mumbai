@@ -2,6 +2,14 @@
 
 The version is shown in the site's footer. Small updates add 0.01, larger updates 0.1, major updates 1. See "Versions" in the README.
 
+## v2.0
+
+- **Faded and solid roads:** colour still shows the score, and how solid the line is shows how sure we are. A long rating leaves a road faded; it turns solid as more people rate the same spot. This replaces the dashed lines.
+- **New scoring:** every rating that covers a part of a road counts there. Ratings up to 150 m count fully and longer ones less. Each person counts once per part, and ratings over a year old count less. A road's score is the average of its parts, by length. Before, it was the median of all its ratings.
+- **Tracing over a rated road:** the form now invites people to add their rating to that road, for just the stretch they traced. They can still say it is a different road, or keep only the new part.
+- The About page explains the new scoring with an example.
+- **To go back:** v1.39 is commit `658c82d`. Nothing in the database changes, so going back loses nothing.
+
 ## v1.39
 
 - **Simpler walking feed:** the posting box is one line until you tap it; the starters, place and posting rules appear when you write. Filters are plain tabs, the street of the week is one slim row, and Like and Thanks show as icons with a count.

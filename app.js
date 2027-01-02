@@ -1,6 +1,6 @@
 // Website version. Small updates add 0.01 (1.01), larger updates 0.1 (1.1), major updates 1 (2.0).
 // Change it with each release and add a line to CHANGELOG.md.
-const SITE_VERSION = '1.39';
+const SITE_VERSION = '2.0';
 function showSiteVersion() { document.querySelectorAll('[data-site-version]').forEach(el => { el.textContent = 'v' + SITE_VERSION; }); }
 document.addEventListener('DOMContentLoaded', showSiteVersion);
 
@@ -2061,15 +2061,6 @@ function renderScoreDemo(randomise = false) {
       </span>
     </div>`;
 
-  // Median: this audit plus two others on the same road
-  const med = byId('score-demo-median');
-  if (med && score !== null) {
-    const others = [Math.max(0, Math.min(100, Math.round(score - 9.5))), Math.max(0, Math.min(100, Math.round(score + 14)))];
-    const all = [score, ...others].sort((a, b) => a - b);
-    med.innerHTML = `If two more people audit the same road and score it ${others[0].toFixed(1)} and ${others[1].toFixed(1)},
-      the map shows the middle value: <strong class="text-audit-ink">${all.map(v => v.toFixed(1)).join(', ')} → ${all[1].toFixed(1)}</strong>.
-      The median keeps one unusually high or low audit from pulling the road's score.`;
-  }
 }
 
 function populateWeightsModalBreakdown() {
@@ -3032,6 +3023,7 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
       reviewerName: getEffectiveReviewerName(normalizedSub.reviewerName),
       userId: normalizedSub.userId || null,
       score,
+      routeMeters: Math.round(computePathLengthMeters(pts) || 0),
       paramScores: { ...normalizedSub.scores },
       paramNotes: { ...normalizedSub.notes }
     };
@@ -3065,16 +3057,21 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
       const parts = computeRoadParts([mainDrawn, ...geom.extras], routes, group.submissions.map(isRatingCurrent)).map(part => {
         const allRecs = part.covers.map(i => group.submissions[i]).filter(Boolean);
         const recs = allRecs.filter(isRatingCurrent);
+        const sides = partSideMedians(part, recs);
         const slotMedians = {};
-        TIMING_SLOTS.forEach(slot => {
-          slotMedians[slot.id] = computeMedian(recs.filter(r => r.slotId === slot.id).map(r => r.score).filter(v => hasRecordedScore(v)));
-        });
+        TIMING_SLOTS.forEach(slot => { slotMedians[slot.id] = partBlend(part, recs.filter(r => r.slotId === slot.id)).score; });
+        const paramMedians = {};
+        PARAMETERS.forEach(p => { paramMedians[p.id] = partBlend(part, recs, r => r.paramScores?.[p.id]).score; });
+        const blend = partBlend(part, recs);
         return {
           ...part,
-          ...partSideMedians(part, recs),
+          ...sides,
           ratingCount: recs.length,
-          median: computeMedian(recs.map(r => r.score).filter(v => hasRecordedScore(v))),
+          peopleCount: blend.people,
+          certainty: blend.certainty,
+          median: blend.score,
           slotMedians,
+          paramMedians,
           lastRatedDate: newestDate(allRecs),
           stale: recs.length === 0,
           faded: recs.length > 0 && recs.every(r => ratingAgeDays(r) > RATING_FADE_DAYS)
@@ -3087,6 +3084,66 @@ function rebuildSegmentsFromSubmissions(submissionsList) {
 // Footpath quality by side for one part of a road. Sides are relative to the way the part's
 // line runs: left and right. A rating of one footpath counts for its side; a rating of the
 // whole road (both sides similar) counts for both.
+// ---- v2.0 "hotspot" scoring ----
+// Every rating that covers a part of a road counts towards it. A rating of a short stretch counts
+// fully; the longer the stretch, the less it says about any one spot, so the less it counts.
+// Ratings over a year old count less and less until they stop counting at two years.
+// One person counts once per part, however often they rate it, so certainty needs different people.
+const HOTSPOT_FULL_M = 150;
+const HOTSPOT_OLD_SHARE = 0.25;
+function ratingWeight(rec) {
+  const len = Number(rec?.routeMeters) || 0;
+  const reach = len > HOTSPOT_FULL_M ? HOTSPOT_FULL_M / len : 1;
+  const over = Math.min(1, Math.max(0, (ratingAgeDays(rec) - RATING_FADE_DAYS) / (RATING_MAX_AGE_DAYS - RATING_FADE_DAYS)));
+  return reach * (1 - over * (1 - HOTSPOT_OLD_SHARE));
+}
+function ratingPerson(rec) {
+  if (rec.userId) return 'u:' + rec.userId;
+  const n = String(rec.reviewerName || '').trim().toLowerCase();
+  return n && n !== 'anonymous' ? 'n:' + n : 'r:' + rec.submissionId;
+}
+// { score, certainty (people's weights added up), people }
+function blendRatings(recs, valueOf = r => r.score) {
+  const by = new Map();
+  (recs || []).forEach(r => {
+    const v = valueOf(r); if (!hasRecordedScore(v)) return;
+    const w = ratingWeight(r), k = ratingPerson(r), p = by.get(k) || { sum: 0, w: 0, max: 0 };
+    p.sum += Number(v) * w; p.w += w; p.max = Math.max(p.max, w); by.set(k, p);
+  });
+  let sum = 0, total = 0;
+  by.forEach(p => { sum += (p.sum / p.w) * p.max; total += p.max; });
+  return { score: total > 0 ? Math.round(sum / total * 10) / 10 : null, certainty: total, people: by.size };
+}
+// Is this side of the road on the left of the way the part runs?
+function partLeftTest(part) {
+  const ll = part.latlngs, a = ll[0], b = ll[ll.length - 1];
+  const dx = (b.lng - a.lng) * Math.cos(a.lat * Math.PI / 180), dy = b.lat - a.lat, L = Math.hypot(dx, dy) || 1;
+  return code => (SIDE_VEC[code][0] * (-dy / L) + SIDE_VEC[code][1] * (dx / L)) > 0;
+}
+// Both footpaths weigh the same in a part's score, however many ratings each has.
+// A footpath nobody rated adds no score, and halves how sure we are of the part.
+function partBlend(part, recs, valueOf) {
+  if (!Array.isArray(part?.latlngs) || part.latlngs.length < 2) return blendRatings(recs, valueOf);
+  const isLeft = partLeftTest(part), sided = r => r.side && SIDE_VEC[r.side];
+  const l = blendRatings(recs.filter(r => !sided(r) || isLeft(r.side)), valueOf);
+  const q = blendRatings(recs.filter(r => !sided(r) || !isLeft(r.side)), valueOf);
+  const have = [l, q].filter(x => x.score !== null);
+  return { score: have.length ? Math.round(have.reduce((t, x) => t + x.score, 0) / have.length * 10) / 10 : null,
+           certainty: (l.certainty + q.certainty) / 2, people: blendRatings(recs, valueOf).people };
+}
+// A road's figure: the average of its parts, longer parts counting for more
+function blendParts(parts, valueOf) {
+  let sum = 0, len = 0;
+  (parts || []).forEach(p => { const v = p.stale ? null : valueOf(p); if (!hasRecordedScore(v)) return; const m = Math.max(1, p.lengthMeters || 0); sum += Number(v) * m; len += m; });
+  return len ? Math.round(sum / len * 10) / 10 : null;
+}
+// Faded to solid: one long rating about 0.4, one short rating 0.6, three people on the same spot 1
+const CERTAIN_PEOPLE = 3;
+function certaintyOpacity(c) {
+  if (!Number.isFinite(c)) return 0.6;
+  return c <= 1 ? 0.35 + 0.25 * Math.max(0, c) : Math.min(1, 0.6 + 0.4 * (c - 1) / (CERTAIN_PEOPLE - 1));
+}
+
 function partSideMedians(part, recs) {
   const ll = Array.isArray(part?.latlngs) ? part.latlngs : [];
   if (ll.length < 2 || !recs.some(r => hasRecordedScore(r.score))) return { hasSides: false };
@@ -3102,14 +3159,14 @@ function partSideMedians(part, recs) {
   let leftCode = null, rightCode = null;
   recs.forEach(r => {
     if (!hasRecordedScore(r.score)) return;
-    if (!r.side || !SIDE_VEC[r.side]) { left.push(r.score); right.push(r.score); return; }
-    if (isLeft(r.side)) { left.push(r.score); leftCode = leftCode || r.side; }
-    else { right.push(r.score); rightCode = rightCode || r.side; }
+    if (!r.side || !SIDE_VEC[r.side]) { left.push(r); right.push(r); return; }
+    if (isLeft(r.side)) { left.push(r); leftCode = leftCode || r.side; }
+    else { right.push(r); rightCode = rightCode || r.side; }
   });
   leftCode = leftCode || SIDE_OPPOSITE[rightCode] || geoLeft;
   rightCode = rightCode || SIDE_OPPOSITE[leftCode] || SIDE_OPPOSITE[geoLeft];
-  return { hasSides: true, sidesFromWhole: fromWhole, sideLeft: { code: leftCode, median: computeMedian(left), count: left.length },
-           sideRight: { code: rightCode, median: computeMedian(right), count: right.length } };
+  const side = (code, list) => { const x = blendRatings(list); return { code, median: x.score, certainty: x.certainty, count: list.length }; };
+  return { hasSides: true, sidesFromWhole: fromWhole, sideLeft: side(leftCode, left), sideRight: side(rightCode, right) };
 }
 
 // ---- Seasons in Mumbai, by the date the road was walked ----
@@ -3167,6 +3224,17 @@ function finalizeSegmentMedians(seg) {
     paramMedians[p.id] = computeMedian(vals);
   });
 
+  // v2.0: built up from the road's parts
+  const parts = Array.isArray(seg.parts) ? seg.parts : [];
+  let roadScore = overallMedian, certainty = null;
+  if (parts.some(p => !p.stale && hasRecordedScore(p.median))) {
+    roadScore = blendParts(parts, p => p.median);
+    TIMING_SLOTS.forEach(slot => { slotMedians[slot.id] = blendParts(parts, p => p.slotMedians?.[slot.id]); });
+    PARAMETERS.forEach(p => { paramMedians[p.id] = blendParts(parts, x => x.paramMedians?.[p.id]); });
+    const live = parts.filter(p => !p.stale), len = live.reduce((t, p) => t + Math.max(1, p.lengthMeters || 0), 0);
+    certainty = live.reduce((t, p) => t + (p.certainty || 0) * Math.max(1, p.lengthMeters || 0), 0) / len;
+  }
+
   const latestSub = allSubs[0] || null;
   const zoning = normalizeZoningValue(latestSub?.zoning || seg.zoning);
   const density = normalizeDensityValue(latestSub?.density || seg.density);
@@ -3178,7 +3246,8 @@ function finalizeSegmentMedians(seg) {
     density,
     roadSize,
     slotMedians,
-    overallMedian,
+    overallMedian: roadScore,
+    certainty,
     paramMedians,
     submissionCount: allSubs.length,
     currentCount: subs.length,
@@ -3965,25 +4034,12 @@ function clearStretchHighlight() {
   stretchHighlightLayers = [];
 }
 
-// Each footpath rated only once (e.g. one rating of each side): still thin, like a single rating
-function oneRatingPerSide(item) {
-  if (!item) return false;
-  if (item.hasSides && !item.sidesFromWhole && item.sideLeft && item.sideRight)
-    return Math.max(item.sideLeft.count || 0, item.sideRight.count || 0) <= 1;
-  if (Array.isArray(item.parts) && item.parts.length && !item.hasSides)
-    return item.parts.every(p => (p.ratingCount ?? p.currentCount) === 1 || oneRatingPerSide(p));
-  return false;
-}
-function isThinlyRated(item) {
-  return Boolean(item) && ((item.ratingCount ?? item.currentCount) === 1 || oneRatingPerSide(item));
-}
-
+// Colour is the score; how solid the line is shows how sure we are (v2.0)
 function confidenceStyle(item, isSelected) {
   const base = { weight: isSelected ? 7 : 5.5, opacity: 0.94, dashArray: null };
   if (!item) return base;
   if (item.stale) return { ...base, color: '#9CA3AF', opacity: 0.75, dashArray: '2 9', weight: isSelected ? 6 : 4.5 };
-  const one = isThinlyRated(item);
-  return { ...base, opacity: item.faded ? 0.45 : 0.94, dashArray: one ? '10 7' : null };
+  return { ...base, opacity: certaintyOpacity(item.certainty) };
 }
 
 // Below this zoom, road parts too short to see are merged into their neighbours' drawing
@@ -4025,11 +4081,10 @@ function thinForOffset(coords, offsetPx) {
 function sideLineStyle(part, key, isSelected) {
   const side = part && part[key];
   const base = confidenceStyle(part, isSelected);
-  const w = isSelected ? 4.2 : 3.4;
-  // Each footpath line is dashed while that side has only one rating of its own
-  const thinSide = side && (side.count || 0) <= 1;
-  return { ...base, color: side && hasRecordedScore(side.median) ? scoreToColorHex(side.median) : '#9CA3AF',
-           weight: w, dashArray: side && hasRecordedScore(side.median) ? (thinSide ? '10 7' : base.dashArray) : '2 6', _offset: w / 2 + 2.2 };
+  const w = isSelected ? 4.8 : 4.4;
+  const rated = side && hasRecordedScore(side.median);
+  return { ...base, color: rated ? scoreToColorHex(side.median) : '#9CA3AF', opacity: rated ? certaintyOpacity(side.certainty) : 0.75,
+           weight: w, dashArray: rated ? base.dashArray : '2 6', _offset: w / 2 + 2.2 };
 }
 
 function getActiveScoreForPart(part, seg, slotFilter) {
@@ -4219,6 +4274,7 @@ function renderPolylinesOnMap(slotFilter) {
     layerBySegmentId.clear();
 
     selectedHaloLayers = []; selectedRoadLayer = null; stretchHighlightLayers = [];
+    const casings = [];
     filteredSegments.forEach(seg => {
       if (!seg || !Array.isArray(seg.pathCoords) || seg.pathCoords.length < 2) return;
       const score = getActiveScoreForSegment(seg, slotFilter);
@@ -4274,6 +4330,11 @@ function renderPolylinesOnMap(slotFilter) {
       // every part too short to show at this zoom: draw the road as one line
       if (!pieceLayers.length) pieceLayers.push(window.L.polyline(latLngs, { color, lineCap: 'round', lineJoin: 'round', ...confidenceStyle(seg, isSelected) }));
       const polyline = window.L.featureGroup(pieceLayers);
+      // A white edge behind the line, so faded colours stay readable on any map. It sits under every road.
+      if (!isSelected) {
+        const sided = pieceLayers.some(l => l._sowSideKey);
+        casings.push(window.L.polyline(latLngs, { color: '#FFFFFF', weight: sided ? 15.5 : 9, opacity: 0.9, lineCap: 'round', lineJoin: 'round', interactive: false }));
+      }
 
       polyline.bindPopup(() => buildPopupHtml(seg, slotFilter, parts ? parts[popupPartIndexBySeg.get(seg.id) ?? 0] : null), { maxWidth: 300, minWidth: 256, autoPan: true });
       polyline.on('click', e => { if (e.layer && Number.isInteger(e.layer._sowPartIndex)) popupPartIndexBySeg.set(seg.id, e.layer._sowPartIndex); });
@@ -4283,7 +4344,7 @@ function renderPolylinesOnMap(slotFilter) {
       });
 
       polyline.on('mouseover', () => {
-        if (seg.id !== selectedSegmentId) polyline.setStyle({ weight: 7.5, opacity: 1 });
+        if (seg.id !== selectedSegmentId) polyline.setStyle({ weight: 7.5 });
       });
 
       polyline.on('mouseout', () => {
@@ -4347,6 +4408,7 @@ function renderPolylinesOnMap(slotFilter) {
         polyline.on('popupclose', clearStretchHighlight);
       }
     });
+    casings.forEach(l => { segmentLayersGroup.addLayer(l); l.bringToBack(); });
     // The selected road sits above the others so its border is not hidden
     selectedHaloLayers.forEach(l => l.bringToFront());
     if (selectedRoadLayer) selectedRoadLayer.bringToFront();
@@ -4393,7 +4455,7 @@ function buildPopupHtml(seg, slotFilter, part = null) {
         </div>
       </div>
 
-      ${showPart ? partHtml : scoreRowHtml('Median walkability score', score)}
+      ${showPart ? partHtml : scoreRowHtml('Walkability score', score)}
       ${sidePopupHtml(part || (Array.isArray(seg.parts) && seg.parts.length === 1 ? seg.parts[0] : null))}
 
       <div class="flex items-center justify-between text-[11px] text-audit-muted tabular-nums">
@@ -4996,7 +5058,7 @@ function renderInspectorForSegment(segId, slotFilter) {
         <span class="text-audit-slate">${hintIcon('Zoning is the main land use along the road. Density is how many people walk there: busier streets need wider footpaths to score well. Road size is the number of vehicle lanes, or pedestrian-only.')}</span>
       </div>
 
-      ${scoreRowHtml(slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} median score` : 'Median walkability score', activeScore, 'lg', hintIcon("The middle score of all ratings for this road, so one unusually high or low rating can't pull it much."))}
+      ${scoreRowHtml(slotFilter && slotFilter !== 'all' ? `${slotFilter.toUpperCase()} score` : 'Walkability score', activeScore, 'lg', hintIcon("Ratings of each part of the road, added up. Short stretches count more than long ones, and each person counts once per part."))}
       ${freshnessNoteHtml(seg)}
       ${bySideHtml(seg)}
       ${byPartHtml(seg, slotFilter)}
@@ -7131,7 +7193,7 @@ function validateWizardStep(step) {
     if (!currentSession.isExistingRoad && !currentSession.isEditingSavedEntry && (computePathLengthMeters(pts) || 0) > MAX_SEGMENT_M + 5)
       return wizardFail('This stretch is longer than 1 km. Longer roads change along the way, and one score would hide their bad parts. Shorten it (Undo, or move the B pin) and rate the rest as a new stretch.', byId('audit-route-card'));
     const ov = pendingOverlaps()[0];
-    if (ov) { renderOverlapWarning(); return wizardFail(`Your route overlaps ${ov.seg.roadName}, which is already rated. Choose what to do in the yellow box above the map.`, byId('overlap-warning')); }
+    if (ov) { renderOverlapWarning(); return wizardFail(`Your route overlaps ${ov.seg.roadName}, which is already rated. Choose what to do in the green box above the map.`, byId('overlap-warning')); }
     return true;
   }
   if (step === 2) {
@@ -8790,29 +8852,17 @@ function renderOverlapWarning() {
   box.classList.toggle('hidden', !hits.length && !trimmed);
   if (!hits.length) { box.innerHTML = trimmed; return; }
   const { seg, share } = hits[0];
+  // v2.0: rating the same spot again is what makes it certain, so adding to that road comes first
   const parts = newRouteParts(hits);
-  if (parts.length) {
-    const label = i => parts.length === 1 ? 'Keep only the new part' : (i === 0 ? 'Keep the first new part' : (i === parts.length - 1 ? 'Keep the last new part' : 'Keep the middle new part'));
-    const small = 'px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-xs font-bold hover:bg-amber-100 transition';
-    const strong = 'px-3 py-1.5 rounded-lg bg-audit-ink text-white text-xs font-extrabold hover:bg-gray-800 transition';
-    box.innerHTML = `
-    <div class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-3 text-xs sm:text-sm text-amber-950 space-y-2.5" role="alert">
-      <div><strong>Part of this route is already rated.</strong> <span>About ${Math.round(share * 100)}% of it runs along ${escapeHtml(seg.roadName)}.</span> <span>Please rate only the part that isn't rated yet.</span></div>
-      <div class="flex flex-wrap gap-2">
-        ${parts.map((p, i) => `<button type="button" onclick="trimRouteToNew(${i})" class="${strong}"><span>${label(i)}</span> <span class="tabular-nums">(${p.m} m)</span></button>`).join('')}
-        <button type="button" onclick="switchToOverlappingRoad('${escapeAttr(seg.id)}')" class="${small}">Rate ${escapeHtml(seg.roadName)} instead</button>
-        <button type="button" onclick="dismissOverlap(${Number(seg.roadId)})" class="${small}">It's a different stretch</button>
-      </div>
-    </div>`;
-    return;
-  }
-  const more = hits.length > 1 ? ` It also overlaps ${hits.length - 1} other rated road${hits.length > 2 ? 's' : ''}.` : '';
+  const label = i => parts.length === 1 ? 'Keep only the new part' : (i === 0 ? 'Keep the first new part' : (i === parts.length - 1 ? 'Keep the last new part' : 'Keep the middle new part'));
+  const small = 'px-3 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-950 text-xs font-bold hover:bg-emerald-100 transition';
   box.innerHTML = `
-    <div class="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-3 text-xs sm:text-sm text-amber-950 space-y-2.5" role="alert">
-      <div><strong>This route overlaps ${escapeHtml(seg.roadName)}</strong> (${escapeHtml(seg.locality)}, ${seg.submissionCount} rating${seg.submissionCount === 1 ? '' : 's'}), which is already on the map. About ${Math.round(share * 100)}% of your route runs along it.${more}</div>
+    <div class="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-3 text-xs sm:text-sm text-emerald-950 space-y-2.5" role="alert">
+      <div><strong>Good, someone has rated here before.</strong> <span>About ${Math.round(share * 100)}% of your route runs along ${escapeHtml(seg.roadName)}.</span> <span>Add your rating to it, and the map becomes more certain there.</span></div>
       <div class="flex flex-wrap gap-2">
-        <button type="button" onclick="switchToOverlappingRoad('${escapeAttr(seg.id)}')" class="px-3 py-1.5 rounded-lg bg-audit-ink text-white text-xs font-extrabold hover:bg-gray-800 transition">Rate ${escapeHtml(seg.roadName)} instead</button>
-        <button type="button" onclick="dismissOverlap(${Number(seg.roadId)})" class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-xs font-bold hover:bg-amber-100 transition">It's a different stretch</button>
+        <button type="button" onclick="switchToOverlappingRoad('${escapeAttr(seg.id)}', true)" class="px-3 py-1.5 rounded-lg bg-audit-ink text-white text-xs font-extrabold hover:bg-gray-800 transition">Add my rating to ${escapeHtml(seg.roadName)}</button>
+        <button type="button" onclick="dismissOverlap(${Number(seg.roadId)})" class="${small}">It's a different road</button>
+        ${parts.map((p, i) => `<button type="button" onclick="trimRouteToNew(${i})" class="${small}"><span>${label(i)}</span> <span class="tabular-nums">(${p.m} m)</span></button>`).join('')}
       </div>
     </div>`;
 }
@@ -8872,12 +8922,15 @@ function dismissOverlap(roadId) {
   renderOverlapWarning();
 }
 
-// Keep everything already answered, but rate the existing road (its route replaces the traced one)
-function switchToOverlappingRoad(segId) {
+// Keep everything already answered, but save it as a rating of the existing road.
+// keepRoute: rate just the stretch that was traced, not the whole road.
+function switchToOverlappingRoad(segId, keepRoute = false) {
   const seg = (allSegments || []).find(s => s.id === segId);
   if (!seg || !currentSession) return;
   const prev = currentSession;
+  const traced = keepRoute ? getCurrentPathPoints() : [];
   const session = buildRatingSessionForSegment(seg, true);
+  if (traced.length >= 2) { session.pathCoords = traced; session.startCoord = traced[0]; session.stopCoord = traced[traced.length - 1]; }
   session.scores = { ...prev.scores };
   session.notes = { ...prev.notes };
   session.safetyDetail = prev.safetyDetail ? { ...prev.safetyDetail } : session.safetyDetail;
@@ -9256,8 +9309,10 @@ function freshnessNoteHtml(seg, part = null) {
   if (!item) return '';
   let msg = '';
   if (item.stale) msg = 'No ratings in 2 years. Needs a fresh rating.';
-  else if ((item.ratingCount ?? item.currentCount) === 1) msg = 'Only 1 rating so far.';
-  else if (oneRatingPerSide(item)) msg = 'Only 1 rating of each footpath so far.';
+  else if (Number.isFinite(item.certainty)) {
+    if (item.certainty < 1) msg = 'Faded: not very certain yet. Rating a short part of this road makes it more solid.';
+    else if (item.certainty < CERTAIN_PEOPLE) msg = 'Partly faded: more people need to rate this to make it certain.';
+  } else if ((item.ratingCount ?? item.currentCount) === 1) msg = 'Only 1 rating so far.';
   else if (item.faded) msg = 'Last rated over a year ago.';
   return msg ? `<div class="rounded-lg bg-gray-50 border border-gray-200 px-2.5 py-1.5 text-[11px] text-audit-slate">${msg}</div>` : '';
 }
@@ -9276,7 +9331,7 @@ function byPartHtml(seg, slotFilter) {
       </li>`;
   }).join('');
   return `<div class="space-y-1">
-      <div class="text-[11px] font-bold text-audit-ink inline-flex items-center">By stretch${hintIcon('Different people rated different stretches of this road. Each stretch is coloured by the median of only the ratings that cover it. Tap a stretch on the map to see its score.')}</div>
+      <div class="text-[11px] font-bold text-audit-ink inline-flex items-center">By stretch${hintIcon('Different people rated different stretches of this road. Each stretch is scored from the ratings that cover it: ratings of short stretches count more than long ones. Tap a stretch on the map to see its score.')}</div>
       <ul class="space-y-1">${rows}</ul>
     </div>`;
 }
@@ -13517,7 +13572,7 @@ async function submitCurrentRoadAudit(opts = {}) {
 
     const unresolvedOverlap = pendingOverlaps()[0];
     if (unresolvedOverlap) {
-      const msg = `Your route overlaps ${unresolvedOverlap.seg.roadName}, which is already rated. Choose what to do in the yellow box above the map.`;
+      const msg = `Your route overlaps ${unresolvedOverlap.seg.roadName}, which is already rated. Choose what to do in the green box above the map.`;
       showBanner(msg, 'warn');
       showSubmitFeedbackCard(msg, 'warn');
       switchView('audit');

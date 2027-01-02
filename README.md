@@ -1,6 +1,6 @@
 # Mumbai State of Walking
 
-An interactive map and audit tool for rating how walkable Mumbai's streets and how safe its junctions are. Volunteers audit a road stretch on ten weighted parameters or a junction on about eight crossing-safety questions, and the site shows median scores across the Mumbai Metropolitan Region, in English, Marathi and Hindi. Built by the **Walking Project**.
+An interactive map and audit tool for rating how walkable Mumbai's streets and how safe its junctions are. Volunteers audit a road stretch on ten weighted parameters or a junction on about eight crossing-safety questions, and the site shows scores across the Mumbai Metropolitan Region, in English, Marathi and Hindi. Built by the **Walking Project**.
 
 ## What it does
 
@@ -43,7 +43,7 @@ An interactive map and audit tool for rating how walkable Mumbai's streets and h
 
 ## Scoring
 
-Each parameter is scored 0–100; the total is the weighted sum. Roads with several audits use the median. Bands: Good 70+, Moderate 40–69.9, Poor below 40.
+Each parameter is scored 0–100; the total is the weighted sum. Each part of a road blends the ratings that cover it: ratings up to 150 m count fully and longer ones less (150 ÷ length), each person counts once per part, the two footpaths count equally, and ratings over a year old fade out by two years. A road's score is the length-weighted average of its parts. The line goes from faded to solid as more people rate the same spot (v2.0; median before that). Junctions use the median. Bands: Good 70+, Moderate 40–69.9, Poor below 40.
 
 | Parameter | Weight | Parts |
 |---|---|---|
